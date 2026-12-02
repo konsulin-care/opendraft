@@ -17,6 +17,8 @@ Contains the test runner and conformance tests. Unit tests for Go and TypeScript
 
 `tests/run-tests.sh` orchestrates all suites. Invoked by `mise run test`.
 
+Suites it runs: RDF conformance, SHACL conformance, protocol verification, Go tests (`go test ./...` in `apps/bff`), TypeScript unit tests (root `vitest.config.ts`: `packages/*/tests/` and `tests/`), and the webapp suite (`pnpm exec vitest run` in `apps/web`, which uses `apps/web/vite.config.ts` with jsdom). The webapp suite is separate because the root vitest config does not include `apps/web`.
+
 ## Conformance Tests
 
 Protocol conformance tests validate that RDF/Turtle artifacts meet the OpenDraft specification. These live under `tests/conformance/`.
