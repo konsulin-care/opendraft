@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { registerManuscript } from '@opendraft/manuscript';
 import type { ProjectRecord, WorkspaceAdapter } from '@opendraft/workspace';
 import type { ManuscriptListEntry } from '../../project/manuscript-list';
 import { loadManuscriptList } from '../../project/manuscript-list';
 import { createManuscriptFromTitle } from '../../project/create-manuscript';
 import { projectRegistry } from '../../hooks/useProjects';
+import { DeleteManuscriptDialog } from './DeleteManuscriptDialog';
 import { ManuscriptList } from './ManuscriptList';
+import { ManuscriptRowMenu } from './ManuscriptRowMenu';
 import { ScopedFileTree } from './ScopedFileTree';
 import { SidebarTabs } from './SidebarTabs';
 import { NewManuscriptDialog } from './NewManuscriptDialog';
 import { useProjectDrawer } from './ProjectDrawer';
+import type { ManuscriptRegistry } from './use-manuscript-actions';
+import { useManuscriptActions } from './use-manuscript-actions';
 
 /** Window event announcing a workspace mutation so the shell re-lists files. */
 const FILES_CHANGED_EVENT = 'opendraft:files-changed';
@@ -26,6 +29,8 @@ export interface ProjectSidebarProps {
   active: ProjectRecord | null;
   /** Open a path: files open the editor, folders open the manuscript view. */
   onOpen: (path: string) => void | Promise<void>;
+  /** Registry used for display-name bookkeeping; defaults to the app registry. */
+  registry?: ManuscriptRegistry;
 }
 
 /**
@@ -52,14 +57,14 @@ function announceFilesChanged(): void {
 }
 
 /**
- * Load the manuscript entries for the drawer and expose the create/register
- * actions that refresh the listing after a workspace mutation.
+ * Load the manuscript entries for the drawer and expose the create action
+ * plus a refresh that re-reads the listing after a workspace mutation.
  *
  * @param workspace - Workspace holding the project files.
  * @param active - Active project record, supplying display names.
  * @param paths - Every repo-relative path; a change re-reads the listing.
  * @param selectManuscript - Opens a manuscript overview and closes the drawer.
- * @returns The list entries plus the create and register actions.
+ * @returns The list entries, the create action and the refresh callback.
  */
 function useSidebarManuscripts(
   workspace: WorkspaceAdapter,
@@ -98,15 +103,7 @@ function useSidebarManuscripts(
     [active, workspace, refresh, selectManuscript],
   );
 
-  const register = useCallback(
-    async (id: string): Promise<void> => {
-      await registerManuscript(workspace, id);
-      refresh();
-    },
-    [workspace, refresh],
-  );
-
-  return { entries, create, register };
+  return { entries, create, refresh };
 }
 
 /** Options accepted by {@link useProjectSidebar}. */
@@ -121,6 +118,8 @@ interface SidebarStateOptions {
   paths: string[];
   /** Opens a path in the shell. */
   onOpen: (path: string) => void | Promise<void>;
+  /** Registry used for rename bookkeeping. */
+  registry: ManuscriptRegistry;
 }
 
 /**
@@ -136,6 +135,7 @@ function useProjectSidebar({
   activePath,
   paths,
   onOpen,
+  registry,
 }: SidebarStateOptions) {
   const { onFileSelected } = useProjectDrawer();
   const [creating, setCreating] = useState(false);
@@ -147,10 +147,91 @@ function useProjectSidebar({
     },
     [onOpen, onFileSelected],
   );
-  const { entries, create, register } = useSidebarManuscripts(
+  const { entries, create, refresh } = useSidebarManuscripts(
     workspace, active, paths, selectManuscript,
   );
-  return { entries, create, register, selectManuscript, activeId, creating, setCreating };
+  const { rename, remove, register } = useManuscriptActions({
+    workspace,
+    registry,
+    record: active,
+    activePath,
+    openFile: onOpen,
+    refresh,
+  });
+  return {
+    entries, create, rename, remove, register,
+    selectManuscript, activeId, creating, setCreating,
+  };
+}
+
+/**
+ * Render the kebab menu for a manuscript row.
+ *
+ * @param entry - The manuscript list entry the menu belongs to.
+ * @param rename - Renames a manuscript in place.
+ * @param onDelete - Opens the delete confirmation for the entry.
+ * @returns The row menu element.
+ */
+function renderRowMenu(
+  entry: ManuscriptListEntry,
+  rename: (id: string, name: string) => Promise<void>,
+  onDelete: (entry: ManuscriptListEntry) => void,
+) {
+  return (
+    <ManuscriptRowMenu
+      entry={entry}
+      onRename={rename}
+      onDelete={() => onDelete(entry)}
+    />
+  );
+}
+
+/** Props for {@link SidebarOverlays}. */
+interface SidebarOverlaysProps {
+  /** Whether the new-manuscript dialog is open. */
+  creating: boolean;
+  /** Creates a manuscript from a title. */
+  create: (title: string) => Promise<void>;
+  /** Closes the new-manuscript dialog. */
+  closeCreate: () => void;
+  /** Manuscript awaiting delete confirmation, or null. */
+  deleting: ManuscriptListEntry | null;
+  /** Removes a manuscript by id. */
+  remove: (id: string) => Promise<void>;
+  /** Closes the delete dialog. */
+  closeDelete: () => void;
+}
+
+/**
+ * The new-manuscript and delete-confirmation dialogs, rendered when open.
+ *
+ * @param props - See {@link SidebarOverlaysProps}.
+ */
+function SidebarOverlays({
+  creating,
+  create,
+  closeCreate,
+  deleting,
+  remove,
+  closeDelete,
+}: SidebarOverlaysProps) {
+  return (
+    <>
+      {creating && (
+        <NewManuscriptDialog onCreate={create} onClose={closeCreate} />
+      )}
+      {deleting && (
+        <DeleteManuscriptDialog
+          manuscript={{ id: deleting.id, title: deleting.title }}
+          onConfirm={async (id) => {
+            await remove(id);
+            closeDelete();
+          }}
+          onCancel={closeDelete}
+        />
+      )}
+    </>
+  );
 }
 
 /**
@@ -172,10 +253,13 @@ export function ProjectSidebar({
   activePath,
   active,
   onOpen,
+  registry = projectRegistry,
 }: ProjectSidebarProps) {
   const {
-    entries, create, register, selectManuscript, activeId, creating, setCreating,
-  } = useProjectSidebar({ workspace, active, activePath, paths, onOpen });
+    entries, create, rename, remove, register,
+    selectManuscript, activeId, creating, setCreating,
+  } = useProjectSidebar({ workspace, active, activePath, paths, onOpen, registry });
+  const [deleting, setDeleting] = useState<ManuscriptListEntry | null>(null);
 
   return (
     <>
@@ -187,6 +271,7 @@ export function ProjectSidebar({
             onSelect={selectManuscript}
             onNew={() => setCreating(true)}
             onRegister={(id) => void register(id)}
+            rowMenu={(entry) => renderRowMenu(entry, rename, setDeleting)}
           />
         }
         files={
@@ -199,9 +284,14 @@ export function ProjectSidebar({
           />
         }
       />
-      {creating && (
-        <NewManuscriptDialog onCreate={create} onClose={() => setCreating(false)} />
-      )}
+      <SidebarOverlays
+        creating={creating}
+        create={create}
+        closeCreate={() => setCreating(false)}
+        deleting={deleting}
+        remove={remove}
+        closeDelete={() => setDeleting(null)}
+      />
     </>
   );
 }
