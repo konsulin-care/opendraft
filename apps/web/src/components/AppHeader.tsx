@@ -8,9 +8,6 @@ import { DetailsPanel } from './header/DetailsPanel';
 import { DraftStateChip } from './header/DraftStateChip';
 import { HeaderFrame } from './header/HeaderFrame';
 import { InlineEditField } from './InlineEditField';
-import { ManuscriptPicker } from './header/ManuscriptPicker';
-import { ManuscriptSwitcher } from './header/ManuscriptSwitcher';
-import type { ManuscriptSwitcherOption } from './header/ManuscriptSwitcher';
 import { RepoSubtitle } from './header/RepoSubtitle';
 import { repoSubtitle } from './header/repo-subtitle';
 import { TitleTrigger } from './header/TitleTrigger';
@@ -94,24 +91,17 @@ function CompactTitle({ title, overlays, saveStatus, status }: CompactTitleProps
 interface WideTitleProps {
   /** Display name of the open manuscript, falling back to the dir name. */
   title?: string;
-  /** Manuscripts offered by the desktop switcher. */
-  manuscripts?: readonly ManuscriptSwitcherOption[];
-  /** Id of the manuscript currently open. */
-  currentId?: string;
-  /** Called with the id chosen in the desktop switcher. */
-  onSelect?: (id: string) => void;
   /** Called with the trimmed name when the desktop field saves. */
   onRename?: (value: string) => void | Promise<void>;
 }
 
 /**
- * Inline editable title plus switcher, shown from md up.
+ * Inline editable title, shown from md up.
  *
  * @param props - See {@link WideTitleProps}.
- * @returns The editable name and its optional switcher.
+ * @returns The editable name.
  */
-function WideTitle({ title, manuscripts, currentId, onSelect, onRename }: WideTitleProps) {
-  const canSwitch = (manuscripts?.length ?? 0) >= 2 && onSelect !== undefined;
+function WideTitle({ title, onRename }: WideTitleProps) {
   return (
     <>
       {title !== undefined && (
@@ -120,13 +110,6 @@ function WideTitle({ title, manuscripts, currentId, onSelect, onRename }: WideTi
           label="Manuscript name"
           testId="manuscript-title-inline"
           onSave={onRename}
-        />
-      )}
-      {canSwitch && onSelect !== undefined && (
-        <ManuscriptSwitcher
-          manuscripts={manuscripts ?? []}
-          currentId={currentId}
-          onSelect={onSelect}
         />
       )}
     </>
@@ -141,14 +124,8 @@ export interface AppHeaderProps {
   manuscriptDir?: string;
   /** Source of the active project, used for the read-only subtitle. */
   source?: ProjectSource;
-  /** Manuscripts offered by the title switcher. */
-  manuscripts?: readonly ManuscriptSwitcherOption[];
-  /** Id of the open manuscript. */
-  manuscriptId?: string;
   /** Called with the trimmed title when the user renames the manuscript. */
   onRenameManuscript?: (name: string) => void | Promise<void>;
-  /** Called with the id of the manuscript chosen in the picker. */
-  onSelectManuscript?: (id: string) => void;
   /** Current autosave state. */
   saveStatus: SaveStatus;
   /** Draft status shown in the details panel and the trigger dot. */
@@ -185,7 +162,7 @@ export interface AppHeaderProps {
  * @param props - Header props carrying the manuscript data and handlers.
  * @param overlays - Overlay state and actions driving the surface.
  * @param title - Resolved manuscript title shown in the details panel.
- * @returns The details panel, the manuscript picker, or null when closed.
+ * @returns The details panel, or null when closed.
  */
 function panelSlot(
   props: AppHeaderProps,
@@ -194,28 +171,10 @@ function panelSlot(
 ): ReactNode {
   if (overlays.view === 'closed') return null;
 
-  if (overlays.view === 'picker') {
-    return (
-      <ManuscriptPicker
-        manuscripts={props.manuscripts ?? []}
-        currentId={props.manuscriptId}
-        onPick={(id) => {
-          overlays.pick();
-          props.onSelectManuscript?.(id);
-        }}
-        onClose={overlays.dismiss}
-      />
-    );
-  }
-
-  const canSwitch =
-    (props.manuscripts?.length ?? 0) >= 2 && props.onSelectManuscript !== undefined;
   return (
     <DetailsPanel
       id={DETAILS_PANEL_ID}
       onClose={overlays.dismiss}
-      onOpenPicker={canSwitch ? overlays.openPicker : undefined}
-      switchRef={canSwitch ? overlays.switchRef : undefined}
       name={title}
       onRename={props.onRenameManuscript}
       source={props.source}
@@ -228,9 +187,9 @@ function panelSlot(
 /**
  * Editor header built on the shared responsive header frame: drawer toggle,
  * title trigger with its live save status below md (opening a details panel
- * with the editable manuscript name, the draft status and the picker), the
- * inline editable title and switcher from md up, the read-only repo subtitle,
- * the main action and the account menu.
+ * with the editable manuscript name and the draft status), the inline editable
+ * title from md up, the read-only repo subtitle, the main action and the
+ * account menu.
  *
  * @param props - See {@link AppHeaderProps}.
  * @returns The editor header with its optional overlay surface.
@@ -255,15 +214,7 @@ export function AppHeader(props: AppHeaderProps) {
           status={props.status}
         />
       )}
-      wide={
-        <WideTitle
-          title={title}
-          manuscripts={props.manuscripts}
-          currentId={props.manuscriptId}
-          onSelect={props.onSelectManuscript}
-          onRename={props.onRenameManuscript}
-        />
-      }
+      wide={<WideTitle title={title} onRename={props.onRenameManuscript} />}
       subtitle={props.source ? <RepoSubtitle {...repoSubtitle(props.source)} /> : undefined}
       action={
         <div className="flex min-w-0 items-center gap-1.5">
