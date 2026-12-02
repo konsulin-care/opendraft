@@ -102,7 +102,7 @@ async function expectManuscriptRowOpensView(): Promise<void> {
   fireEvent.click(within(drawer).getByRole('treeitem', { name: 'article.qmd' }));
   await waitFor(() => expect(screen.getByTestId('manuscript-editor')).toBeDefined());
   selectTab(drawer, 'Manuscripts');
-  fireEvent.click(within(drawer).getByRole('button', { name: 'untitled-project' }));
+  fireEvent.click(await within(drawer).findByRole('button', { name: 'untitled-project' }));
   await waitFor(() => expect(screen.getByTestId('manuscript-view')).toBeDefined());
   await waitFor(async () => expect(await projectRegistry.getLastPath((await projectRegistry.list())[0].id)).toBe('manuscripts/untitled-project'));
 }
@@ -236,7 +236,7 @@ describe('App project sidebar', () => {
     fireEvent.click(within(drawer).getByRole('treeitem', { name: 'article.qmd' }));
     await screen.findByTestId('manuscript-editor');
     selectTab(drawer, 'Manuscripts');
-    const row = within(drawer).getByRole('button', { name: 'untitled-project' });
+    const row = await within(drawer).findByRole('button', { name: 'untitled-project' });
     expect(row.getAttribute('aria-current')).toBe('page');
     fireEvent.click(row);
     await waitFor(() => expect(screen.getByTestId('manuscript-view')).toBeDefined());
