@@ -63,7 +63,7 @@ describe('App', () => {
       workspaceManager.release(records[0].id);
     }
     const drawer = openDrawer();
-    await waitFor(() => expect(within(drawer).getByRole('button', { name: /untitled-project/ }).getAttribute('aria-current')).toBe('page'));
+    await waitFor(() => expect(within(drawer).getByRole('button', { name: 'untitled-project' }).getAttribute('aria-current')).toBe('page'));
     fireEvent.click(screen.getByRole('button', { name: 'OpenDraft' }));
     await projectRegistry.setLastPath(records[0].id, 'manuscripts/references.bib');
     unmount();
@@ -102,7 +102,7 @@ async function expectManuscriptRowOpensView(): Promise<void> {
   fireEvent.click(within(drawer).getByRole('treeitem', { name: 'article.qmd' }));
   await waitFor(() => expect(screen.getByTestId('manuscript-editor')).toBeDefined());
   selectTab(drawer, 'Manuscripts');
-  fireEvent.click(within(drawer).getByRole('button', { name: /untitled-project/ }));
+  fireEvent.click(within(drawer).getByRole('button', { name: 'untitled-project' }));
   await waitFor(() => expect(screen.getByTestId('manuscript-view')).toBeDefined());
   await waitFor(async () => expect(await projectRegistry.getLastPath((await projectRegistry.list())[0].id)).toBe('manuscripts/untitled-project'));
 }
@@ -231,12 +231,12 @@ describe('App project sidebar', () => {
   it('lists the manuscript as the current row on the Manuscripts tab and opens it on click', async () => {
     await boot();
     const drawer = openDrawer();
-    await waitFor(() => expect(within(drawer).getByRole('button', { name: /untitled-project/ }).getAttribute('aria-current')).toBe('page'));
+    await waitFor(() => expect(within(drawer).getByRole('button', { name: 'untitled-project' }).getAttribute('aria-current')).toBe('page'));
     selectTab(drawer, 'Files');
     fireEvent.click(within(drawer).getByRole('treeitem', { name: 'article.qmd' }));
     await screen.findByTestId('manuscript-editor');
     selectTab(drawer, 'Manuscripts');
-    const row = within(drawer).getByRole('button', { name: /untitled-project/ });
+    const row = within(drawer).getByRole('button', { name: 'untitled-project' });
     expect(row.getAttribute('aria-current')).toBe('page');
     fireEvent.click(row);
     await waitFor(() => expect(screen.getByTestId('manuscript-view')).toBeDefined());
