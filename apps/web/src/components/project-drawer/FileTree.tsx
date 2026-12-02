@@ -22,6 +22,8 @@ export interface FileTreeProps {
   activePath: string | null;
   /** Open a path: files open the editor, folders open the manuscript view. */
   onOpen: (path: string) => void;
+  /** Optional repo-relative folder to root the tree at; node paths stay repo-relative. */
+  rootPath?: string;
 }
 
 /** Shared rendering and navigation state threaded through tree rows. */
@@ -151,10 +153,10 @@ function TreeItem({ node, depth, ctx }: { node: TreeNode; depth: number; ctx: Tr
  *
  * @param props - See {@link FileTreeProps}.
  */
-export function FileTree({ paths, workspace, activePath, onOpen }: FileTreeProps) {
+export function FileTree({ paths, workspace, activePath, onOpen, rootPath }: FileTreeProps) {
   const { onFileSelected } = useProjectDrawer();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  const roots = useMemo(() => buildTree(paths), [paths]);
+  const roots = useMemo(() => buildTree(paths, rootPath), [paths, rootPath]);
   const items = useMemo(() => flattenVisible(roots, collapsed), [roots, collapsed]);
   const derived = useMemo(() => findDerivedArticles(paths), [paths]);
   const binaryPaths = useBinaryPaths(paths, workspace);
