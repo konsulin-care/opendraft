@@ -58,7 +58,7 @@ function RegisteredRow({
         aria-current={active ? 'page' : undefined}
         onClick={() => onSelect(entry.id)}
         className={`flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm hover:bg-hover ${
-          active ? 'border-l-2 border-black bg-secondary font-medium' : ''
+          active ? 'border-l border-black bg-secondary font-medium' : ''
         }`}
       >
         <RowLabel entry={entry} />
