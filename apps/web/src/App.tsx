@@ -13,7 +13,7 @@ import { createDraftSectionDeps } from './suggest/draft-deps';
 import { ProjectDrawer, useDrawerState } from './components/project-drawer/ProjectDrawer';
 import { ProjectSwitcher } from './components/project-drawer/ProjectSwitcher';
 import { DeleteProjectAction } from './components/project-drawer/DeleteProjectDialog';
-import { FileTree } from './components/project-drawer/FileTree';
+import { ProjectSidebar } from './components/project-drawer/ProjectSidebar';
 import { useProjects, projectRegistry } from './hooks/useProjects';
 import { useActiveFile } from './hooks/useActiveFile';
 import { useSession } from './hooks/use-session';
@@ -211,10 +211,11 @@ function DrawerSection({
         ) : undefined
       }
     >
-      <FileTree
+      <ProjectSidebar
         paths={paths}
         workspace={workspace}
         activePath={activePath}
+        active={active}
         onOpen={onOpen}
       />
     </ProjectDrawer>
