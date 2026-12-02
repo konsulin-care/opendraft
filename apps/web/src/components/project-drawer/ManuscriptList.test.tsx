@@ -58,6 +58,29 @@ describe('manuscript list rows', () => {
   });
 });
 
+describe('row accessible name', () => {
+  it('names each row exactly by its title even beside the row menu button', () => {
+    render(
+      <ManuscriptList
+        entries={ENTRIES}
+        activeId="alpha"
+        onSelect={vi.fn()}
+        onNew={vi.fn()}
+        onRegister={vi.fn()}
+        rowMenu={(entry) => (
+          <button type="button" aria-label={`Manuscript actions for ${entry.title}`} />
+        )}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Alpha Paper' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: 'gamma' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Manuscript actions for Alpha Paper' }),
+    ).toBeTruthy();
+  });
+});
+
 describe('unregistered manuscripts', () => {
   it('shows a Not registered badge and registers via its button', () => {
     const { onRegister, onSelect } = renderList();

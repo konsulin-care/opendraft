@@ -55,6 +55,7 @@ function RegisteredRow({
     <div className="flex items-center">
       <button
         type="button"
+        aria-label={entry.title}
         aria-current={active ? 'page' : undefined}
         onClick={() => onSelect(entry.id)}
         className={`flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm hover:bg-hover ${
@@ -88,6 +89,7 @@ function UnregisteredRow({
     <div className="flex items-center gap-1 px-3 py-2 hover:bg-hover">
       <button
         type="button"
+        aria-label={entry.title}
         aria-current={active ? 'page' : undefined}
         onClick={() => onSelect(entry.id)}
         className={`flex min-w-0 flex-1 items-center gap-2 text-left text-sm ${
