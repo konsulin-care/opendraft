@@ -7,7 +7,7 @@ import { projectRegistry } from '../../hooks/useProjects';
 import { DeleteManuscriptDialog } from './DeleteManuscriptDialog';
 import { ManuscriptList } from './ManuscriptList';
 import { ScopedFileTree } from './ScopedFileTree';
-import { SidebarTabs } from './SidebarTabs';
+import { SidebarSection } from './SidebarSection';
 import { NewManuscriptDialog } from './NewManuscriptDialog';
 import { useProjectDrawer } from './ProjectDrawer';
 import type { ManuscriptRegistry } from './use-manuscript-actions';
@@ -212,12 +212,12 @@ function SidebarOverlays({
 }
 
 /**
- * Project drawer body: a segmented control switching between the manuscript
- * list and the file tree.
+ * Project drawer body: two stacked, collapsible sections, a manuscript list on
+ * top and a file tree below, both expanded and visible at once.
  *
  * The manuscript list is read from `opendraft.yml` and re-read whenever the
  * workspace paths change; the active manuscript derives from `activePath`.
- * Selecting a manuscript opens its overview, and the Files tab scopes the
+ * Selecting a manuscript opens its overview, and the Files section scopes the
  * tree to the active manuscript with a toggle for the whole repository. The
  * "New manuscript" flow creates the folder and config entry, refreshes the
  * listing and opens the new manuscript.
@@ -240,28 +240,26 @@ export function ProjectSidebar({
 
   return (
     <>
-      <SidebarTabs
-        manuscripts={
-          <ManuscriptList
-            entries={entries}
-            activeId={activeId}
-            onSelect={selectManuscript}
-            onNew={() => setCreating(true)}
-            onRegister={(id) => void register(id)}
-            onRename={rename}
-            onDelete={setDeleting}
-          />
-        }
-        files={
-          <ScopedFileTree
-            paths={paths}
-            workspace={workspace}
-            activePath={activePath}
-            onOpen={onOpen}
-            manuscriptId={activeId}
-          />
-        }
-      />
+      <SidebarSection id="manuscripts" title="Manuscripts">
+        <ManuscriptList
+          entries={entries}
+          activeId={activeId}
+          onSelect={selectManuscript}
+          onNew={() => setCreating(true)}
+          onRegister={(id) => void register(id)}
+          onRename={rename}
+          onDelete={setDeleting}
+        />
+      </SidebarSection>
+      <SidebarSection id="files" title="Files">
+        <ScopedFileTree
+          paths={paths}
+          workspace={workspace}
+          activePath={activePath}
+          onOpen={onOpen}
+          manuscriptId={activeId}
+        />
+      </SidebarSection>
       <SidebarOverlays
         creating={creating}
         create={create}

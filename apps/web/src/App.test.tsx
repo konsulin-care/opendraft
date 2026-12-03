@@ -24,13 +24,8 @@ function openDrawer(): HTMLElement {
   fireEvent.click(screen.getByRole('button', { name: 'OpenDraft' }));
   return screen.getByTestId('project-drawer');
 }
-function selectTab(drawer: HTMLElement, name: string): void {
-  fireEvent.click(within(drawer).getByRole('tab', { name }));
-}
 function openFilesTab(): HTMLElement {
-  const drawer = openDrawer();
-  selectTab(drawer, 'Files');
-  return drawer;
+  return openDrawer();
 }
 function openAllFiles(): HTMLElement {
   const drawer = openFilesTab();
@@ -101,7 +96,6 @@ async function expectManuscriptRowOpensView(): Promise<void> {
   const drawer = openFilesTab();
   fireEvent.click(within(drawer).getByRole('treeitem', { name: 'article.qmd' }));
   await waitFor(() => expect(screen.getByTestId('manuscript-editor')).toBeDefined());
-  selectTab(drawer, 'Manuscripts');
   fireEvent.click(await within(drawer).findByRole('button', { name: 'untitled-project' }));
   await waitFor(() => expect(screen.getByTestId('manuscript-view')).toBeDefined());
   await waitFor(async () => expect(await projectRegistry.getLastPath((await projectRegistry.list())[0].id)).toBe('manuscripts/untitled-project'));
@@ -232,10 +226,8 @@ describe('App project sidebar', () => {
     await boot();
     const drawer = openDrawer();
     await waitFor(() => expect(within(drawer).getByRole('button', { name: 'untitled-project' }).getAttribute('aria-current')).toBe('page'));
-    selectTab(drawer, 'Files');
     fireEvent.click(within(drawer).getByRole('treeitem', { name: 'article.qmd' }));
     await screen.findByTestId('manuscript-editor');
-    selectTab(drawer, 'Manuscripts');
     const row = await within(drawer).findByRole('button', { name: 'untitled-project' });
     expect(row.getAttribute('aria-current')).toBe('page');
     fireEvent.click(row);
@@ -253,7 +245,7 @@ describe('App project sidebar', () => {
       fireEvent.change(within(dialog).getByRole('textbox', { name: 'Manuscript title' }), { target: { value: 'Second Paper' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
       await waitFor(async () => expect(await ws.readFile('manuscripts/second-paper/article.qmd')).not.toBeNull(), { timeout: 5000 });
-      expect(await ws.readFile('opendraft.yml')).toContain('manuscripts/second-paper');
+      await waitFor(async () => expect(await ws.readFile('opendraft.yml')).toContain('manuscripts/second-paper'));
       await waitFor(async () => expect(await projectRegistry.getLastPath(id)).toBe('manuscripts/second-paper'));
       await waitFor(() => expect(screen.getByTestId('manuscript-view')).toBeDefined());
     } finally {

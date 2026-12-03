@@ -80,6 +80,29 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe('ProjectSidebar sections', () => {
+  it('shows the Manuscripts and Files sections and their content at the same time', async () => {
+    const ws = new MemoryWorkspace();
+    await scaffoldProject(ws, { manuscriptId: 'paper-a' });
+    render(
+      <ProjectSidebar
+        paths={await ws.listAll()}
+        workspace={ws}
+        activePath="manuscripts/paper-a/article.qmd"
+        active={RECORD}
+        onOpen={vi.fn<(path: string) => void>()}
+        registry={stubRegistry()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Manuscripts' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Files' })).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'paper-a' })).toBeInTheDocument();
+    expect(await screen.findByRole('treeitem', { name: 'article.qmd' })).toBeInTheDocument();
+  });
+});
+
 describe('ProjectSidebar delete', () => {
   it('removes the files and config entry then opens the remaining manuscript', async () => {
     const ws = new MemoryWorkspace();
