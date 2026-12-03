@@ -6,7 +6,6 @@ import { AppHeader } from '../AppHeader';
 import { APP_BAR_HEIGHT } from '../app-bar-layout';
 import type { AppHeaderProps } from '../AppHeader';
 import { ProjectDrawer, useProjectDrawer, DRAWER_OPEN_STORAGE_KEY } from './ProjectDrawer';
-import { DeleteProjectAction } from './DeleteProjectDialog';
 import { App } from '../../App';
 import { projectRegistry } from '../../hooks/useProjects';
 
@@ -192,79 +191,26 @@ describe('project drawer persistence', () => {
   });
 });
 
-/** Project the footer's delete action removes. */
-const DELETE_PROJECT = { id: 'proj-1', name: 'Paper' };
-
-/** Drawer harness carrying the delete footer the app composes in. */
-function DeleteFooterHarness({ onConfirm }: { onConfirm: (id: string) => void }) {
-  return (
-    <ProjectDrawer
-      open
-      onClose={() => {}}
-      title="Paper"
-      footer={<DeleteProjectAction project={DELETE_PROJECT} onConfirm={onConfirm} />}
-    >
-      <FileListStub />
-    </ProjectDrawer>
-  );
-}
-
-describe('project drawer delete footer', () => {
-  it('holds a full-width red Delete project button that opens the dialog', () => {
-    render(<DeleteFooterHarness onConfirm={vi.fn()} />);
-    const button = screen.getByRole('button', { name: 'Delete project' });
-
-    expect(button.closest('footer')).not.toBeNull();
-    expect(button.className).toContain('w-full');
-    expect(button.className).toContain('px-3');
-    expect(button.className).toContain('bg-red-600');
-    expect(button.className).toContain('text-white');
-
-    fireEvent.click(button);
-    expect(screen.getByRole('dialog', { name: 'Delete project' })).toBeDefined();
-  });
-
-  it('runs remove only after the matching name is typed', () => {
-    const remove = vi.fn<(id: string) => void>();
-    render(<DeleteFooterHarness onConfirm={remove} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Delete project' }));
-    const dialog = screen.getByRole('dialog', { name: 'Delete project' });
-    const confirm = within(dialog).getByRole('button', {
-      name: 'Delete project',
-    }) as HTMLButtonElement;
-    const input = within(dialog).getByLabelText('Confirm project name');
-
-    fireEvent.change(input, { target: { value: 'Pape' } });
-    expect(confirm.disabled).toBe(true);
-    fireEvent.click(confirm);
-    expect(remove).not.toHaveBeenCalled();
-
-    fireEvent.change(input, { target: { value: 'Paper' } });
-    expect(confirm.disabled).toBe(false);
-    fireEvent.click(confirm);
-    expect(remove).toHaveBeenCalledTimes(1);
-    expect(remove).toHaveBeenCalledWith(DELETE_PROJECT.id);
-    expect(screen.queryByRole('dialog', { name: 'Delete project' })).toBeNull();
-  });
-});
-
 describe('project drawer layout regions', () => {
-  it('has an APP_BAR_HEIGHT header, one scroll container around the tree, and a shrink-0 footer outside it', () => {
+  it('has an APP_BAR_HEIGHT header and one scroll body with no footer', () => {
     setViewport(375);
-    render(<DeleteFooterHarness onConfirm={vi.fn()} />);
+    render(
+      <ProjectDrawer open onClose={() => {}} title="Paper">
+        <FileListStub />
+      </ProjectDrawer>,
+    );
     const panel = screen.getByTestId('project-drawer');
     const header = panel.querySelector('header') as HTMLElement;
-    const footer = panel.querySelector('footer');
     const scrollers = panel.querySelectorAll('.overflow-y-auto');
 
     expect(panel.className).toContain('flex-col');
     expect(header.className).toContain(APP_BAR_HEIGHT);
     expect(scrollers).toHaveLength(1);
     expect(scrollers[0].contains(screen.getByText(FILES[0]))).toBe(true);
-    expect(footer?.className).toContain('shrink-0');
-    expect(scrollers[0].contains(footer)).toBe(false);
-    expect([panel.children[0], panel.children[2]]).toEqual([header, footer]);
+    expect(panel.querySelector('footer')).toBeNull();
+    expect(panel.children).toHaveLength(2);
+    expect(panel.children[0]).toBe(header);
+    expect(panel.children[1]).toBe(scrollers[0]);
     expect(within(header).getByRole('button', { name: 'Close project drawer' })).toBeDefined();
     expect(header.textContent).toContain('Paper');
   });
