@@ -134,8 +134,8 @@ describe('project switcher trigger', () => {
 
     expect(nameSpan?.className).toContain('truncate');
     expect(nameSpan?.getAttribute('title')).toBe('Newer Paper');
-    expect(trigger.className).toContain('px-3');
-    expect(trigger.className).toContain('w-full');
+    expect(trigger.className).toContain('px-2');
+    expect(trigger.className).toContain('flex-1');
   });
 });
 
@@ -186,11 +186,11 @@ describe('project switcher panel positioning', () => {
   it('fills the drawer header free width and insets the panel by the sidebar padding', () => {
     render(<Harness />);
     const trigger = screen.getByRole('button', { name: 'Newer Paper' });
-    const wrapper = trigger.parentElement as HTMLElement;
+    const row = trigger.parentElement as HTMLElement;
 
-    // The wrapper fills the header's free space instead of shrinking to the title.
-    expect(wrapper.className).toMatch(/\b(flex-1|w-full)\b/);
-    expect(wrapper.className).toContain('min-w-0');
+    // The row fills the header's free space instead of shrinking to the title.
+    expect(row.className).toMatch(/\b(flex-1|w-full)\b/);
+    expect(row.className).toContain('min-w-0');
 
     openDropdown();
     const panel = screen.getByRole('list', { name: 'Projects' }).parentElement as HTMLElement;
@@ -203,15 +203,14 @@ describe('project switcher panel positioning', () => {
 });
 
 describe('project switcher rename', () => {
-  it('offers Rename project for the active project and saves the trimmed name', () => {
+  it('renames the active project through the row action', () => {
     const onRenameProject = vi.fn<(name: string) => void>();
     render(<Harness onRenameProject={onRenameProject} />);
-    openDropdown();
 
     fireEvent.click(screen.getByRole('button', { name: 'Rename project' }));
     const input = screen.getByRole('textbox', { name: 'Project name' });
     fireEvent.change(input, { target: { value: '  Renamed Paper  ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(onRenameProject).toHaveBeenCalledWith('Renamed Paper');
   });
