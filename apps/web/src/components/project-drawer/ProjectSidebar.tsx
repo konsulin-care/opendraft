@@ -251,7 +251,7 @@ export function ProjectSidebar({
           onDelete={setDeleting}
         />
       </SidebarSection>
-      <SidebarSection id="files" title="Files">
+      <SidebarSection id="files" title="Files" defaultExpanded={false}>
         <ScopedFileTree
           paths={paths}
           workspace={workspace}

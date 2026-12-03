@@ -81,7 +81,7 @@ beforeEach(() => {
 });
 
 describe('ProjectSidebar sections', () => {
-  it('shows the Manuscripts and Files sections and their content at the same time', async () => {
+  it('mounts with the Manuscripts section expanded and the Files section collapsed', async () => {
     const ws = new MemoryWorkspace();
     await scaffoldProject(ws, { manuscriptId: 'paper-a' });
     render(
@@ -95,10 +95,29 @@ describe('ProjectSidebar sections', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Manuscripts' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Files' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Manuscripts' }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Files' }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tree')).toBeNull();
     expect(await screen.findByRole('button', { name: 'paper-a' })).toBeInTheDocument();
+  });
+
+  it('reveals the scoped file tree rows when the Files heading is clicked', async () => {
+    const ws = new MemoryWorkspace();
+    await scaffoldProject(ws, { manuscriptId: 'paper-a' });
+    render(
+      <ProjectSidebar
+        paths={await ws.listAll()}
+        workspace={ws}
+        activePath="manuscripts/paper-a/article.qmd"
+        active={RECORD}
+        onOpen={vi.fn<(path: string) => void>()}
+        registry={stubRegistry()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Files' }));
+
     expect(await screen.findByRole('treeitem', { name: 'article.qmd' })).toBeInTheDocument();
   });
 });

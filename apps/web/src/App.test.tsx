@@ -25,7 +25,9 @@ function openDrawer(): HTMLElement {
   return screen.getByTestId('project-drawer');
 }
 function openFilesTab(): HTMLElement {
-  return openDrawer();
+  const drawer = openDrawer();
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Files' }));
+  return drawer;
 }
 function openAllFiles(): HTMLElement {
   const drawer = openFilesTab();
@@ -221,10 +223,22 @@ describe('App file tree re-list', () => {
   });
 });
 
+describe('App drawer sections', () => {
+  it('keeps the file tree hidden until the Files section is expanded', async () => {
+    await boot();
+    const drawer = openDrawer();
+    expect(within(drawer).queryByRole('tree')).toBeNull();
+
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Files' }));
+
+    await waitFor(() => expect(within(drawer).getByRole('treeitem', { name: 'article.qmd' })).toBeDefined());
+  });
+});
+
 describe('App project sidebar', () => {
   it('lists the manuscript as the current row on the Manuscripts tab and opens it on click', async () => {
     await boot();
-    const drawer = openDrawer();
+    const drawer = openFilesTab();
     await waitFor(() => expect(within(drawer).getByRole('button', { name: 'untitled-project' }).getAttribute('aria-current')).toBe('page'));
     fireEvent.click(within(drawer).getByRole('treeitem', { name: 'article.qmd' }));
     await screen.findByTestId('manuscript-editor');
