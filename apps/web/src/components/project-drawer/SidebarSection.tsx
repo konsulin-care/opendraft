@@ -13,6 +13,11 @@ export interface SidebarSectionProps {
   id: string;
   /** Section title shown in the heading button. */
   title: string;
+  /**
+   * State to mount with when nothing is persisted. Defaults to expanded; a
+   * stored state always wins over this value.
+   */
+  defaultExpanded?: boolean;
   /** Section content rendered only while expanded. */
   children: ReactNode;
 }
@@ -28,14 +33,16 @@ const CHEVRON_CLASS = 'h-3.5 w-3.5';
 const BODY_CLASS = 'px-2 pb-2';
 
 /**
- * Read the persisted state of a section, defaulting to expanded.
+ * Read the persisted state of a section.
  *
  * @param id - Section identifier.
- * @returns The stored state, or `expanded` when nothing valid is stored.
+ * @param fallback - State to use when nothing valid is stored.
+ * @returns The stored state, or the fallback when nothing valid is stored.
  */
-function readStoredState(id: string): SidebarSectionState {
+function readStoredState(id: string, fallback: SidebarSectionState): SidebarSectionState {
   const stored = localStorage.getItem(`${SIDEBAR_SECTION_STORAGE_PREFIX}${id}`);
-  return stored === 'collapsed' ? 'collapsed' : 'expanded';
+  if (stored === 'collapsed' || stored === 'expanded') return stored;
+  return fallback;
 }
 
 /**
@@ -50,17 +57,18 @@ function storeState(id: string, state: SidebarSectionState): void {
 
 /**
  * Collapsible sidebar section with a full-width heading button, expanded by
- * default and persisting its collapsed state in localStorage.
+ * default (or per `defaultExpanded`) and persisting its collapsed state in
+ * localStorage; a stored state wins over the default.
  *
- * @param props - Section identifier, title and content.
+ * @param props - Section identifier, title, default state and content.
  * @returns The section element with its heading and optional body.
  */
-export function SidebarSection({ id, title, children }: SidebarSectionProps) {
-  const [expanded, setExpanded] = useState(true);
+export function SidebarSection({ id, title, defaultExpanded = true, children }: SidebarSectionProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   useEffect(() => {
-    setExpanded(readStoredState(id) === 'expanded');
-  }, [id]);
+    setExpanded(readStoredState(id, defaultExpanded ? 'expanded' : 'collapsed') === 'expanded');
+  }, [id, defaultExpanded]);
 
   /**
    * Toggle the section and persist the new state.

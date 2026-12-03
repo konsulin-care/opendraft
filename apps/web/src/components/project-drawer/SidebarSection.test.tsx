@@ -53,3 +53,51 @@ describe('SidebarSection', () => {
     expect(screen.queryByText('section body')).toBeNull();
   });
 });
+
+describe('SidebarSection defaultExpanded', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('mounts collapsed when defaultExpanded is false and nothing is stored', () => {
+    render(
+      <SidebarSection id="files" title="Files" defaultExpanded={false}>
+        <p>section body</p>
+      </SidebarSection>,
+    );
+
+    const heading = screen.getByRole('button', { name: 'Files' });
+    expect(heading.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('section body')).toBeNull();
+  });
+
+  it('lets a stored expanded state override defaultExpanded', () => {
+    localStorage.setItem(`${SIDEBAR_SECTION_STORAGE_PREFIX}files`, 'expanded');
+
+    render(
+      <SidebarSection id="files" title="Files" defaultExpanded={false}>
+        <p>section body</p>
+      </SidebarSection>,
+    );
+
+    const heading = screen.getByRole('button', { name: 'Files' });
+    expect(heading.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('section body')).toBeTruthy();
+  });
+
+  it('expands a default-collapsed section on heading click and stores expanded', () => {
+    render(
+      <SidebarSection id="files" title="Files" defaultExpanded={false}>
+        <p>section body</p>
+      </SidebarSection>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Files' }));
+
+    expect(screen.getByRole('button', { name: 'Files' }).getAttribute('aria-expanded')).toBe(
+      'true',
+    );
+    expect(screen.getByText('section body')).toBeTruthy();
+    expect(localStorage.getItem(`${SIDEBAR_SECTION_STORAGE_PREFIX}files`)).toBe('expanded');
+  });
+});
