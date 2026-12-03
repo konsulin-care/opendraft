@@ -60,6 +60,22 @@ async function renderTree(overrides: Partial<FileTreeProps> = {}): Promise<{
   return { onOpen };
 }
 
+/** The aria-hidden chevron span inside a folder row. */
+function chevronOf(row: HTMLElement): HTMLElement {
+  return row.querySelector('[aria-hidden="true"]') as HTMLElement;
+}
+
+/** Click the chevron of the named folder row to expand it. */
+function expand(name: string): void {
+  fireEvent.click(chevronOf(screen.getByRole('treeitem', { name })));
+}
+
+/** Expand the manuscript chain so the sample files become visible. */
+function expandManuscript(): void {
+  expand('manuscripts');
+  expand('p');
+}
+
 /**
  * Wait until binary classification has completed for fig.png.
  */
@@ -71,92 +87,127 @@ async function waitForBinaryClassification(): Promise<void> {
   });
 }
 
-describe('FileTree structure', () => {
-  it('renders folders before files, alphabetically', async () => {
+describe('FileTree collapsed defaults', () => {
+  it('renders only top-level rows with every folder collapsed on mount', async () => {
     await renderTree();
 
     const items = within(screen.getByRole('tree')).getAllByRole('treeitem');
-    expect(items.map((el) => el.textContent)).toEqual([
-      'manuscripts',
-      'p',
-      'article.qmd',
-      'fig.png',
-      'refs.bib',
-      'opendraft.yml',
-    ]);
+    expect(items.map((el) => el.textContent)).toEqual(['manuscripts', 'opendraft.yml']);
+    expect(
+      screen.getByRole('treeitem', { name: 'manuscripts' }).getAttribute('aria-expanded'),
+    ).toBe('false');
+    expect(screen.queryByRole('treeitem', { name: 'p' })).toBeNull();
   });
 
-  it('expands ancestor folders and marks the active file selected', async () => {
+  it('expands a folder through its chevron and reveals its children', async () => {
     await renderTree();
 
-    expect(screen.getByRole('treeitem', { name: 'manuscripts' }).getAttribute('aria-expanded')).toBe(
-      'true',
+    expand('manuscripts');
+
+    expect(
+      screen.getByRole('treeitem', { name: 'manuscripts' }).getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(screen.getByRole('treeitem', { name: 'p' })).not.toBeNull();
+  });
+
+  it('keeps a folder that appears after a paths change collapsed', async () => {
+    const onOpen = vi.fn<(path: string) => void>();
+    const workspace = await makeWorkspace();
+    const { rerender } = render(
+      <FileTree paths={PATHS} workspace={workspace} activePath={ACTIVE} onOpen={onOpen} />,
     );
-    expect(screen.getByRole('treeitem', { name: 'p' }).getAttribute('aria-expanded')).toBe('true');
+
+    rerender(
+      <FileTree
+        paths={[...PATHS, 'docs/notes.md']}
+        workspace={workspace}
+        activePath={ACTIVE}
+        onOpen={onOpen}
+      />,
+    );
+
+    expect(screen.getByRole('treeitem', { name: 'docs' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+    expect(screen.queryByRole('treeitem', { name: 'notes.md' })).toBeNull();
+  });
+});
+
+describe('FileTree ordering and selection', () => {
+  it('renders folders before files, alphabetically', async () => {
+    await renderTree({ paths: [...PATHS, 'docs/a.md'] });
+
+    const items = within(screen.getByRole('tree')).getAllByRole('treeitem');
+    expect(items.map((el) => el.textContent)).toEqual(['docs', 'manuscripts', 'opendraft.yml']);
+  });
+
+  it('marks the active file selected once its ancestor folders are expanded', async () => {
+    await renderTree();
+
+    expandManuscript();
+
     expect(
       screen.getByRole('treeitem', { name: 'article.qmd' }).getAttribute('aria-selected'),
     ).toBe('true');
   });
 
-  it('opens a file on click', async () => {
-    const { onOpen } = await renderTree();
+  it('marks the active directory selected', async () => {
+    await renderTree({ activePath: 'manuscripts/p' });
 
-    fireEvent.click(screen.getByRole('treeitem', { name: 'refs.bib' }));
-    expect(onOpen).toHaveBeenCalledWith('manuscripts/p/refs.bib');
+    expand('manuscripts');
+
+    expect(screen.getByRole('treeitem', { name: 'p' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('opens a manuscript folder on label click', async () => {
     const { onOpen } = await renderTree();
 
-    fireEvent.click(screen.getByRole('treeitem', { name: 'p' }));
-    expect(onOpen).toHaveBeenCalledWith('manuscripts/p');
-  });
+    fireEvent.click(screen.getByRole('treeitem', { name: 'manuscripts' }));
 
-  it('marks the active directory selected', async () => {
-    await renderTree({ activePath: 'manuscripts/p' });
-
-    expect(screen.getByRole('treeitem', { name: 'p' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('treeitem', { name: 'article.qmd' }).getAttribute('aria-selected')).toBe('false');
+    expect(onOpen).toHaveBeenCalledWith('manuscripts');
   });
 });
 
-/** Chevron toggles folder collapse without opening the folder. */
-async function expectChevronTogglesCollapse(): Promise<void> {
-  const { onOpen } = await renderTree();
-  const folder = screen.getByRole('treeitem', { name: 'p' });
-  const chevron = folder.querySelector('[aria-hidden="true"]') as HTMLElement;
-  expect(chevron).not.toBeNull();
-  expect(folder.getAttribute('aria-expanded')).toBe('true');
-
-  fireEvent.click(chevron);
-  expect(onOpen).not.toHaveBeenCalled();
-  expect(folder.getAttribute('aria-expanded')).toBe('false');
-  expect(screen.queryByRole('treeitem', { name: 'article.qmd' })).toBeNull();
-
-  fireEvent.click(chevron);
-  expect(onOpen).not.toHaveBeenCalled();
-  expect(folder.getAttribute('aria-expanded')).toBe('true');
-  expect(screen.getByRole('treeitem', { name: 'article.qmd' })).not.toBeNull();
-}
-
 describe('FileTree interaction', () => {
+  it('opens a file on click', async () => {
+    const { onOpen } = await renderTree();
+
+    expandManuscript();
+    fireEvent.click(screen.getByRole('treeitem', { name: 'refs.bib' }));
+
+    expect(onOpen).toHaveBeenCalledWith('manuscripts/p/refs.bib');
+  });
+
   it('chevron toggles folder collapse without opening the folder', async () => {
-    await expectChevronTogglesCollapse();
+    const { onOpen } = await renderTree();
+    expand('manuscripts');
+    const folder = screen.getByRole('treeitem', { name: 'manuscripts' });
+
+    fireEvent.click(chevronOf(folder));
+
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(folder.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('treeitem', { name: 'p' })).toBeNull();
   });
 
   it('marks binary files disabled and refuses to open them', async () => {
     const { onOpen } = await renderTree();
-    await waitForBinaryClassification();
 
+    expandManuscript();
+    await waitForBinaryClassification();
     const png = screen.getByRole('treeitem', { name: 'fig.png' });
     expect(png.getAttribute('title')).toBe('Binary files are not supported');
 
     fireEvent.click(png);
+
     expect(onOpen).not.toHaveBeenCalled();
   });
+});
 
+describe('FileTree keyboard and badges', () => {
   it('moves focus with arrow keys and opens the focused file with Enter', async () => {
     const { onOpen } = await renderTree();
+    expandManuscript();
     await waitForBinaryClassification();
     const tree = screen.getByRole('tree');
 
@@ -175,6 +226,8 @@ describe('FileTree interaction', () => {
 
   it('shows a derived badge when the article has a blocks manifest', async () => {
     await renderTree({ paths: [...PATHS, 'manuscripts/p/blocks/manifest.json'] });
+
+    expandManuscript();
 
     const article = screen.getByText('article.qmd').closest('[role="treeitem"]');
     expect(article).not.toBeNull();

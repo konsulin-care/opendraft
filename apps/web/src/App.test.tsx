@@ -24,15 +24,22 @@ function openDrawer(): HTMLElement {
   fireEvent.click(screen.getByRole('button', { name: 'OpenDraft' }));
   return screen.getByTestId('project-drawer');
 }
-function openFilesTab(): HTMLElement {
-  const drawer = openDrawer();
-  fireEvent.click(within(drawer).getByRole('button', { name: 'Files' }));
-  return drawer;
+function openFilesTab(): HTMLElement { const drawer = openDrawer(); fireEvent.click(within(drawer).getByRole('button', { name: 'Files' })); return drawer; }
+/** Expand every folded folder row in the drawer tree through its chevron. */
+function expandAllFolders(drawer: HTMLElement): void {
+  const folded = () => drawer.querySelectorAll<HTMLElement>('[role="treeitem"][aria-expanded="false"] > [aria-hidden="true"]');
+  while (folded().length > 0) fireEvent.click(folded()[0] as HTMLElement);
 }
 function openAllFiles(): HTMLElement {
   const drawer = openFilesTab();
   fireEvent.click(within(drawer).getByRole('button', { name: 'Show all files' }));
+  expandAllFolders(drawer);
   return drawer;
+}
+/** Expand the named folder row in the drawer tree through its chevron. */
+function expandFolder(drawer: HTMLElement, name: string): void {
+  const row = within(drawer).getByRole('treeitem', { name });
+  fireEvent.click(row.querySelector('[aria-hidden="true"]') as HTMLElement);
 }
 async function currentWorkspace(): Promise<{ id: string; ws: Awaited<ReturnType<typeof workspaceManager.get>> }> {
   const [record] = await projectRegistry.list();
@@ -72,7 +79,9 @@ describe('App', () => {
 });
 async function expectDrawerTreeOpensFiles(): Promise<void> {
   await boot();
-  const drawer = openFilesTab();
+  const drawer = openDrawer();
+  expect(within(drawer).queryByRole('tree')).toBeNull();
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Files' }));
   expect(within(drawer).getByRole('button', { name: 'Untitled project' })).toBeDefined();
   const { id, ws } = await currentWorkspace();
   let paths: string[];
@@ -83,7 +92,7 @@ async function expectDrawerTreeOpensFiles(): Promise<void> {
   }
   expect(paths.length).toBeGreaterThan(0);
   fireEvent.click(within(drawer).getByRole('button', { name: 'Show all files' }));
-  await waitFor(() => expect(within(drawer).getAllByRole('treeitem').length).toBeGreaterThan(1));
+  expandAllFolders(drawer);
   for (const path of paths) {
     const name = path.split('/').pop() as string;
     expect(within(drawer).getAllByRole('treeitem', { name }).length).toBeGreaterThan(0);
@@ -219,19 +228,8 @@ describe('App file tree re-list', () => {
       workspaceManager.release(id);
     }
     act(() => window.dispatchEvent(new CustomEvent('opendraft:files-changed')));
-    await waitFor(() => expect(within(drawer).getByRole('treeitem', { name: '_methods.qmd' })).toBeDefined(), { timeout: 5000 });
-  });
-});
-
-describe('App drawer sections', () => {
-  it('keeps the file tree hidden until the Files section is expanded', async () => {
-    await boot();
-    const drawer = openDrawer();
-    expect(within(drawer).queryByRole('tree')).toBeNull();
-
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Files' }));
-
-    await waitFor(() => expect(within(drawer).getByRole('treeitem', { name: 'article.qmd' })).toBeDefined());
+    await waitFor(() => expandFolder(drawer, 'blocks'), { timeout: 5000 });
+    expect(within(drawer).getByRole('treeitem', { name: '_methods.qmd' })).toBeDefined();
   });
 });
 
@@ -275,7 +273,9 @@ describe('App project sidebar', () => {
     fireEvent.click(within(drawer).getByRole('treeitem', { name: 'article.qmd' }));
     await screen.findByTestId('manuscript-editor');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Show all files' }));
-    await waitFor(() => expect(within(drawer).getByRole('treeitem', { name: 'references.bib' })).toBeDefined());
+    await waitFor(() => expect(within(drawer).getByRole('treeitem', { name: 'manuscripts' })).toBeDefined());
+    expandFolder(drawer, 'manuscripts');
+    expect(within(drawer).getByRole('treeitem', { name: 'references.bib' })).toBeDefined();
   });
 });
 

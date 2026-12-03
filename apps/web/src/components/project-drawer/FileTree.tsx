@@ -34,8 +34,8 @@ interface TreeContext {
   binaryPaths: Set<string>;
   /** Article paths that have a derived blocks manifest. */
   derived: Set<string>;
-  /** Paths of folders collapsed via their chevron. */
-  collapsed: ReadonlySet<string>;
+  /** Paths of folders expanded via their chevron; every other folder is collapsed. */
+  expanded: ReadonlySet<string>;
   /** Path of the row carrying the roving `tabIndex={0}`. */
   tabStopPath: string | undefined;
   /** Register or clear a row's DOM element for focus management. */
@@ -45,38 +45,38 @@ interface TreeContext {
   /** Handle a click on a row. */
   onItemClick: (item: FlatItem) => void;
   /** Expand or collapse a folder row via its chevron. */
-  onToggleCollapse: (path: string) => void;
+  onToggleExpanded: (path: string) => void;
 }
 
 /**
- * Flatten visible tree rows in pre-order, skipping the children of
- * collapsed folders so keyboard navigation matches what is rendered.
+ * Flatten visible tree rows in pre-order, skipping the children of folded
+ * folders so keyboard navigation matches what is rendered.
  *
  * @param nodes - Nodes to flatten.
- * @param collapsed - Paths of folders collapsed via their chevron.
+ * @param expanded - Paths of folders expanded via their chevron.
  * @param depth - Current nesting depth, starting at 0.
  * @param out - Accumulator for the flat list.
  * @returns Every visible node paired with its depth.
  */
 function flattenVisible(
   nodes: TreeNode[],
-  collapsed: ReadonlySet<string>,
+  expanded: ReadonlySet<string>,
   depth = 0,
   out: FlatItem[] = [],
 ): FlatItem[] {
   for (const node of nodes) {
     out.push({ node, depth });
-    if (node.children && !collapsed.has(node.path)) {
-      flattenVisible(node.children, collapsed, depth + 1, out);
+    if (node.children && expanded.has(node.path)) {
+      flattenVisible(node.children, expanded, depth + 1, out);
     }
   }
   return out;
 }
 
 /**
- * Toggle a folder path in the collapsed set.
+ * Toggle a folder path in the expanded set.
  *
- * @param prev - Current collapsed paths.
+ * @param prev - Current expanded paths.
  * @param path - Folder path to toggle.
  * @returns A new set with the path added or removed.
  */
@@ -98,7 +98,7 @@ function TreeItem({ node, depth, ctx }: { node: TreeNode; depth: number; ctx: Tr
   const isFile = node.children === null;
   const disabled = isFile && ctx.binaryPaths.has(node.path);
   const isSelected = node.path === ctx.activePath;
-  const isCollapsed = ctx.collapsed.has(node.path);
+  const isCollapsed = !ctx.expanded.has(node.path);
   return (
     <li key={node.path}>
       <span
@@ -120,7 +120,7 @@ function TreeItem({ node, depth, ctx }: { node: TreeNode; depth: number; ctx: Tr
           <span
             aria-hidden="true"
             tabIndex={-1}
-            onClick={(event) => { event.stopPropagation(); ctx.onToggleCollapse(node.path); }}
+            onClick={(event) => { event.stopPropagation(); ctx.onToggleExpanded(node.path); }}
             className="shrink-0 cursor-pointer"
           >
             {isCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -146,18 +146,19 @@ function TreeItem({ node, depth, ctx }: { node: TreeNode; depth: number; ctx: Tr
 
 /**
  * Project file tree following the WAI-ARIA tree pattern: folders before
- * files, `aria-expanded` ancestors, `aria-selected` active path, arrow-key
- * navigation with Enter to open, binary files disabled, and a "derived"
- * badge on articles whose blocks manifest exists. Folder rows open on
- * label click (the manuscript view) and collapse via their chevron.
+ * files, every folder collapsed until its chevron expands it,
+ * `aria-selected` active path, arrow-key navigation with Enter to open,
+ * binary files disabled, and a "derived" badge on articles whose blocks
+ * manifest exists. Folder rows open on label click (the manuscript view)
+ * and expand or fold via their chevron.
  *
  * @param props - See {@link FileTreeProps}.
  */
 export function FileTree({ paths, workspace, activePath, onOpen, rootPath }: FileTreeProps) {
   const { onFileSelected } = useProjectDrawer();
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const roots = useMemo(() => buildTree(paths, rootPath), [paths, rootPath]);
-  const items = useMemo(() => flattenVisible(roots, collapsed), [roots, collapsed]);
+  const items = useMemo(() => flattenVisible(roots, expanded), [roots, expanded]);
   const derived = useMemo(() => findDerivedArticles(paths), [paths]);
   const binaryPaths = useBinaryPaths(paths, workspace);
 
@@ -168,9 +169,9 @@ export function FileTree({ paths, workspace, activePath, onOpen, rootPath }: Fil
     onFileSelected();
   };
 
-  /** Expand or collapse a folder row via its chevron. */
-  const toggleCollapse = (path: string): void => {
-    setCollapsed((prev) => togglePath(prev, path));
+  /** Expand or fold a folder row via its chevron. */
+  const toggleExpanded = (path: string): void => {
+    setExpanded((prev) => togglePath(prev, path));
   };
 
   const nav = useTreeNavigation(items, activePath, openItem);
@@ -182,9 +183,9 @@ export function FileTree({ paths, workspace, activePath, onOpen, rootPath }: Fil
   };
 
   const ctx: TreeContext = {
-    activePath, binaryPaths, derived, collapsed,
+    activePath, binaryPaths, derived, expanded,
     tabStopPath: nav.tabStopPath, registerItem: nav.registerItem,
-    onItemFocus: nav.setFocusedPath, onItemClick, onToggleCollapse: toggleCollapse,
+    onItemFocus: nav.setFocusedPath, onItemClick, onToggleExpanded: toggleExpanded,
   };
 
   return (
