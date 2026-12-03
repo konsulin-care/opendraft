@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
-import { FileText, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { ManuscriptListEntry } from '../../project/manuscript-list';
+import { ManuscriptRow, RowLabel } from './ManuscriptRow';
 
 /** Props for {@link ManuscriptList}. */
 export interface ManuscriptListProps {
@@ -14,59 +14,10 @@ export interface ManuscriptListProps {
   onNew: () => void;
   /** Register the folder with the given id in `opendraft.yml`. */
   onRegister: (id: string) => void;
-  /** Optional per-row menu rendered inside registered rows. */
-  rowMenu?: (entry: ManuscriptListEntry) => ReactNode;
-}
-
-/** Icon button that opens the new-manuscript flow from the section heading. */
-const HEADING_BUTTON =
-  'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-500';
-
-/** Title and id stack shared by registered and unregistered rows. */
-function RowLabel({ entry }: { entry: ManuscriptListEntry }) {
-  return (
-    <>
-      <FileText className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{entry.title}</span>
-        <span className="block truncate text-xs text-muted">{entry.id}</span>
-      </span>
-    </>
-  );
-}
-
-/**
- * Row for a manuscript with an entry in `opendraft.yml`.
- *
- * @param props - The entry, whether it is active, and the row handlers.
- */
-function RegisteredRow({
-  entry,
-  active,
-  onSelect,
-  rowMenu,
-}: {
-  entry: ManuscriptListEntry;
-  active: boolean;
-  onSelect: (id: string) => void;
-  rowMenu?: (entry: ManuscriptListEntry) => ReactNode;
-}) {
-  return (
-    <div className="flex items-center">
-      <button
-        type="button"
-        aria-label={entry.title}
-        aria-current={active ? 'page' : undefined}
-        onClick={() => onSelect(entry.id)}
-        className={`flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm hover:bg-hover ${
-          active ? 'border-l border-black bg-secondary font-medium' : ''
-        }`}
-      >
-        <RowLabel entry={entry} />
-      </button>
-      {rowMenu?.(entry)}
-    </div>
-  );
+  /** Rename the manuscript; resolves when the rename completed and rejects on failure. */
+  onRename: (id: string, name: string) => Promise<void>;
+  /** Request deletion of the manuscript. */
+  onDelete: (entry: ManuscriptListEntry) => void;
 }
 
 /**
@@ -86,15 +37,17 @@ function UnregisteredRow({
   onRegister: (id: string) => void;
 }) {
   return (
-    <div className="flex items-center gap-1 px-3 py-2 hover:bg-hover">
+    <div
+      className={`flex items-center gap-1 rounded-md px-2 py-1.5 ${
+        active ? 'bg-secondary font-medium' : 'hover:bg-hover'
+      }`}
+    >
       <button
         type="button"
         aria-label={entry.title}
         aria-current={active ? 'page' : undefined}
         onClick={() => onSelect(entry.id)}
-        className={`flex min-w-0 flex-1 items-center gap-2 text-left text-sm ${
-          active ? 'font-medium' : ''
-        }`}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm"
       >
         <RowLabel entry={entry} />
       </button>
@@ -113,33 +66,10 @@ function UnregisteredRow({
 }
 
 /**
- * Section heading with a right-aligned new-manuscript icon button.
- *
- * @param props - The new-manuscript handler.
- */
-function SectionHeading({ onNew }: { onNew: () => void }) {
-  return (
-    <div className="flex items-center justify-between px-3 pb-1 pt-3">
-      <h2 className="text-xs font-medium uppercase tracking-wide text-muted">
-        Manuscripts
-      </h2>
-      <button
-        type="button"
-        aria-label="New manuscript"
-        onClick={onNew}
-        className={HEADING_BUTTON}
-      >
-        <Plus className="h-4 w-4" aria-hidden="true" />
-      </button>
-    </div>
-  );
-}
-
-/**
- * Manuscript list for the project drawer: a heading with a new-manuscript
- * icon button, one row per entry (active row marked `aria-current="page"`),
- * a "Not registered" badge plus Register action for unregistered folders,
- * and a full-width dashed "New manuscript" button at the bottom.
+ * Manuscript list for the project drawer: one row per entry (active row
+ * marked `aria-current="page"`), a "Not registered" badge plus Register
+ * action for unregistered folders, and a full-width dashed "New manuscript"
+ * button at the bottom.
  *
  * @param props - See {@link ManuscriptListProps}.
  */
@@ -149,38 +79,37 @@ export function ManuscriptList({
   onSelect,
   onNew,
   onRegister,
-  rowMenu,
+  onRename,
+  onDelete,
 }: ManuscriptListProps) {
   return (
-    <div className="flex flex-col">
-      <SectionHeading onNew={onNew} />
+    <div className="flex flex-col gap-0.5">
       <ul className="flex flex-col">
-        {entries.map((entry) =>
-          entry.registered ? (
-            <li key={entry.id}>
-              <RegisteredRow
+        {entries.map((entry) => (
+          <li key={entry.id}>
+            {entry.registered ? (
+              <ManuscriptRow
                 entry={entry}
                 active={entry.id === activeId}
                 onSelect={onSelect}
-                rowMenu={rowMenu}
+                onRename={onRename}
+                onDelete={onDelete}
               />
-            </li>
-          ) : (
-            <li key={entry.id}>
+            ) : (
               <UnregisteredRow
                 entry={entry}
                 active={entry.id === activeId}
                 onSelect={onSelect}
                 onRegister={onRegister}
               />
-            </li>
-          ),
-        )}
+            )}
+          </li>
+        ))}
       </ul>
       <button
         type="button"
         onClick={onNew}
-        className="mx-3 mb-3 mt-1 flex items-center justify-center gap-2 rounded-md border border-dashed border-outline px-3 py-2 text-sm text-muted hover:bg-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-500"
+        className="mt-1 w-full flex items-center justify-center gap-2 rounded-md border border-dashed border-outline px-3 py-2 text-sm text-muted hover:bg-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-500"
       >
         <Plus className="h-4 w-4" aria-hidden="true" />
         New manuscript

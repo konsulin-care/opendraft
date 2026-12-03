@@ -6,7 +6,6 @@ import { createManuscriptFromTitle } from '../../project/create-manuscript';
 import { projectRegistry } from '../../hooks/useProjects';
 import { DeleteManuscriptDialog } from './DeleteManuscriptDialog';
 import { ManuscriptList } from './ManuscriptList';
-import { ManuscriptRowMenu } from './ManuscriptRowMenu';
 import { ScopedFileTree } from './ScopedFileTree';
 import { SidebarTabs } from './SidebarTabs';
 import { NewManuscriptDialog } from './NewManuscriptDialog';
@@ -164,28 +163,6 @@ function useProjectSidebar({
   };
 }
 
-/**
- * Render the kebab menu for a manuscript row.
- *
- * @param entry - The manuscript list entry the menu belongs to.
- * @param rename - Renames a manuscript in place.
- * @param onDelete - Opens the delete confirmation for the entry.
- * @returns The row menu element.
- */
-function renderRowMenu(
-  entry: ManuscriptListEntry,
-  rename: (id: string, name: string) => Promise<void>,
-  onDelete: (entry: ManuscriptListEntry) => void,
-) {
-  return (
-    <ManuscriptRowMenu
-      entry={entry}
-      onRename={rename}
-      onDelete={() => onDelete(entry)}
-    />
-  );
-}
-
 /** Props for {@link SidebarOverlays}. */
 interface SidebarOverlaysProps {
   /** Whether the new-manuscript dialog is open. */
@@ -271,7 +248,8 @@ export function ProjectSidebar({
             onSelect={selectManuscript}
             onNew={() => setCreating(true)}
             onRegister={(id) => void register(id)}
-            rowMenu={(entry) => renderRowMenu(entry, rename, setDeleting)}
+            onRename={rename}
+            onDelete={setDeleting}
           />
         }
         files={

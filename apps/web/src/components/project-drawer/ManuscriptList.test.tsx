@@ -22,6 +22,8 @@ function renderList(overrides: Partial<Parameters<typeof ManuscriptList>[0]> = {
   const onSelect = overrides.onSelect ?? vi.fn<(id: string) => void>();
   const onNew = overrides.onNew ?? vi.fn();
   const onRegister = overrides.onRegister ?? vi.fn<(id: string) => void>();
+  const onRename = overrides.onRename ?? vi.fn<(id: string, name: string) => Promise<void>>(async () => undefined);
+  const onDelete = overrides.onDelete ?? vi.fn<(entry: ManuscriptListEntry) => void>();
   render(
     <ManuscriptList
       entries={ENTRIES}
@@ -29,9 +31,11 @@ function renderList(overrides: Partial<Parameters<typeof ManuscriptList>[0]> = {
       onSelect={onSelect}
       onNew={onNew}
       onRegister={onRegister}
+      onRename={onRename}
+      onDelete={onDelete}
     />,
   );
-  return { onSelect, onNew, onRegister };
+  return { onSelect, onNew, onRegister, onRename, onDelete };
 }
 
 describe('manuscript list rows', () => {
@@ -41,43 +45,31 @@ describe('manuscript list rows', () => {
     expect(screen.getByText('Alpha Paper')).toBeTruthy();
     expect(screen.getByText('alpha')).toBeTruthy();
     expect(screen.getByText('Beta Paper')).toBeTruthy();
-    expect(screen.getAllByText('gamma')).toHaveLength(2);
+    expect(screen.getAllByText('gamma')).toHaveLength(1);
   });
 
   it('marks the active row aria-current=page and calls onSelect on click', () => {
     const { onSelect } = renderList();
 
-    const active = screen.getByRole('button', { name: /Alpha Paper/ });
+    const active = screen.getByRole('button', { name: 'Alpha Paper' });
     expect(active.getAttribute('aria-current')).toBe('page');
     expect(
-      screen.getByRole('button', { name: /Beta Paper/ }).getAttribute('aria-current'),
+      screen.getByRole('button', { name: 'Beta Paper' }).getAttribute('aria-current'),
     ).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /Beta Paper/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Beta Paper' }));
     expect(onSelect).toHaveBeenCalledWith('beta');
   });
 });
 
-describe('row accessible name', () => {
-  it('names each row exactly by its title even beside the row menu button', () => {
-    render(
-      <ManuscriptList
-        entries={ENTRIES}
-        activeId="alpha"
-        onSelect={vi.fn()}
-        onNew={vi.fn()}
-        onRegister={vi.fn()}
-        rowMenu={(entry) => (
-          <button type="button" aria-label={`Manuscript actions for ${entry.title}`} />
-        )}
-      />,
-    );
+describe('registered row actions', () => {
+  it('names each row by its title and exposes trailing rename and delete buttons', () => {
+    renderList();
 
     expect(screen.getByRole('button', { name: 'Alpha Paper' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('button', { name: 'gamma' })).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Manuscript actions for Alpha Paper' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rename Alpha Paper' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete Alpha Paper' })).toBeTruthy();
   });
 });
 
@@ -98,12 +90,12 @@ describe('unregistered manuscripts', () => {
 });
 
 describe('new manuscript actions', () => {
-  it('calls onNew from the heading Plus button and the bottom button', () => {
+  it('renders a single New manuscript button that calls onNew', () => {
     const { onNew } = renderList();
 
     const buttons = screen.getAllByRole('button', { name: 'New manuscript' });
-    expect(buttons).toHaveLength(2);
-    for (const button of buttons) fireEvent.click(button);
-    expect(onNew).toHaveBeenCalledTimes(2);
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(onNew).toHaveBeenCalledTimes(1);
   });
 });

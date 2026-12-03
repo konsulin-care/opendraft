@@ -75,13 +75,6 @@ function renderSidebar(
   return { onOpen, registry };
 }
 
-/** Open the kebab menu of the row with the given title. */
-function openRowMenu(title: string): void {
-  fireEvent.click(
-    screen.getByRole('button', { name: `Manuscript actions for ${title}` }),
-  );
-}
-
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
@@ -94,9 +87,8 @@ describe('ProjectSidebar delete', () => {
     await addManuscript(ws, 'paper-b');
     const { onOpen } = renderSidebar(ws);
 
-    await screen.findByRole('button', { name: 'Manuscript actions for paper-a' });
-    openRowMenu('paper-a');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await screen.findByRole('button', { name: 'Delete paper-a' });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete paper-a' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Delete manuscript' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
@@ -134,9 +126,8 @@ describe('ProjectSidebar rename', () => {
     await scaffoldProject(ws, { manuscriptId: 'paper-a' });
     renderSidebar(ws);
 
-    await screen.findByRole('button', { name: 'Manuscript actions for paper-a' });
-    openRowMenu('paper-a');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    await screen.findByRole('button', { name: 'Rename paper-a' });
+    fireEvent.click(screen.getByRole('button', { name: 'Rename paper-a' }));
 
     const field = screen.getByRole('textbox', { name: 'Manuscript name' });
     fireEvent.change(field, { target: { value: 'Renamed Paper' } });
