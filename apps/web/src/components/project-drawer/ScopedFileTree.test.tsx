@@ -70,18 +70,33 @@ describe('ScopedFileTree with a manuscript', () => {
     expect(onOpen).toHaveBeenCalledWith('manuscripts/p/article.qmd');
   });
 
-  it('reveals repository files when the Show all files toggle is pressed', async () => {
+  it('switches to the hide label and reveals repository files when pressed', async () => {
     await renderTree();
 
     const toggle = screen.getByRole('button', { name: 'Show all files' });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.className).toContain('underline');
+    expect(toggle.className).not.toContain('border');
     expect(screen.queryByRole('treeitem', { name: 'opendraft.yml' })).toBeNull();
 
     fireEvent.click(toggle);
 
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    const hide = screen.getByRole('button', { name: 'Hide other files' });
+    expect(hide.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('treeitem', { name: 'opendraft.yml' })).not.toBeNull();
     expect(screen.getByRole('treeitem', { name: 'manuscripts' })).not.toBeNull();
+  });
+
+  it('restores the manuscript scope and the show label when pressed again', async () => {
+    await renderTree();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all files' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide other files' }));
+
+    expect(screen.getByRole('button', { name: 'Show all files' }).getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+    expect(screen.queryByRole('treeitem', { name: 'opendraft.yml' })).toBeNull();
   });
 });
 
