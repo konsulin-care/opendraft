@@ -5,6 +5,7 @@ import { useOverflowMarquee } from '../../hooks/use-overflow-marquee';
 import { NewProjectDialog } from './NewProjectDialog';
 import { useProjectDrawer } from './ProjectDrawer';
 import { SwitcherDropdown } from './project-switcher-panels';
+import { DeleteProjectDialog } from './DeleteProjectDialog';
 
 /** Props for {@link ProjectSwitcher}. */
 export interface ProjectSwitcherProps {
@@ -18,6 +19,8 @@ export interface ProjectSwitcherProps {
   create: (name: string, manuscriptId: string) => void;
   /** Rename the active project; falls back to the drawer context when omitted. */
   onRenameProject?: (name: string) => void | Promise<void>;
+  /** Remove the project with the given id. */
+  onDeleteProject?: (id: string) => void;
 }
 
 /** Sort projects by most recently opened, first. */
@@ -85,18 +88,25 @@ interface SwitcherState {
   open: boolean;
   /** Whether the new-project dialog is open. */
   creating: boolean;
+  /** Whether the delete-project dialog is open. */
+  deleting: boolean;
   /** Toggle the dropdown. */
   toggle: () => void;
   /** Choose a project from the dropdown and close it. */
   choose: (id: string) => void;
   /** Open or close the new-project dialog. */
   setCreating: (creating: boolean) => void;
+  /** Close the dropdown and open the delete-project dialog. */
+  startDeleting: () => void;
+  /** Close the delete-project dialog. */
+  setDeleting: (deleting: boolean) => void;
 }
 
 /**
  * Dropdown and dialog state for the project switcher, wiring the
  * callbacks to the registry actions passed in. Deletion lives in the
- * drawer footer, not the dropdown.
+ * switcher rather than the dropdown so its dialog survives the dropdown
+ * closing.
  *
  * @param active - The active project, or null when none.
  * @param switchTo - Make the given project active.
@@ -108,6 +118,7 @@ function useSwitcherState(
 ): SwitcherState {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   /** Choose a project from the dropdown and close it. */
   const choose = (id: string) => {
@@ -115,12 +126,21 @@ function useSwitcherState(
     setOpen(false);
   };
 
+  /** Close the dropdown and open the delete-project dialog. */
+  const startDeleting = () => {
+    setOpen(false);
+    setDeleting(true);
+  };
+
   return {
     open,
     creating,
+    deleting,
     toggle: () => setOpen((o) => !o),
     choose,
     setCreating,
+    startDeleting,
+    setDeleting,
   };
 }
 
@@ -137,6 +157,7 @@ export function ProjectSwitcher({
   switchTo,
   create,
   onRenameProject,
+  onDeleteProject,
 }: ProjectSwitcherProps) {
   const state = useSwitcherState(active, switchTo);
   const drawer = useProjectDrawer();
@@ -156,10 +177,21 @@ export function ProjectSwitcher({
           onSelect={state.choose}
           onNew={() => state.setCreating(true)}
           onRenameProject={rename}
+          onDeleteProject={onDeleteProject ? state.startDeleting : undefined}
         />
       )}
       {state.creating && (
         <NewProjectDialog onCreate={create} onClose={() => state.setCreating(false)} />
+      )}
+      {state.deleting && active && (
+        <DeleteProjectDialog
+          project={{ id: active.id, name: active.name }}
+          onConfirm={(id) => {
+            onDeleteProject?.(id);
+            state.setDeleting(false);
+          }}
+          onCancel={() => state.setDeleting(false)}
+        />
       )}
     </div>
   );

@@ -11,7 +11,6 @@ import type { HeaderStatus } from './hooks/draft-header-status';
 import { createDraftSectionDeps } from './suggest/draft-deps';
 import { ProjectDrawer, useDrawerState } from './components/project-drawer/ProjectDrawer';
 import { ProjectSwitcher } from './components/project-drawer/ProjectSwitcher';
-import { DeleteProjectAction } from './components/project-drawer/DeleteProjectDialog';
 import { ProjectSidebar } from './components/project-drawer/ProjectSidebar';
 import { useProjects, projectRegistry } from './hooks/useProjects';
 import { useActiveFile } from './hooks/useActiveFile';
@@ -175,12 +174,8 @@ function DrawerSection({
           active={active}
           switchTo={switchTo}
           create={create}
+          onDeleteProject={remove}
         />
-      }
-      footer={
-        active ? (
-          <DeleteProjectAction project={active} onConfirm={remove} />
-        ) : undefined
       }
     >
       <ProjectSidebar

@@ -36,6 +36,7 @@ function Harness(overrides: Partial<ProjectSwitcherProps> = {}) {
       }}
       create={(name, manuscriptId) => overrides.create?.(name, manuscriptId)}
       onRenameProject={(name) => overrides.onRenameProject?.(name)}
+      onDeleteProject={(id) => overrides.onDeleteProject?.(id)}
     />
   );
 }
@@ -242,21 +243,42 @@ describe('project switcher new project dialog', () => {
 
 describe('project switcher new project action', () => {
   it('offers New project in the panel footer, full width and black', () => {
-    render(<Harness onRenameProject={vi.fn()} />);
+    render(<Harness onRenameProject={vi.fn()} onDeleteProject={vi.fn()} />);
     openDropdown();
 
-    // The panel's only button outside the project list is New project.
+    // The panel's buttons outside the project list, in order.
     const list = screen.getByRole('list', { name: 'Projects' });
     const panel = list.parentElement as HTMLElement;
     const outsideList = within(panel).getAllByRole('button').filter((b) => !list.contains(b));
-    expect(outsideList.map((b) => b.textContent)).toEqual(['Rename project', 'New project']);
-    // Deletion moved to the drawer footer dialog; the dropdown offers none.
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(outsideList.map((b) => b.textContent)).toEqual([
+      'Rename project',
+      'Delete project',
+      'New project',
+    ]);
 
     const newProject = screen.getByRole('button', { name: 'New project' });
     expect(newProject.className).toContain('w-full');
     expect(newProject.className).toContain('px-3');
     expect(newProject.className).toContain('bg-black');
     expect(newProject.className).toContain('text-white');
+  });
+});
+
+describe('project switcher delete', () => {
+  it('opens the type-the-name dialog and deletes the active project', () => {
+    const onDeleteProject = vi.fn<(id: string) => void>();
+    render(<Harness onDeleteProject={onDeleteProject} />);
+    openDropdown();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete project' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Delete project' });
+    const input = within(dialog).getByRole('textbox', { name: 'Confirm project name' });
+    fireEvent.change(input, { target: { value: 'Newer Paper' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete project' }));
+
+    expect(onDeleteProject).toHaveBeenCalledTimes(1);
+    expect(onDeleteProject).toHaveBeenCalledWith(NEWER_ID);
+    expect(screen.queryByRole('dialog', { name: 'Delete project' })).toBeNull();
   });
 });

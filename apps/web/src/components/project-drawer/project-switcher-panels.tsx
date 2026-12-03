@@ -38,16 +38,20 @@ export function ProjectList({
 }
 
 /**
- * Dropdown footer: rename the active project or open the new-project dialog.
+ * Dropdown footer: rename or delete the active project, or open the
+ * new-project dialog.
  *
- * @param props - Handlers for the rename and new-project actions.
+ * @param props - Handlers for the rename, delete and new-project actions.
  */
 export function ActionsRow({
   onRename,
+  onDelete,
   onNew,
 }: {
   /** Open the rename form for the active project. */
   onRename?: () => void;
+  /** Open the delete confirmation for the active project. */
+  onDelete?: () => void;
   /** Open the new-project dialog. */
   onNew: () => void;
 }) {
@@ -60,6 +64,15 @@ export function ActionsRow({
           className="w-full rounded-md px-3 py-1 text-sm text-gray-700 hover:bg-gray-100"
         >
           Rename project
+        </button>
+      )}
+      {onDelete && (
+        <button
+          type="button"
+          onClick={onDelete}
+          className="w-full rounded-md px-3 py-1 text-sm text-red-700 hover:bg-red-50"
+        >
+          Delete project
         </button>
       )}
       <button
@@ -146,6 +159,8 @@ export interface SwitcherDropdownProps {
   onNew: () => void;
   /** Rename the active project, when renaming is available. */
   onRenameProject?: (name: string) => void | Promise<void>;
+  /** Open the delete confirmation for the active project. */
+  onDeleteProject?: () => void;
 }
 
 /**
@@ -163,6 +178,7 @@ export function SwitcherDropdown({
   onSelect,
   onNew,
   onRenameProject,
+  onDeleteProject,
 }: SwitcherDropdownProps) {
   const [renaming, setRenaming] = useState(false);
 
@@ -186,6 +202,7 @@ export function SwitcherDropdown({
           ) : (
             <ActionsRow
               onRename={onRenameProject ? () => setRenaming(true) : undefined}
+              onDelete={onDeleteProject}
               onNew={onNew}
             />
           )}
