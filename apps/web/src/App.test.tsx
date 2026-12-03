@@ -273,8 +273,8 @@ describe('App project sidebar', () => {
     fireEvent.click(within(drawer).getByRole('treeitem', { name: 'article.qmd' }));
     await screen.findByTestId('manuscript-editor');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Show all files' }));
-    await waitFor(() => expect(within(drawer).getByRole('treeitem', { name: 'manuscripts' })).toBeDefined());
-    expandFolder(drawer, 'manuscripts');
+    const manuscriptsRow = within(drawer).getByRole('treeitem', { name: 'manuscripts' });
+    await waitFor(() => expect(manuscriptsRow.getAttribute('aria-expanded')).toBe('true'));
     expect(within(drawer).getByRole('treeitem', { name: 'references.bib' })).toBeDefined();
   });
 });
