@@ -5,7 +5,7 @@ import '@testing-library/jest-dom/vitest';
 import { DeleteManuscriptDialog } from './DeleteManuscriptDialog';
 import type { DeleteManuscriptDialogProps } from './DeleteManuscriptDialog';
 
-/** Manuscript the dialog deletes; its exact id unlocks the confirm action. */
+/** Manuscript the dialog deletes. */
 const MANUSCRIPT = { id: 'my-paper', title: 'My Paper' };
 
 /**
@@ -27,42 +27,20 @@ function renderDialog(overrides: Partial<DeleteManuscriptDialogProps> = {}) {
   return { onConfirm, onCancel };
 }
 
-/**
- * Type into the confirmation input.
- *
- * @param value - Text to set on the input.
- */
-function type(value: string) {
-  fireEvent.change(screen.getByLabelText('Confirm manuscript id'), {
-    target: { value },
-  });
-}
-
 describe('delete manuscript dialog confirmation', () => {
-  it('names the manuscript and keeps Delete disabled until the id is typed', () => {
+  it('names the manuscript and explains what is removed without a textbox', () => {
     renderDialog();
     expect(screen.getByRole('dialog', { name: 'Delete manuscript' })).toBeTruthy();
     expect(screen.getByText(MANUSCRIPT.title)).toBeTruthy();
-    expect(screen.getByText(new RegExp(`manuscripts/${MANUSCRIPT.id}/`))).toBeTruthy();
-
-    const confirm = screen.getByRole('button', {
-      name: 'Delete manuscript',
-    }) as HTMLButtonElement;
-
-    expect(confirm.disabled).toBe(true);
-    type('My Paper');
-    expect(confirm.disabled).toBe(true);
-    type(`${MANUSCRIPT.id} `);
-    expect(confirm.disabled).toBe(true);
-    type(MANUSCRIPT.id);
-    expect(confirm.disabled).toBe(false);
+    expect(screen.getByText(/manuscripts\/my-paper\//)).toBeTruthy();
+    expect(screen.getByText(/opendraft\.yml/)).toBeTruthy();
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
   });
 
-  it('calls onConfirm once with the manuscript id after a match', () => {
+  it('calls onConfirm once with the manuscript id', () => {
     const { onConfirm } = renderDialog();
 
-    type(MANUSCRIPT.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete manuscript' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith(MANUSCRIPT.id);
   });
@@ -71,6 +49,22 @@ describe('delete manuscript dialog confirmation', () => {
     const { onConfirm, onCancel } = renderDialog();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('cancels on Escape', () => {
+    const { onConfirm, onCancel } = renderDialog();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('cancels on a backdrop click', () => {
+    const { onConfirm, onCancel } = renderDialog();
+
+    fireEvent.click(screen.getByTestId('delete-manuscript-dialog-backdrop'));
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onConfirm).not.toHaveBeenCalled();
   });

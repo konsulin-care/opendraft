@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { parse, stringify } from 'yaml';
 import { MemoryWorkspace } from '@opendraft/workspace';
@@ -98,9 +98,8 @@ describe('ProjectSidebar delete', () => {
     openRowMenu('paper-a');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
 
-    const input = screen.getByRole('textbox', { name: 'Confirm manuscript id' });
-    fireEvent.change(input, { target: { value: 'paper-a' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Delete manuscript' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete manuscript' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith('manuscripts/paper-b'));
     expect(await ws.readFile('manuscripts/paper-a/article.qmd')).toBeNull();
