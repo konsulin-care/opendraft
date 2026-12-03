@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, SquarePen } from 'lucide-react';
+import { ChevronDown, SquarePen, Trash2 } from 'lucide-react';
 import { useOverflowMarquee } from '../../hooks/use-overflow-marquee';
 import { ManuscriptRenameField } from './ManuscriptRenameField';
 
@@ -13,6 +13,8 @@ export interface ProjectRowProps {
   onToggle: () => void;
   /** Rename the active project; resolves when the rename completed and rejects on failure. */
   onRename: (name: string) => void | Promise<void>;
+  /** Request deletion of the active project; the delete action is hidden when omitted. */
+  onDelete?: () => void;
 }
 
 /** Styling of a row action button. */
@@ -34,6 +36,8 @@ const TRIGGER =
 interface ProjectRowActionsProps {
   /** Start inline renaming. */
   onStartRename: () => void;
+  /** Request deletion of the active project. */
+  onDelete?: () => void;
 }
 
 /**
@@ -41,7 +45,7 @@ interface ProjectRowActionsProps {
  *
  * @param props - See {@link ProjectRowActionsProps}.
  */
-function ProjectRowActions({ onStartRename }: ProjectRowActionsProps) {
+function ProjectRowActions({ onStartRename, onDelete }: ProjectRowActionsProps) {
   return (
     <div className={ACTIONS}>
       <button
@@ -52,6 +56,11 @@ function ProjectRowActions({ onStartRename }: ProjectRowActionsProps) {
       >
         <SquarePen className="h-4 w-4" aria-hidden="true" />
       </button>
+      {onDelete && (
+        <button type="button" aria-label="Delete project" onClick={onDelete} className={ACTION_BUTTON}>
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }
@@ -116,7 +125,7 @@ function ProjectTrigger({ name, open, onToggle, onStartRename }: ProjectTriggerP
  *
  * @param props - See {@link ProjectRowProps}.
  */
-export function ProjectRow({ name, open, onToggle, onRename }: ProjectRowProps) {
+export function ProjectRow({ name, open, onToggle, onRename, onDelete }: ProjectRowProps) {
   const [renaming, setRenaming] = useState(false);
 
   /** Commit the trimmed name through the rename action. */
@@ -145,7 +154,7 @@ export function ProjectRow({ name, open, onToggle, onRename }: ProjectRowProps) 
         onToggle={onToggle}
         onStartRename={() => setRenaming(true)}
       />
-      <ProjectRowActions onStartRename={() => setRenaming(true)} />
+      <ProjectRowActions onStartRename={() => setRenaming(true)} onDelete={onDelete} />
     </div>
   );
 }

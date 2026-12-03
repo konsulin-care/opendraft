@@ -241,7 +241,7 @@ describe('project switcher new project dialog', () => {
 });
 
 describe('project switcher new project action', () => {
-  it('offers New project in the panel footer, full width and black', () => {
+  it('offers only the full-width black New project button in the panel footer', () => {
     render(<Harness onRenameProject={vi.fn()} onDeleteProject={vi.fn()} />);
     openDropdown();
 
@@ -249,11 +249,7 @@ describe('project switcher new project action', () => {
     const list = screen.getByRole('list', { name: 'Projects' });
     const panel = list.parentElement as HTMLElement;
     const outsideList = within(panel).getAllByRole('button').filter((b) => !list.contains(b));
-    expect(outsideList.map((b) => b.textContent)).toEqual([
-      'Rename project',
-      'Delete project',
-      'New project',
-    ]);
+    expect(outsideList.map((b) => b.textContent)).toEqual(['New project']);
 
     const newProject = screen.getByRole('button', { name: 'New project' });
     expect(newProject.className).toContain('w-full');
@@ -264,10 +260,9 @@ describe('project switcher new project action', () => {
 });
 
 describe('project switcher delete', () => {
-  it('opens the type-the-name dialog and deletes the active project', () => {
+  it('opens the type-the-name dialog from the row icon and deletes the active project', () => {
     const onDeleteProject = vi.fn<(id: string) => void>();
     render(<Harness onDeleteProject={onDeleteProject} />);
-    openDropdown();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete project' }));
 

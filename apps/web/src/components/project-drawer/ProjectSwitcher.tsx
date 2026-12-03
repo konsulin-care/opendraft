@@ -115,6 +115,7 @@ export function ProjectSwitcher({
         open={state.open}
         onToggle={state.toggle}
         onRename={(name) => rename?.(name)}
+        onDelete={onDeleteProject ? state.startDeleting : undefined}
       />
       {state.open && (
         <SwitcherDropdown
@@ -122,8 +123,6 @@ export function ProjectSwitcher({
           active={active}
           onSelect={state.choose}
           onNew={() => state.setCreating(true)}
-          onRenameProject={rename}
-          onDeleteProject={onDeleteProject ? state.startDeleting : undefined}
         />
       )}
       {state.creating && (

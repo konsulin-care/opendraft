@@ -13,7 +13,6 @@ function renderRow(): { onRename: ReturnType<typeof vi.fn<(name: string) => void
   render(<ProjectRow name="Newer Paper" open={false} onToggle={vi.fn()} onRename={onRename} />);
   return { onRename };
 }
-
 describe('ProjectRow trigger', () => {
   it('puts the chevron before the truncated marquee name inside a hover row', () => {
     renderRow();
@@ -38,6 +37,30 @@ describe('ProjectRow trigger', () => {
     expect(actions.className).toContain('opacity-0');
     expect(actions.className).toContain('group-hover:opacity-100');
     expect(actions.className).toContain('group-focus-within:opacity-100');
+  });
+});
+
+describe('ProjectRow delete', () => {
+  it('keeps the delete action in the hover group beside rename and calls onDelete', () => {
+    const onDelete = vi.fn<() => void>();
+    render(
+      <ProjectRow
+        name="Newer Paper"
+        open={false}
+        onToggle={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={onDelete}
+      />,
+    );
+
+    const remove = screen.getByRole('button', { name: 'Delete project' });
+    const rename = screen.getByRole('button', { name: 'Rename project' });
+    expect(remove.parentElement).toBe(rename.parentElement);
+    expect((remove.parentElement as HTMLElement).className).toContain('group-hover:opacity-100');
+
+    fireEvent.click(remove);
+
+    expect(onDelete).toHaveBeenCalledTimes(1);
   });
 });
 
