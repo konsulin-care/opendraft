@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { useProjectDrawer } from './ProjectDrawer';
@@ -24,6 +25,11 @@ export interface FileTreeProps {
   onOpen: (path: string) => void;
   /** Optional repo-relative folder to root the tree at; node paths stay repo-relative. */
   rootPath?: string;
+  /**
+   * Path to reveal: every folder prefix of it is expanded when the value
+   * changes. Null or undefined reveals nothing, so folders stay collapsed.
+   */
+  revealPath?: string | null;
 }
 
 /** Shared rendering and navigation state threaded through tree rows. */
@@ -71,6 +77,52 @@ function flattenVisible(
     }
   }
   return out;
+}
+
+/**
+ * Every ancestor prefix of a path plus the path itself.
+ *
+ * A file path stored in the expanded set is never consulted because only
+ * folder rows read that set, so the full path can stay in the list.
+ *
+ * @param path - Repo-relative path to split.
+ * @returns Each prefix in order, e.g. `['a', 'a/b', 'a/b/c.md']` for `a/b/c.md`.
+ */
+function prefixPaths(path: string): string[] {
+  const segments = path.split('/').filter(Boolean);
+  return segments.map((_, index) => segments.slice(0, index + 1).join('/'));
+}
+
+/**
+ * Add every folder prefix of a revealed path to the expanded set.
+ *
+ * @param prev - Current expanded paths.
+ * @param revealPath - Path whose folder chain should be open.
+ * @returns A new set including the prefixes, or `prev` when it already does.
+ */
+function withRevealed(prev: ReadonlySet<string>, revealPath: string): ReadonlySet<string> {
+  const missing = prefixPaths(revealPath).filter((prefix) => !prev.has(prefix));
+  if (missing.length === 0) return prev;
+  const next = new Set(prev);
+  for (const prefix of missing) next.add(prefix);
+  return next;
+}
+
+/**
+ * Expand the folder chain leading to a revealed path whenever it changes.
+ * Add-only: a null or undefined path leaves the collapsed tree untouched.
+ *
+ * @param revealPath - Path to reveal, or null.
+ * @param setExpanded - State setter for the expanded folder paths.
+ */
+function useRevealedExpansion(
+  revealPath: string | null | undefined,
+  setExpanded: Dispatch<SetStateAction<ReadonlySet<string>>>,
+): void {
+  useEffect(() => {
+    if (!revealPath) return;
+    setExpanded((prev) => withRevealed(prev, revealPath));
+  }, [revealPath, setExpanded]);
 }
 
 /**
@@ -150,13 +202,16 @@ function TreeItem({ node, depth, ctx }: { node: TreeNode; depth: number; ctx: Tr
  * `aria-selected` active path, arrow-key navigation with Enter to open,
  * binary files disabled, and a "derived" badge on articles whose blocks
  * manifest exists. Folder rows open on label click (the manuscript view)
- * and expand or fold via their chevron.
+ * and expand or fold via their chevron. `revealPath` expands the folder
+ * chain leading to that path whenever it changes, and never collapses a
+ * folder that is already open.
  *
  * @param props - See {@link FileTreeProps}.
  */
-export function FileTree({ paths, workspace, activePath, onOpen, rootPath }: FileTreeProps) {
+export function FileTree({ paths, workspace, activePath, onOpen, rootPath, revealPath }: FileTreeProps) {
   const { onFileSelected } = useProjectDrawer();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  useRevealedExpansion(revealPath, setExpanded);
   const roots = useMemo(() => buildTree(paths, rootPath), [paths, rootPath]);
   const items = useMemo(() => flattenVisible(roots, expanded), [roots, expanded]);
   const derived = useMemo(() => findDerivedArticles(paths), [paths]);

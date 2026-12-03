@@ -26,7 +26,8 @@ const HIDE_OTHER_LABEL = 'Hide other files';
  * File tree scoped to the active manuscript folder, with an underlined text
  * toggle that reveals the whole repository tree and relabels itself to offer
  * the way back. Node paths stay repo-relative. Without an active manuscript
- * the full tree renders and no toggle appears.
+ * the full tree renders and no toggle appears. Showing the repository tree
+ * reveals the active path, so its folder chain is already open.
  *
  * @param props - See {@link ScopedFileTreeProps}.
  */
@@ -63,6 +64,7 @@ export function ScopedFileTree({
         activePath={activePath}
         onOpen={onOpen}
         rootPath={scoped ? rootPath : undefined}
+        revealPath={showAll ? activePath : null}
       />
     </div>
   );

@@ -18,14 +18,18 @@ const PATHS = [
  * Create a workspace holding the sample files. fig.png holds binary
  * content; every other file gets plain text.
  *
+ * @param extra - Additional plain-text paths to include.
  * @returns A MemoryWorkspace with the sample project files.
  */
-async function makeWorkspace(): Promise<MemoryWorkspace> {
+async function makeWorkspace(extra: string[] = []): Promise<MemoryWorkspace> {
   const ws = new MemoryWorkspace();
   for (const path of PATHS) {
     const content =
       path === 'manuscripts/p/fig.png' ? '\u0000\u0000\u0000PNG' : `content of ${path}`;
     await ws.writeFile(path, content);
+  }
+  for (const path of extra) {
+    await ws.writeFile(path, `content of ${path}`);
   }
   return ws;
 }
@@ -34,15 +38,17 @@ async function makeWorkspace(): Promise<MemoryWorkspace> {
  * Render {@link ScopedFileTree} over the sample paths.
  *
  * @param overrides - Props to replace in the default configuration.
- * @returns The onOpen spy passed to the tree.
+ * @returns The onOpen spy passed to the tree and the rerender handle.
  */
 async function renderTree(overrides: Partial<ScopedFileTreeProps> = {}): Promise<{
   /** Spy asserted for file-open calls. */
   onOpen: (path: string) => void;
+  /** Re-render the tree with replaced props. */
+  rerender: (next: Partial<ScopedFileTreeProps>) => void;
 }> {
   const onOpen = overrides.onOpen ?? vi.fn<(path: string) => void>();
   const workspace = overrides.workspace ?? (await makeWorkspace());
-  render(
+  const view = render(
     <ScopedFileTree
       paths={overrides.paths ?? PATHS}
       workspace={workspace}
@@ -51,7 +57,24 @@ async function renderTree(overrides: Partial<ScopedFileTreeProps> = {}): Promise
       manuscriptId={overrides.manuscriptId !== undefined ? overrides.manuscriptId : 'p'}
     />,
   );
-  return { onOpen };
+  const rerender = (next: Partial<ScopedFileTreeProps>): void => {
+    view.rerender(
+      <ScopedFileTree
+        paths={next.paths ?? overrides.paths ?? PATHS}
+        workspace={next.workspace ?? workspace}
+        activePath={next.activePath !== undefined ? next.activePath : overrides.activePath ?? null}
+        onOpen={next.onOpen ?? onOpen}
+        manuscriptId={
+          next.manuscriptId !== undefined
+            ? next.manuscriptId
+            : overrides.manuscriptId !== undefined
+              ? overrides.manuscriptId
+              : 'p'
+        }
+      />,
+    );
+  };
+  return { onOpen, rerender };
 }
 
 describe('ScopedFileTree with a manuscript', () => {
@@ -97,6 +120,52 @@ describe('ScopedFileTree with a manuscript', () => {
       'false',
     );
     expect(screen.queryByRole('treeitem', { name: 'opendraft.yml' })).toBeNull();
+  });
+});
+
+describe('ScopedFileTree reveal on show-all', () => {
+  it('expands the folders leading to the active file', async () => {
+    await renderTree({ activePath: 'manuscripts/p/article.qmd' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all files' }));
+
+    expect(
+      screen.getByRole('treeitem', { name: 'manuscripts' }).getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(screen.getByRole('treeitem', { name: 'p' }).getAttribute('aria-expanded')).toBe('true');
+    expect(
+      screen.getByRole('treeitem', { name: 'article.qmd' }).getAttribute('aria-selected'),
+    ).toBe('true');
+  });
+
+  it('expands the active manuscript folder itself', async () => {
+    await renderTree({ activePath: 'manuscripts/p' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all files' }));
+
+    const folder = screen.getByRole('treeitem', { name: 'p' });
+    await waitFor(() => {
+      expect(folder.getAttribute('aria-expanded')).toBe('true');
+    });
+    expect(folder.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('treeitem', { name: 'article.qmd' })).not.toBeNull();
+  });
+
+  it('reveals a new active path while the repository tree is shown', async () => {
+    const paths = [...PATHS, 'docs/notes.md'];
+    const { rerender } = await renderTree({
+      paths,
+      workspace: await makeWorkspace(['docs/notes.md']),
+      activePath: 'manuscripts/p/article.qmd',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all files' }));
+    rerender({ paths, activePath: 'docs/notes.md' });
+
+    expect(screen.getByRole('treeitem', { name: 'docs' }).getAttribute('aria-expanded')).toBe('true');
+    expect(
+      screen.getByRole('treeitem', { name: 'notes.md' }).getAttribute('aria-selected'),
+    ).toBe('true');
   });
 });
 
