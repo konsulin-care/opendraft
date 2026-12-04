@@ -14,6 +14,8 @@ export type { AnchorResult, AnchorStatus } from './anchor';
 export { anchorAcrossFiles } from './anchor-files';
 export type { FileAnchorResult } from './anchor-files';
 export { checkAppendOnly } from './append-only';
+export { canDecide } from './policy';
+export type { PolicyActor, PolicyThread } from './policy';
 export { preCommitReview } from './precommit';
 export type { PreCommitChange, PreCommitResult } from './precommit';
 export type { SessionFileEntry } from './session-check';
