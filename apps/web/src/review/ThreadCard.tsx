@@ -1,0 +1,226 @@
+/**
+ * One review thread card of the reader sidebar.
+ *
+ * The card shows the anchored quote, the comment, a suggestion as deleted and
+ * inserted text, the replies and the folded state. Decision actions follow the
+ * shared review policy: Accept/Reject need push access (a suggestion author may
+ * withdraw), comments resolve or reopen for their author or a pusher. Anchors
+ * that could only be approximated carry an outdated warning.
+ */
+
+import { canDecide } from '@opendraft/review';
+import type { PolicyThread, ReviewDecision, ThreadReply } from '@opendraft/review';
+
+import type { ViewThread } from './thread-view';
+
+/** Props for {@link ThreadCard}. */
+export interface ThreadCardProps {
+  /** Thread to render, including its display-only outdated flag. */
+  thread: ViewThread;
+  /** GitHub login of the viewer, used by the decision policy. */
+  viewer: string;
+  /** Whether the viewer has push access to the repository. */
+  canPush: boolean;
+  /** Called with the thread id and the decision the viewer staged. */
+  onDecide?: (threadId: string, decision: ReviewDecision) => void;
+}
+
+/** Text shown when the anchor no longer matches the current manuscript text. */
+export const OUTDATED_NOTICE = 'Text changed since this comment';
+
+const CARD = 'flex flex-col gap-3 rounded-md border border-outline p-4';
+const AUTHOR = 'text-sm font-medium text-black';
+const BADGE = 'rounded-full border border-gray-300 bg-gray-100 px-2 text-xs font-medium text-gray-700';
+const QUOTE =
+  'whitespace-pre-wrap break-words rounded-sm border-l-2 border-gray-300 bg-gray-50 px-2 py-1 font-serif text-sm text-gray-700';
+const DELETED = `${QUOTE} line-through decoration-red-500`;
+const INSERTED =
+  'whitespace-pre-wrap break-words rounded-sm border-l-2 border-green-500 bg-green-50 px-2 py-1 font-serif text-sm text-green-800';
+const COMMENT = 'whitespace-pre-wrap break-words text-sm text-gray-800';
+const REPLY_LIST = 'flex flex-col gap-2 border-t border-gray-200 pt-3';
+const REPLY = 'flex flex-col gap-1 text-sm text-gray-700';
+const REPLY_AUTHOR = 'text-xs font-medium text-gray-500';
+const OUTDATED = 'text-xs font-medium text-amber-700';
+const ACTIONS = 'flex flex-wrap gap-2 pt-1';
+const PRIMARY_BUTTON =
+  'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50';
+const SECONDARY_BUTTON =
+  'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50';
+
+/** Button labels of the decisions a card can offer. */
+const LABELS: Record<ReviewDecision, string> = {
+  accepted: 'Accept',
+  rejected: 'Reject',
+  resolved: 'Resolve',
+  reopened: 'Reopen',
+};
+
+/**
+ * Build the policy view of a thread for the current viewer.
+ *
+ * @param thread - Thread being decided.
+ * @param viewer - GitHub login of the viewer.
+ * @param canPush - Whether the viewer has push access.
+ * @returns Actor and thread shapes accepted by {@link canDecide}.
+ */
+function policy(thread: ViewThread, viewer: string, canPush: boolean) {
+  const actor = { login: viewer, canPush };
+  const subject: PolicyThread = { author: thread.author, kind: thread.kind };
+  return { actor, subject };
+}
+
+/**
+ * Decisions the viewer may currently stage on a thread.
+ *
+ * Open suggestions offer accept and reject, open comments offer resolve and
+ * closed comments offer reopen; the shared policy then narrows the list.
+ *
+ * @param thread - Thread being decided.
+ * @param viewer - GitHub login of the viewer.
+ * @param canPush - Whether the viewer has push access.
+ * @returns Allowed decisions in display order.
+ */
+function allowedDecisions(
+  thread: ViewThread,
+  viewer: string,
+  canPush: boolean,
+): ReviewDecision[] {
+  const { actor, subject } = policy(thread, viewer, canPush);
+  const open = thread.state === 'open';
+  const candidates: ReviewDecision[] = [];
+  if (thread.kind === 'suggestion' && open) candidates.push('accepted', 'rejected');
+  if (thread.kind === 'comment') candidates.push(open ? 'resolved' : 'reopened');
+  return candidates.filter((decision) => canDecide(actor, subject, decision));
+}
+
+/**
+ * Render the decision buttons of a card.
+ *
+ * @param decisions - Decisions the viewer may stage.
+ * @param onDecide - Called with the chosen decision.
+ * @returns The action row, or null when no decision is offered.
+ */
+function ActionBar({
+  decisions,
+  onDecide,
+}: {
+  decisions: readonly ReviewDecision[];
+  onDecide: (decision: ReviewDecision) => void;
+}) {
+  if (decisions.length === 0) return null;
+  return (
+    <div className={ACTIONS}>
+      {decisions.map((decision) => (
+        <button
+          key={decision}
+          type="button"
+          className={decision === 'accepted' ? PRIMARY_BUTTON : SECONDARY_BUTTON}
+          onClick={() => onDecide(decision)}
+        >
+          {LABELS[decision]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Render one reply with its author and recorded decision.
+ *
+ * @param reply - Reply to render.
+ * @param index - Position of the reply in the thread, used as key fallback.
+ * @returns The reply row.
+ */
+function ReplyRow({ reply, index }: { reply: ThreadReply; index: number }) {
+  return (
+    <li key={`${reply.at}-${reply.author}-${index}`} className={REPLY}>
+      <span className={REPLY_AUTHOR}>{reply.author}</span>
+      {reply.comment !== undefined ? (
+        <span className={COMMENT}>{reply.comment}</span>
+      ) : null}
+      {reply.decision !== undefined ? (
+        <span className={REPLY_AUTHOR}>{reply.decision}</span>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * Render the replies of a thread.
+ *
+ * @param replies - Replies in recording order.
+ * @returns The reply list, or null when the thread has no replies.
+ */
+function ReplyList({ replies }: { replies: readonly ThreadReply[] }) {
+  if (replies.length === 0) return null;
+  return (
+    <ul className={REPLY_LIST}>
+      {replies.map((reply, index) => (
+        <ReplyRow key={`${reply.at}-${reply.author}-${index}`} reply={reply} index={index} />
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Render the quote, or the suggestion as deleted and inserted text.
+ *
+ * @param thread - Thread whose anchor text is shown.
+ * @returns Quote block or the suggestion diff.
+ */
+function AnchorText({ thread }: { thread: ViewThread }) {
+  if (thread.exact === undefined) return null;
+  if (thread.kind === 'suggestion') {
+    return (
+      <p className="flex flex-wrap items-baseline gap-1">
+        <del data-testid="thread-quote" className={DELETED}>
+          {thread.exact}
+        </del>
+        <ins data-testid="thread-replace" className={INSERTED}>
+          {thread.replace ?? ''}
+        </ins>
+      </p>
+    );
+  }
+  return (
+    <blockquote data-testid="thread-quote" className={QUOTE}>
+      {thread.exact}
+    </blockquote>
+  );
+}
+
+/**
+ * Render a review thread card.
+ *
+ * @param props - See {@link ThreadCardProps}.
+ * @returns The thread card with its content and allowed decision actions.
+ */
+export function ThreadCard({ thread, viewer, canPush, onDecide }: ThreadCardProps) {
+  const decide = (decision: ReviewDecision): void => {
+    onDecide?.(thread.id, decision);
+  };
+  const decisions = allowedDecisions(thread, viewer, canPush);
+
+  return (
+    <article data-testid="thread-card" className={CARD}>
+      <header className="flex items-center justify-between gap-2">
+        <span className={AUTHOR}>{thread.author}</span>
+        <span data-testid="thread-state" className={BADGE}>
+          {thread.state}
+        </span>
+      </header>
+
+      {thread.outdated === true ? <p className={OUTDATED}>{OUTDATED_NOTICE}</p> : null}
+
+      <AnchorText thread={thread} />
+
+      {thread.comment !== undefined ? <p className={COMMENT}>{thread.comment}</p> : null}
+
+      <ReplyList replies={thread.replies} />
+
+      <ActionBar decisions={decisions} onDecide={decide} />
+    </article>
+  );
+}
+
+export default ThreadCard;
