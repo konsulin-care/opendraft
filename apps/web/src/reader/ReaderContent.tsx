@@ -171,12 +171,14 @@ function OpenDraftContent({
   repo,
   discovery,
   register,
+  canWrite,
 }: {
   route: ReaderRoute;
   state: ReaderState;
   repo: LoadedRepo;
   discovery: ProjectDiscovery | null;
   register: (ids: string[]) => Promise<ConvertResult>;
+  canWrite: boolean;
 }) {
   const manuscript = resolveManuscript(repo.manuscripts, route.manuscript);
   return (
@@ -199,6 +201,9 @@ function OpenDraftContent({
           workspace={repo.workspace}
           dir={manuscript.path}
           projectKey={`reader:${route.owner}/${route.repo}@${repo.sha}`}
+          reviewLogin={state.session?.login ?? ''}
+          reviewCanPush={canWrite}
+          reviewBase={repo.sha}
           readOnly
         />
       )}
@@ -270,6 +275,7 @@ export function ReaderContent({
       repo={repo}
       discovery={discovery}
       register={register}
+      canWrite={canWrite}
     />
   ) : (
     <PlainRepositoryContent

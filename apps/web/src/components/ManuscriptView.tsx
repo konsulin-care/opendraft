@@ -1,10 +1,17 @@
-import { lazy, Suspense, useRef } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { BlockEditorSkeleton } from '../block-editor/BlockEditorSkeleton';
 import { ReadOnlyContext } from '../block-editor/read-only-context';
 import { useEditorCommands } from '../hooks/useEditorCommands';
 import { useFocusScrollGuard } from '../hooks/useFocusScrollGuard';
+import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import { ReaderMetadata } from '../reader/ReaderMetadata';
+import type { DraftStorage } from '../review/draft-store';
+import { ReviewPanel } from '../review/ReviewPanel';
+import { ReviewProvider, useReviewContext } from '../review/review-context';
+import { ReviewSaveBar } from '../review/ReviewSaveBar';
+import { BottomSheet } from './BottomSheet';
 import { EditorToolbars } from './EditorToolbars';
 import { ReadingColumn } from './ReadingColumn';
 
@@ -26,6 +33,148 @@ export interface ManuscriptViewProps {
   projectKey: string;
   /** Render the reader view: no toolbars, read-only blocks and metadata. */
   readOnly?: boolean;
+  /** GitHub login of the viewer; empty for anonymous readers. */
+  reviewLogin?: string;
+  /** Whether the viewer may decide on and save review threads. */
+  reviewCanPush?: boolean;
+  /** Draft storage for local review work; defaults to browser localStorage. */
+  reviewStorage?: DraftStorage;
+  /** Base commit SHA for newly created review items. */
+  reviewBase?: string;
+}
+
+/** Local draft storage backed by `window.localStorage`. */
+const BROWSER_DRAFT_STORAGE: DraftStorage = {
+  async get(key) {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem(key);
+  },
+  async set(key, value) {
+    if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
+  },
+  async delete(key) {
+    if (typeof window !== 'undefined') window.localStorage.removeItem(key);
+  },
+};
+
+/** Props of {@link ManuscriptContent}. */
+interface ManuscriptContentProps extends ManuscriptViewProps {
+  /** Scroll container shared with the metadata panel's collapse driver. */
+  editorFocusRef: RefObject<HTMLDivElement | null>;
+}
+
+/** The reading column: metadata panel above the block editor. */
+function ManuscriptBody({
+  workspace,
+  dir,
+  projectKey,
+  readOnly = false,
+  editorFocusRef,
+}: ManuscriptContentProps): ReactNode {
+  return (
+    <ReadingColumn>
+      {readOnly ? (
+        <ReaderMetadata workspace={workspace} manuscriptRoot={dir} />
+      ) : (
+        <Suspense fallback={null}>
+          <MetadataPanel
+            workspace={workspace}
+            manuscriptRoot={dir}
+            projectKey={projectKey}
+            editorFocusRef={editorFocusRef}
+          />
+        </Suspense>
+      )}
+      <ReadOnlyContext.Provider value={readOnly}>
+        <Suspense fallback={<BlockEditorSkeleton />}>
+          <BlockEditor ws={workspace} dir={dir} projectKey={projectKey} />
+        </Suspense>
+      </ReadOnlyContext.Provider>
+    </ReadingColumn>
+  );
+}
+
+/** Props of {@link ReviewDock}. */
+interface ReviewDockProps {
+  /** Whether the viewport uses the narrow-screen bottom sheet. */
+  narrow: boolean;
+  /** Whether the bottom sheet is open. */
+  open: boolean;
+  /** Toggle the bottom sheet. */
+  onToggle: (open: boolean) => void;
+  /** Thread list panel. */
+  panel: ReactNode;
+  /** Optional save bar, absent for anonymous readers. */
+  saveBar: ReactNode;
+}
+
+/** Side review column on wide screens, bottom sheet on narrow ones. */
+function ReviewDock({ narrow, open, onToggle, panel, saveBar }: ReviewDockProps): ReactNode {
+  if (narrow) {
+    return (
+      <>
+        <button
+          type="button"
+          data-testid="review-sheet-trigger"
+          className="fixed bottom-4 right-4 z-20 rounded-full bg-black px-4 py-2 text-sm font-medium text-white shadow-lg"
+          onClick={() => onToggle(true)}
+        >
+          Comments
+        </button>
+        {open ? (
+          <BottomSheet title="Review threads" onClose={() => onToggle(false)}>
+            {panel}
+            {saveBar}
+          </BottomSheet>
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <aside
+      data-testid="review-sidebar"
+      className="sticky top-0 hidden max-h-[calc(100dvh-4rem)] w-80 shrink-0 flex-col gap-3 overflow-y-auto py-4 lg:flex"
+    >
+      {panel}
+      {saveBar}
+    </aside>
+  );
+}
+
+/** Side review column, narrow-screen sheet trigger and the manuscript body. */
+function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
+  const { reviewLogin = '', reviewCanPush = false } = props;
+  const review = useReviewContext();
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const panel = (
+    <ReviewPanel
+      threads={review.threads}
+      me={reviewLogin}
+      canPush={reviewCanPush}
+      blockOrder={[]}
+      onDecide={review.stageDecision}
+    />
+  );
+  const saveBar = reviewLogin === '' ? null : (
+    <ReviewSaveBar
+      unsavedCount={review.unsavedCount}
+      canPush={reviewCanPush}
+      saving={review.saving}
+      onSave={() => review.save()}
+    />
+  );
+  return (
+    <div className="flex min-h-full items-start gap-6">
+      <ManuscriptBody {...props} />
+      <ReviewDock
+        narrow={narrow}
+        open={sheetOpen}
+        onToggle={setSheetOpen}
+        panel={panel}
+        saveBar={saveBar}
+      />
+    </div>
+  );
 }
 
 /**
@@ -40,7 +189,7 @@ export interface ManuscriptViewProps {
  * In read-only mode the editor toolbars are omitted, the editable metadata
  * panel is replaced by the presentational reader metadata and the block
  * editor is wrapped in {@link ReadOnlyContext} so no add-block controls
- * render.
+ * render. Review threads live under the same provider as the content.
  *
  * @param props - See {@link ManuscriptViewProps}.
  * @returns The manuscript-view surface: toolbars first, then one scroll container.
@@ -50,39 +199,42 @@ export function ManuscriptView({
   dir,
   projectKey,
   readOnly = false,
+  reviewLogin = '',
+  reviewCanPush = false,
+  reviewStorage = BROWSER_DRAFT_STORAGE,
+  reviewBase = '',
 }: ManuscriptViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   useFocusScrollGuard(scrollContainerRef);
   // Formatting commands target the most recently focused block editor.
   const commands = useEditorCommands('wysiwyg', () => null);
   return (
-    <div className="manuscript-editor" data-testid="manuscript-view">
-      {!readOnly && <EditorToolbars commands={commands} />}
-      <div
-        ref={scrollContainerRef}
-        tabIndex={-1}
-        style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
-      >
-        <ReadingColumn>
-          {readOnly ? (
-            <ReaderMetadata workspace={workspace} manuscriptRoot={dir} />
-          ) : (
-            <Suspense fallback={null}>
-              <MetadataPanel
-                workspace={workspace}
-                manuscriptRoot={dir}
-                projectKey={projectKey}
-                editorFocusRef={scrollContainerRef}
-              />
-            </Suspense>
-          )}
-          <ReadOnlyContext.Provider value={readOnly}>
-            <Suspense fallback={<BlockEditorSkeleton />}>
-              <BlockEditor ws={workspace} dir={dir} projectKey={projectKey} />
-            </Suspense>
-          </ReadOnlyContext.Provider>
-        </ReadingColumn>
+    <ReviewProvider
+      workspace={workspace}
+      manuscriptDir={dir}
+      login={reviewLogin}
+      canPush={reviewCanPush}
+      storage={reviewStorage}
+      base={reviewBase}
+    >
+      <div className="manuscript-editor" data-testid="manuscript-view">
+        {!readOnly && <EditorToolbars commands={commands} />}
+        <div
+          ref={scrollContainerRef}
+          tabIndex={-1}
+          style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
+        >
+          <ManuscriptContent
+            workspace={workspace}
+            dir={dir}
+            projectKey={projectKey}
+            readOnly={readOnly}
+            reviewLogin={reviewLogin}
+            reviewCanPush={reviewCanPush}
+            editorFocusRef={scrollContainerRef}
+          />
+        </div>
       </div>
-    </div>
+    </ReviewProvider>
   );
 }
