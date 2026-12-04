@@ -1,0 +1,135 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://opendraft.dev/schemas/review.schema.json",
+  "title": "OpenDraft Review Session",
+  "description": "Schema for a review session file in manuscripts/<id>/_review/.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "opendraft/review@1",
+      "description": "Fixed review schema identifier."
+    },
+    "base": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Default base commit SHA for items in this session."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Optional markdown summary for this review session."
+    },
+    "items": {
+      "type": "array",
+      "description": "Ordered review items: threads and responses.",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A review thread: a comment and/or a suggested replacement.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?-[0-9a-z]{4,12}$",
+                "description": "Thread id: <login>-<base36>."
+              },
+              "file": {
+                "type": "string",
+                "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$",
+                "description": "File path relative to the manuscript directory."
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Inclusive start offset in Unicode code points."
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Exclusive end offset in Unicode code points."
+              },
+              "exact": {
+                "type": "string",
+                "description": "Text at [start,end) of the file at base."
+              },
+              "prefix": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Up to 32 code points immediately before start."
+              },
+              "suffix": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Up to 32 code points immediately after end."
+              },
+              "comment": {
+                "type": "string",
+                "description": "Optional markdown comment."
+              },
+              "replace": {
+                "type": "string",
+                "description": "Optional replacement text; presence marks a suggestion."
+              },
+              "base": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$",
+                "description": "Optional per-item base commit SHA override."
+              },
+              "at": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$",
+                "description": "UTC timestamp of this item."
+              }
+            },
+            "required": ["id", "at"],
+            "additionalProperties": false,
+            "dependencies": {
+              "start": ["end", "exact", "file"],
+              "end": ["start"],
+              "exact": ["start"],
+              "prefix": ["start"],
+              "suffix": ["start"],
+              "replace": ["start"]
+            },
+            "anyOf": [{ "required": ["comment"] }, { "required": ["replace"] }]
+          },
+          {
+            "type": "object",
+            "description": "A response to a thread: a reply and/or a decision.",
+            "properties": {
+              "re": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?-[0-9a-z]{4,12}$",
+                "description": "Thread id this item responds to."
+              },
+              "comment": {
+                "type": "string",
+                "description": "Optional markdown reply."
+              },
+              "decision": {
+                "type": "string",
+                "enum": ["accepted", "rejected", "resolved", "reopened"],
+                "description": "Optional decision applied to the thread."
+              },
+              "commit": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$",
+                "description": "Commit that applied an accepted suggestion."
+              },
+              "at": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$",
+                "description": "UTC timestamp of this item."
+              }
+            },
+            "required": ["re", "at"],
+            "additionalProperties": false,
+            "anyOf": [{ "required": ["comment"] }, { "required": ["decision"] }]
+          }
+        ]
+      }
+    }
+  },
+  "required": ["schema", "base", "items"],
+  "additionalProperties": false
+}
