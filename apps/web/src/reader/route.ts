@@ -8,6 +8,8 @@ export interface ReaderRoute {
   ref?: string;
   /** Manuscript id from `?manuscript=<id>`, when present. */
   manuscript?: string;
+  /** Proposal number from `?review=<number>`, when present. */
+  review?: number;
 }
 
 /**
@@ -23,6 +25,25 @@ export function readerManuscript(search: string): string | undefined {
   const raw = search.startsWith('?') ? search.slice(1) : search;
   const value = new URLSearchParams(raw).get('manuscript');
   return value === null || value === '' ? undefined : value;
+}
+
+/**
+ * Read the optional proposal number from a query string.
+ *
+ * Accepts a search string with or without the leading `?`. Values that are not
+ * a non-negative integer resolve to undefined.
+ *
+ * @param search - URL query string such as `?review=7`.
+ * @returns The proposal number, or undefined when the parameter is absent or invalid.
+ */
+export function readerReview(search: string): number | undefined {
+  const raw = search.startsWith('?') ? search.slice(1) : search;
+  const value = new URLSearchParams(raw).get('review');
+  if (value === null || !/^\d+$/.test(value)) {
+    return undefined;
+  }
+  const review = Number(value);
+  return Number.isSafeInteger(review) ? review : undefined;
 }
 
 /** Decode one path segment, returning null when the encoding is malformed. */
@@ -99,9 +120,16 @@ function isReaderOwner(owner: string): boolean {
   return !owner.startsWith('@') && !owner.includes('.') && isValidOwner(owner);
 }
 
-/** Add the manuscript id when the query string carries one. */
-function withManuscript(route: ReaderRoute, manuscript: string | undefined): ReaderRoute {
-  return manuscript === undefined ? route : { ...route, manuscript };
+/** Add the manuscript id and proposal number carried by the query string. */
+function withQuery(
+  route: ReaderRoute,
+  manuscript: string | undefined,
+  review: number | undefined,
+): ReaderRoute {
+  const next: ReaderRoute = { ...route };
+  if (manuscript !== undefined) next.manuscript = manuscript;
+  if (review !== undefined) next.review = review;
+  return next;
 }
 
 /**
@@ -110,12 +138,13 @@ function withManuscript(route: ReaderRoute, manuscript: string | undefined): Rea
  * Accepts `/{owner}/{repo}`, `/{owner}/{repo}/` and
  * `/{owner}/{repo}/tree/{ref...}` where the ref may contain slashes. Every
  * segment is individually URI-decoded. An optional search string supplies the
- * manuscript id (`?manuscript=<id>`). Returns null for `/`, single-segment
+ * manuscript id (`?manuscript=<id>`) and the proposal number (`?review=<n>`).
+ * Returns null for `/`, single-segment
  * paths, reserved or file-like first segments (starting with `@` or
  * containing a dot) and any other shape.
  *
  * @param pathname - The URL pathname to parse.
- * @param search - Optional URL query string with `?manuscript=<id>`.
+ * @param search - Optional URL query string with `?manuscript=<id>` or `?review=<n>`.
  * @returns The parsed route, or null when the path is not a reader route.
  */
 export function parseReaderRoute(pathname: string, search?: string): ReaderRoute | null {
@@ -131,13 +160,14 @@ export function parseReaderRoute(pathname: string, search?: string): ReaderRoute
   }
 
   const manuscript = search === undefined ? undefined : readerManuscript(search);
+  const review = search === undefined ? undefined : readerReview(search);
 
   if (decoded.length === 2) {
-    return withManuscript({ owner, repo }, manuscript);
+    return withQuery({ owner, repo }, manuscript, review);
   }
 
   if (decoded.length > 3 && decoded[2] === 'tree') {
-    return withManuscript({ owner, repo, ref: decoded.slice(3).join('/') }, manuscript);
+    return withQuery({ owner, repo, ref: decoded.slice(3).join('/') }, manuscript, review);
   }
 
   return null;

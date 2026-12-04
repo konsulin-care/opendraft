@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseReaderRoute, readerManuscript } from './route';
+import { parseReaderRoute, readerManuscript, readerReview } from './route';
 
 describe('parseReaderRoute', () => {
   it('parses a bare owner/repo path with no ref', () => {
@@ -63,6 +63,53 @@ describe('parseReaderRoute manuscript query', () => {
       repo: 'r',
       ref: 'main',
     });
+  });
+});
+
+describe('parseReaderRoute review query', () => {
+  it('parses the proposal number alongside the head sha', () => {
+    expect(parseReaderRoute('/o/r/tree/<sha>', '?review=7')).toEqual({
+      owner: 'o',
+      repo: 'r',
+      ref: '<sha>',
+      review: 7,
+    });
+    expect(parseReaderRoute('/o/r/tree/abc123', '?review=7')).toEqual({
+      owner: 'o',
+      repo: 'r',
+      ref: 'abc123',
+      review: 7,
+    });
+  });
+
+  it('leaves the review undefined when the query has none', () => {
+    expect(parseReaderRoute('/o/r', '?review=')).toEqual({ owner: 'o', repo: 'r' });
+    expect(parseReaderRoute('/o/r', '?review=abc')).toEqual({ owner: 'o', repo: 'r' });
+    expect(parseReaderRoute('/o/r/tree/main')).toEqual({
+      owner: 'o',
+      repo: 'r',
+      ref: 'main',
+    });
+  });
+
+  it('keeps the manuscript query when the review is present', () => {
+    expect(parseReaderRoute('/o/r', '?review=12&manuscript=alpha')).toEqual({
+      owner: 'o',
+      repo: 'r',
+      manuscript: 'alpha',
+      review: 12,
+    });
+  });
+});
+
+describe('readerReview', () => {
+  it('reads a proposal number from a search string', () => {
+    expect(readerReview('?review=7')).toBe(7);
+    expect(readerReview('review=42&intent=edit')).toBe(42);
+    expect(readerReview('?review=')).toBeUndefined();
+    expect(readerReview('?review=abc')).toBeUndefined();
+    expect(readerReview('?manuscript=alpha')).toBeUndefined();
+    expect(readerReview('')).toBeUndefined();
   });
 });
 
