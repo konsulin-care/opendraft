@@ -16,6 +16,13 @@ export type { FileAnchorResult } from './anchor-files';
 export { checkAppendOnly } from './append-only';
 export { canDecide } from './policy';
 export type { PolicyActor, PolicyThread } from './policy';
+export { applyAccepted } from './apply';
+export type {
+  AcceptedSuggestion,
+  ApplyFailure,
+  ApplyResult,
+  ApplySuccess,
+} from './apply';
 export { preCommitReview } from './precommit';
 export type { PreCommitChange, PreCommitResult } from './precommit';
 export type { SessionFileEntry } from './session-check';
