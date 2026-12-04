@@ -27,6 +27,13 @@ describe('suggestionBranch', () => {
     );
   });
 
+  it('uses the shared review formatter for the timestamp', () => {
+    const date = new Date('2026-01-01T12:00:00Z');
+    expect(suggestionBranch('ada', date)).toBe(
+      'opendraft/ada/20260101-120000',
+    );
+  });
+
   it('does not follow the local timezone', () => {
     const date = new Date(Date.UTC(2025, 11, 31, 23, 59, 59));
     expect(suggestionBranch('octocat', date)).toBe(
