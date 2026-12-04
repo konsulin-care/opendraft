@@ -256,7 +256,8 @@ type ReviewState = ReturnType<typeof useReviewContext>;
  *
  * @param options - See {@link UseBlockReviewOptions}.
  * @returns The selection/composer UI of the block body.
- */export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewResult {
+ */
+export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewResult {
   const { editorRef, ready, file, rawText } = options;
   const review: ReviewState | null = useOptionalReview();
   const threads = review?.threads ?? [];
