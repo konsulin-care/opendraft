@@ -74,6 +74,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 		api.HandleFunc("DELETE "+branchDeletePath, suggestions.handleBranchDelete)
 		api.HandleFunc("GET "+pullsPath, suggestions.handlePullLookup)
 		api.HandleFunc("POST "+mergeUpstreamPath, suggestions.handleMergeUpstream)
+		api.HandleFunc("POST "+mergePullPath, suggestions.handleMergePull)
 		api.HandleFunc("GET "+gitRelayPath, git.handleRelay)
 		api.HandleFunc("POST "+gitRelayPath, git.handleRelay)
 	}
