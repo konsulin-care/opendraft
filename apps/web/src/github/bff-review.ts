@@ -1,0 +1,122 @@
+/**
+ * Client helpers for the review and proposal flows: merging a pull request
+ * with a merge commit, listing open proposals and reading proposal commits.
+ * Every GitHub interaction goes through the BFF and the fetch implementation is
+ * injectable for tests.
+ */
+
+import { BffError, get, post, readJson } from './bff-http';
+
+const REPOS_PATH = '/@api/repos';
+
+/** Stable BFF error code when GitHub refuses the merge as not mergeable. */
+const NOT_MERGEABLE_CODE = 'not_mergeable';
+
+/** Stable BFF error code when the pull request head moved under the user. */
+const HEAD_MOVED_CODE = 'head_moved';
+
+/** One open pull request serving as a review proposal. */
+export interface Proposal {
+  /** Pull request number within the repository. */
+  number: number;
+  /** Pull request title. */
+  title: string;
+  /** Login of the pull request author. */
+  author: string;
+  /** Head branch ref name. */
+  headRef: string;
+  /** Head ref label, e.g. `ada:od-ada/review-20260101-120000`. */
+  headLabel: string;
+  /** Head commit SHA of the pull request. */
+  headSha: string;
+  /** Browser URL of the pull request. */
+  url: string;
+}
+
+/** Outcome of {@link mergePull}. */
+export type MergePullResult =
+  | { kind: 'merged'; sha: string }
+  | { kind: 'not-mergeable' }
+  | { kind: 'head-moved' };
+
+/**
+ * Build the BFF path of a repository resource.
+ * @param owner - Repository owner login.
+ * @param repo - Repository name.
+ * @returns Encoded repository path prefix.
+ */
+function repoPath(owner: string, repo: string): string {
+  return `${REPOS_PATH}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+}
+
+/**
+ * Merge a pull request with a merge commit guarded by the head sha the user
+ * saw. Squash and rebase merges are never requested so `base` and `commit`
+ * shas stay reachable.
+ * @param owner - Repository owner login.
+ * @param repo - Repository name.
+ * @param number - Pull request number.
+ * @param sha - Head commit SHA the user saw.
+ * @param fetchFn - Fetch implementation; injectable for tests.
+ * @returns The merge outcome, including the merge commit SHA when merged.
+ * @throws {@link BffError} for any other non-2xx BFF answer.
+ */
+// eslint-disable-next-line max-params -- public API keeps owner/repo/number/sha/fetchFn positional
+export async function mergePull(
+  owner: string,
+  repo: string,
+  number: number,
+  sha: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<MergePullResult> {
+  const path = `${repoPath(owner, repo)}/pulls/${number}/merge`;
+  try {
+    const response = await post(path, { sha }, fetchFn);
+    const body = await readJson<{ sha?: string }>(response);
+    return { kind: 'merged', sha: body?.sha ?? sha };
+  } catch (error) {
+    if (error instanceof BffError && error.status === 409) {
+      if (error.code === NOT_MERGEABLE_CODE) return { kind: 'not-mergeable' };
+      if (error.code === HEAD_MOVED_CODE) return { kind: 'head-moved' };
+    }
+    throw error;
+  }
+}
+
+/**
+ * List the open pull requests of a repository as review proposals.
+ * @param owner - Repository owner login.
+ * @param repo - Repository name.
+ * @param fetchFn - Fetch implementation; injectable for tests.
+ * @returns The open proposals, empty when the BFF answers nothing.
+ * @throws {@link BffError} for any non-2xx BFF answer.
+ */
+export async function listProposals(
+  owner: string,
+  repo: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<Proposal[]> {
+  const response = await get(`${repoPath(owner, repo)}/proposals`, fetchFn);
+  return (await readJson<Proposal[]>(response)) ?? [];
+}
+
+/**
+ * Read the commit SHAs a proposal is made of, used to decide which review
+ * threads belong to the proposal.
+ * @param owner - Repository owner login.
+ * @param repo - Repository name.
+ * @param number - Pull request number.
+ * @param fetchFn - Fetch implementation; injectable for tests.
+ * @returns The commit SHAs, empty when the BFF reports none.
+ * @throws {@link BffError} for any non-2xx BFF answer.
+ */
+export async function proposalCommits(
+  owner: string,
+  repo: string,
+  number: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<string[]> {
+  const response = await get(`${repoPath(owner, repo)}/proposals/${number}/commits`, fetchFn);
+  const body = await readJson<{ shas?: string[] }>(response);
+  return body?.shas ?? [];
+}
