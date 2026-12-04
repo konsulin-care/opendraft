@@ -1,0 +1,265 @@
+import { parseSessionFileName } from './session-file';
+import type {
+  ReviewDecision,
+  ReviewItem,
+  ReviewSession,
+  ResponseItem,
+  ThreadItem,
+} from './session-io';
+
+/** One session file and the path it was read from. */
+export interface FoldSession {
+  path: string;
+  session: ReviewSession;
+}
+
+/** Kind of a review thread, derived from the presence of `replace`. */
+export type ThreadKind = 'comment' | 'suggestion';
+
+/** Folded state of a review thread. */
+export type ThreadState = 'open' | 'resolved' | 'accepted' | 'rejected';
+
+/** A response recorded on a thread. */
+export interface ThreadReply {
+  author: string;
+  /** Optional markdown reply. */
+  comment?: string;
+  /** Decision the responder asked to record. */
+  decision?: ReviewDecision;
+  /** Commit that applied an accepted suggestion. */
+  commit?: string;
+  at: string;
+  /** `true` when the decision changed the thread state. */
+  applied: boolean;
+}
+
+/** A thread folded from all review sessions of a manuscript. */
+export interface Thread {
+  id: string;
+  /** GitHub login of the thread author. */
+  author: string;
+  kind: ThreadKind;
+  file?: string;
+  start?: number;
+  end?: number;
+  exact?: string;
+  prefix?: string;
+  suffix?: string;
+  comment?: string;
+  replace?: string;
+  /** Effective base: the item override or the session base. */
+  base: string;
+  at: string;
+  /** Folded state after every authorized decision. */
+  state: ThreadState;
+  /** Commit that applied an accepted suggestion. */
+  commit?: string;
+  replies: ThreadReply[];
+}
+
+/** Result of folding every session of a manuscript. */
+export interface FoldResult {
+  threads: Thread[];
+  /** Non-fatal data problems, such as duplicate ids. */
+  problems: string[];
+}
+
+/**
+ * Predicate telling whether a login may record a decision on a thread.
+ *
+ * Callers close over push access, which is not part of session data.
+ */
+export type ThreadDecider = (
+  actor: string,
+  thread: Thread,
+  decision: ReviewDecision,
+) => boolean;
+
+interface Located {
+  item: ReviewItem;
+  path: string;
+  index: number;
+  author: string;
+  base: string;
+}
+
+interface FoldContext {
+  threads: Map<string, Thread>;
+  canDecide: ThreadDecider;
+  problems: string[];
+}
+
+function isResponse(item: ReviewItem): item is ResponseItem {
+  return typeof (item as { re?: unknown }).re === 'string';
+}
+
+function compareLocated(a: Located, b: Located): number {
+  if (a.item.at !== b.item.at) return a.item.at < b.item.at ? -1 : 1;
+  if (a.path !== b.path) return a.path < b.path ? -1 : 1;
+  return a.index - b.index;
+}
+
+function locate(sessions: readonly FoldSession[]): Located[] {
+  const located: Located[] = [];
+  for (const entry of sessions) {
+    const author = parseSessionFileName(entry.path)?.login ?? '';
+    entry.session.items.forEach((item, index) => {
+      located.push({
+        item,
+        path: entry.path,
+        index,
+        author,
+        base: entry.session.base,
+      });
+    });
+  }
+  return located.sort(compareLocated);
+}
+
+function copyAnchor(thread: Thread, item: ThreadItem): void {
+  if (item.file !== undefined) thread.file = item.file;
+  if (item.start !== undefined) thread.start = item.start;
+  if (item.end !== undefined) thread.end = item.end;
+  if (item.exact !== undefined) thread.exact = item.exact;
+  if (item.prefix !== undefined) thread.prefix = item.prefix;
+  if (item.suffix !== undefined) thread.suffix = item.suffix;
+  if (item.comment !== undefined) thread.comment = item.comment;
+  if (item.replace !== undefined) thread.replace = item.replace;
+}
+
+function toThread(item: ThreadItem, located: Located): Thread {
+  const thread: Thread = {
+    id: item.id,
+    author: located.author,
+    kind: item.replace !== undefined ? 'suggestion' : 'comment',
+    base: item.base ?? located.base,
+    at: item.at,
+    state: 'open',
+    replies: [],
+  };
+  copyAnchor(thread, item);
+  return thread;
+}
+
+function collectThreads(located: readonly Located[]): FoldContext {
+  const context: FoldContext = {
+    threads: new Map<string, Thread>(),
+    canDecide: () => false,
+    problems: [],
+  };
+  for (const entry of located) {
+    if (isResponse(entry.item)) continue;
+    if (context.threads.has(entry.item.id)) {
+      context.problems.push(
+        `${entry.path}: duplicate thread id "${entry.item.id}" (kept first)`,
+      );
+      continue;
+    }
+    context.threads.set(entry.item.id, toThread(entry.item, entry));
+  }
+  return context;
+}
+
+/**
+ * Apply one authorized decision to a thread.
+ *
+ * @param thread - Thread being folded.
+ * @param decision - Decision to apply.
+ * @param commit - Commit recorded with an acceptance.
+ * @param allowed - Whether the responder may record the decision.
+ * @returns `true` when the decision changed the thread state.
+ */
+function applyDecision(
+  thread: Thread,
+  decision: ReviewDecision,
+  commit: string | undefined,
+  allowed: boolean,
+): boolean {
+  if (!allowed) return false;
+  if (thread.kind === 'comment') {
+    if (decision === 'resolved') {
+      thread.state = 'resolved';
+      return true;
+    }
+    if (decision === 'reopened') {
+      thread.state = 'open';
+      return true;
+    }
+    return false;
+  }
+  if (thread.state === 'accepted' || thread.state === 'rejected') return false;
+  if (decision === 'accepted') {
+    thread.state = 'accepted';
+    if (commit !== undefined) thread.commit = commit;
+    return true;
+  }
+  if (decision === 'rejected') {
+    thread.state = 'rejected';
+    return true;
+  }
+  return false;
+}
+
+function toReply(
+  response: ResponseItem,
+  located: Located,
+  applied: boolean,
+): ThreadReply {
+  const reply: ThreadReply = {
+    author: located.author,
+    at: response.at,
+    applied,
+  };
+  if (response.comment !== undefined) reply.comment = response.comment;
+  if (response.decision !== undefined) reply.decision = response.decision;
+  if (response.commit !== undefined) reply.commit = response.commit;
+  return reply;
+}
+
+function applyResponse(
+  response: ResponseItem,
+  located: Located,
+  context: FoldContext,
+): void {
+  const thread = context.threads.get(response.re);
+  if (thread === undefined) {
+    context.problems.push(
+      `${located.path}: response to unknown thread "${response.re}"`,
+    );
+    return;
+  }
+  const allowed =
+    response.decision !== undefined &&
+    context.canDecide(located.author, thread, response.decision);
+  const applied =
+    response.decision !== undefined
+      ? applyDecision(thread, response.decision, response.commit, allowed)
+      : false;
+  thread.replies.push(toReply(response, located, applied));
+}
+
+/**
+ * Fold all review sessions of a manuscript into threads.
+ *
+ * Items are ordered by `at`, then session file path, then item index. Thread
+ * authors come from the session file name; the effective base is the item
+ * override or the session base. Thread state derives from authorized decisions
+ * only: comment states toggle open/resolved, suggestion states are final, and
+ * unauthorized decisions stay replies without changing state.
+ *
+ * @param sessions - Session files to fold.
+ * @param canDecide - Predicate telling whether a responder may decide.
+ * @returns Threads plus non-fatal problems such as duplicates or unknown ids.
+ */
+export function foldThreads(
+  sessions: readonly FoldSession[],
+  canDecide: ThreadDecider,
+): FoldResult {
+  const located = locate(sessions);
+  const context = collectThreads(located);
+  context.canDecide = canDecide;
+  for (const entry of located) {
+    if (isResponse(entry.item)) applyResponse(entry.item, entry, context);
+  }
+  return { threads: [...context.threads.values()], problems: context.problems };
+}

@@ -24,6 +24,16 @@ export {
   parseSession,
   serializeSession,
 } from './session-io';
+export { foldThreads } from './threads';
+export type {
+  FoldResult,
+  FoldSession,
+  Thread,
+  ThreadDecider,
+  ThreadKind,
+  ThreadReply,
+  ThreadState,
+} from './threads';
 export type {
   ParseSessionResult,
   ResponseItem,
