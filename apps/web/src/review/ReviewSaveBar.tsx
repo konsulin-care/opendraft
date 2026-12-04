@@ -1,0 +1,233 @@
+/**
+ * Save bar of the review reader.
+ *
+ * The bar counts the staged work (decisions, replies and new items), delivers
+ * it with Save, and offers "Save & publish" to push users when accepted
+ * suggestions are staged so the text change and its pull request merge in one
+ * action. A failed save keeps the bar usable and lists the conflicting
+ * suggestion ids or the validation messages returned by the save.
+ */
+
+import { useState } from 'react';
+
+/** Successful save; the caller has already delivered the changes. */
+export interface SaveBarSuccess {
+  /** Discriminant for a delivered save. */
+  ok: true;
+}
+
+/** Save rejected before committing. */
+export interface SaveBarInvalid {
+  /** Discriminant for a rejected save. */
+  ok: false;
+  /** Why the save was rejected. */
+  kind: 'invalid' | 'unavailable';
+  /** One message per problem. */
+  errors: readonly string[];
+}
+
+/** Save blocked by overlapping or outdated accepted suggestions. */
+export interface SaveBarConflict {
+  /** Discriminant for a blocked save. */
+  ok: false;
+  /** Why the save was blocked. */
+  kind: 'conflict';
+  /** Ids of accepted suggestions whose ranges overlap. */
+  conflicts: readonly string[];
+  /** Ids of accepted suggestions that no longer match the text. */
+  outdated?: readonly string[];
+}
+
+/** Save rejected because the push did not succeed. */
+export interface SaveBarPushFailure {
+  /** Discriminant for a rejected save. */
+  ok: false;
+  /** Why the save was rejected. */
+  kind: 'push-failed';
+  /** Branch whose push failed. */
+  branch: string;
+  /** Push outcome reported by the remote. */
+  outcome: string;
+}
+
+/** Outcome of a save, structurally compatible with `UseReviewSaveResult`. */
+export type SaveBarResult =
+  | SaveBarSuccess
+  | SaveBarInvalid
+  | SaveBarConflict
+  | SaveBarPushFailure;
+
+/** Props for {@link ReviewSaveBar}. */
+export interface ReviewSaveBarProps {
+  /** Number of staged decisions, replies and new items. */
+  unsavedCount: number;
+  /** Whether the viewer has push access to the repository. */
+  canPush: boolean;
+  /**
+   * Whether accepted suggestions are staged, i.e. the save carries text
+   * changes that must travel through the viewer's draft branch.
+   */
+  textChangesStaged?: boolean;
+  /** True while an outer owner of the save is still working. */
+  saving?: boolean;
+  /**
+   * Deliver the staged work.
+   *
+   * @returns The save outcome, or nothing when the caller reports state itself.
+   */
+  onSave: () => Promise<SaveBarResult | void>;
+  /**
+   * Deliver the staged work and merge the resulting pull request.
+   *
+   * @returns The save outcome, or nothing when the caller reports state itself.
+   */
+  onSaveAndPublish?: () => Promise<SaveBarResult | void>;
+}
+
+const BAR = 'flex flex-col gap-2 border-t border-outline bg-white px-3 py-2';
+const ROW = 'flex items-center justify-between gap-3';
+const COUNT = 'text-sm font-medium text-gray-700';
+const ACTIONS = 'flex items-center gap-2';
+const PRIMARY_BUTTON =
+  'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50';
+const SECONDARY_BUTTON =
+  'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50';
+const ERRORS = 'flex flex-col gap-1 rounded-md border border-red-300 bg-red-50 px-3 py-2';
+const ERROR_ITEM = 'text-xs text-red-800';
+
+/** Message of an unexpected rejection thrown by a save action. */
+function rejectionMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Review save failed';
+}
+
+/**
+ * Turn a failed save outcome into the messages the bar displays.
+ *
+ * @param result - Failed save outcome.
+ * @returns One message per conflict group or validation problem.
+ */
+export function describeSaveFailure(
+  result: Exclude<SaveBarResult, SaveBarSuccess>,
+): string[] {
+  if (result.kind === 'conflict') {
+    const messages: string[] = [];
+    if (result.conflicts.length > 0) {
+      messages.push(`Conflicting suggestions: ${result.conflicts.join(', ')}`);
+    } else {
+      messages.push('Some accepted suggestions conflict');
+    }
+    if (result.outdated !== undefined && result.outdated.length > 0) {
+      messages.push(`Suggestions no longer match the text: ${result.outdated.join(', ')}`);
+    }
+    return messages;
+  }
+  if (result.kind === 'push-failed') {
+    return [`Could not push changes to ${result.branch} (${result.outcome})`];
+  }
+  return [...result.errors];
+}
+
+/** Count label of the staged work. */
+function SaveCount({ count }: { count: number }) {
+  return (
+    <span data-testid="save-bar-count" className={COUNT}>
+      {`${count} unsaved`}
+    </span>
+  );
+}
+
+/** Error list of the last failed save. */
+function SaveErrors({ errors }: { errors: readonly string[] }) {
+  if (errors.length === 0) return null;
+  return (
+    <ul data-testid="save-bar-errors" role="alert" className={ERRORS}>
+      {errors.map((error) => (
+        <li key={error} className={ERROR_ITEM}>
+          {error}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Props for {@link SaveActions}. */
+interface SaveActionsProps {
+  /** Publish action, or null when the viewer may not publish. */
+  publish: (() => Promise<SaveBarResult | void>) | null;
+  /** Whether both buttons are disabled. */
+  disabled: boolean;
+  /** Run a save action and record its outcome. */
+  run: (action: () => Promise<SaveBarResult | void>) => void;
+  /** Deliver the staged work. */
+  onSave: () => Promise<SaveBarResult | void>;
+}
+
+/** Action row with the Save and Save & publish buttons. */
+function SaveActions({ publish, disabled, run, onSave }: SaveActionsProps) {
+  return (
+    <div className={ACTIONS}>
+      {publish !== null && (
+        <button
+          type="button"
+          data-testid="save-bar-publish"
+          className={SECONDARY_BUTTON}
+          disabled={disabled}
+          onClick={() => run(publish)}
+        >
+          Save &amp; publish
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid="save-bar-save"
+        className={PRIMARY_BUTTON}
+        disabled={disabled}
+        onClick={() => run(onSave)}
+      >
+        Save
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Review save bar with the unsaved counter, Save and Save & publish.
+ *
+ * @param props - Staged count, access, staged text changes and save actions.
+ * @returns The save bar of the review reader.
+ */
+export function ReviewSaveBar({
+  unsavedCount,
+  canPush,
+  textChangesStaged = false,
+  saving = false,
+  onSave,
+  onSaveAndPublish,
+}: ReviewSaveBarProps) {
+  const [errors, setErrors] = useState<readonly string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const disabled = busy || saving || unsavedCount === 0;
+
+  const run = (action: () => Promise<SaveBarResult | void>) => {
+    setBusy(true);
+    setErrors([]);
+    void action()
+      .then((result) => {
+        if (result !== undefined && !result.ok) setErrors(describeSaveFailure(result));
+      })
+      .catch((error: unknown) => setErrors([rejectionMessage(error)]))
+      .finally(() => setBusy(false));
+  };
+
+  const publish = canPush && textChangesStaged ? (onSaveAndPublish ?? onSave) : null;
+
+  return (
+    <div data-testid="review-save-bar" className={BAR}>
+      <div className={ROW}>
+        <SaveCount count={unsavedCount} />
+        <SaveActions publish={publish} disabled={disabled} run={run} onSave={onSave} />
+      </div>
+      <SaveErrors errors={errors} />
+    </div>
+  );
+}
