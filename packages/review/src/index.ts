@@ -5,3 +5,17 @@ export {
   sessionFilePath,
 } from './session-file';
 export type { SessionFileName } from './session-file';
+export {
+  REVIEW_SCHEMA_ID,
+  parseSession,
+  serializeSession,
+} from './session-io';
+export type {
+  ParseSessionResult,
+  ResponseItem,
+  ReviewDecision,
+  ReviewItem,
+  ReviewSession,
+  SessionParseError,
+  ThreadItem,
+} from './session-io';
