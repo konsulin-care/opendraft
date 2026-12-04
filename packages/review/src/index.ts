@@ -6,6 +6,7 @@ export {
 } from './session-file';
 export type { SessionFileName } from './session-file';
 export { checkManuscriptIds, checkSession } from './session-check';
+export { checkAppendOnly } from './append-only';
 export type { SessionFileEntry } from './session-check';
 export {
   REVIEW_SCHEMA_ID,
