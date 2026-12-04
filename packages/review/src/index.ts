@@ -6,6 +6,9 @@ export {
 } from './session-file';
 export type { SessionFileName } from './session-file';
 export { checkManuscriptIds, checkSession } from './session-check';
+export { CONTEXT_LENGTH, cpSlice, cpToUtf16, toCodePoints, utf16ToCp } from './codepoints';
+export { captureAnchor } from './capture';
+export type { CapturedAnchor } from './capture';
 export { checkAppendOnly } from './append-only';
 export { preCommitReview } from './precommit';
 export type { PreCommitChange, PreCommitResult } from './precommit';
