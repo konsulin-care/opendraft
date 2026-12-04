@@ -9,6 +9,8 @@ export { checkManuscriptIds, checkSession } from './session-check';
 export { CONTEXT_LENGTH, cpSlice, cpToUtf16, toCodePoints, utf16ToCp } from './codepoints';
 export { captureAnchor } from './capture';
 export type { CapturedAnchor } from './capture';
+export { anchorItem } from './anchor';
+export type { AnchorResult, AnchorStatus } from './anchor';
 export { checkAppendOnly } from './append-only';
 export { preCommitReview } from './precommit';
 export type { PreCommitChange, PreCommitResult } from './precommit';
