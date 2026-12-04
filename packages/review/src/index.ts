@@ -1,1 +1,1 @@
-export {};
+export { formatUtcTimestamp } from './timestamp';
