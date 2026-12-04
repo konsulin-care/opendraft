@@ -1,3 +1,4 @@
+import { bracketAnchor } from './anchor-fallback';
 import { CONTEXT_LENGTH, toCodePoints } from './codepoints';
 import type { ThreadItem } from './session-io';
 
@@ -187,7 +188,9 @@ function pickOccurrence(
  *
  * Block and manuscript level items (no start offset) are `unanchored`.
  * Otherwise: exact in-place match wins first; a unique or best-scored
- * occurrence of the exact text is `moved`; no occurrence is `orphaned`.
+ * occurrence of the exact text is `moved`; missing text falls back to the
+ * prefix/suffix bracket, which is `outdated`, `moved` for a relocated
+ * insertion point, or `orphaned` when no bracket fits.
  *
  * @param item - Thread item carrying offsets, exact text and context.
  * @param text - Current raw text of the item's file.
@@ -206,16 +209,14 @@ export function anchorItem(item: ThreadItem, text: string): AnchorResult {
     return { status: 'in-place', start, end };
   }
 
-  if (exact === '') {
-    return { status: 'orphaned' };
+  if (exact !== '') {
+    const occurrences = findOccurrences(points, toCodePoints(exact));
+    if (occurrences.length > 0) {
+      const exactLength = toCodePoints(exact).length;
+      const pos = pickOccurrence(occurrences, points, exactLength, item);
+      return { status: 'moved', start: pos, end: pos + exactLength };
+    }
   }
 
-  const occurrences = findOccurrences(points, toCodePoints(exact));
-  if (occurrences.length === 0) {
-    return { status: 'orphaned' };
-  }
-
-  const exactLength = toCodePoints(exact).length;
-  const pos = pickOccurrence(occurrences, points, exactLength, item);
-  return { status: 'moved', start: pos, end: pos + exactLength };
+  return bracketAnchor(item, text);
 }
