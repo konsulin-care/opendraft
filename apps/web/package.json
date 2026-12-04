@@ -23,7 +23,7 @@
     "@milkdown/crepe": "7.23.0",
     "@milkdown/kit": "7.23.0",
     "@milkdown/plugin-slash": "^7.23.0",
-    "@milkdown/react": "7.23.0",
+    "@milkdown/react": "7.23.1",
     "@opendraft/git": "workspace:*",
     "@opendraft/manuscript": "workspace:*",
     "@opendraft/references": "workspace:*",
