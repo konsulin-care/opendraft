@@ -269,6 +269,9 @@ importers:
       '@opendraft/references':
         specifier: workspace:*
         version: link:../../packages/references
+      '@opendraft/review':
+        specifier: workspace:*
+        version: link:../../packages/review
       '@opendraft/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -517,6 +520,25 @@ importers:
 
   packages/references:
     dependencies:
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+    devDependencies:
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.5
+        version: 5.1.1(@types/node@24.19.4)(jsdom@25.0.1)(vite@6.4.6(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/review:
+    dependencies:
+      '@opendraft/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@opendraft/workspace':
+        specifier: workspace:*
+        version: link:../workspace
       yaml:
         specifier: ^2.9.1
         version: 2.9.1

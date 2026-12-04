@@ -27,6 +27,7 @@
     "@opendraft/git": "workspace:*",
     "@opendraft/manuscript": "workspace:*",
     "@opendraft/references": "workspace:*",
+    "@opendraft/review": "workspace:*",
     "@opendraft/schema": "workspace:*",
     "@opendraft/validate": "workspace:*",
     "@opendraft/workspace": "workspace:*",
