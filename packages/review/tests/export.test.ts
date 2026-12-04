@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest';
+
+import { renderResponse } from '../src/export';
+import { foldThreads } from '../src/threads';
+import type { FoldSession, ThreadDecider } from '../src/threads';
+import type { ReviewSession } from '../src/session-io';
+
+const BASE = 'a'.repeat(40);
+const APPLIED = 'b'.repeat(40);
+
+const allowAll: ThreadDecider = () => true;
+
+/**
+ * Build a session with the given items.
+ *
+ * @param items - Review items of the session.
+ * @param summary - Optional session summary.
+ * @returns A schema-valid review session.
+ */
+function session(
+  items: ReviewSession['items'],
+  summary?: string,
+): ReviewSession {
+  const value: ReviewSession = {
+    schema: 'opendraft/review@1',
+    base: BASE,
+    items,
+  };
+  if (summary !== undefined) value.summary = summary;
+  return value;
+}
+
+/**
+ * Fold sessions into threads for rendering.
+ *
+ * @param sessions - Session files of the manuscript.
+ * @returns Threads in fold order.
+ */
+function threadsOf(sessions: readonly FoldSession[]) {
+  return foldThreads(sessions, allowAll).threads;
+}
+
+/**
+ * Build the ordering fixture: general, block and text points out of order.
+ *
+ * @returns Sessions with the ordering items of one reviewer.
+ */
+function orderingSessions(): FoldSession[] {
+  return [
+    {
+      path: 'manuscripts/x/_review/20260101-000000-budi.yml',
+      session: session([
+        { id: 'budi-4', comment: 'General note', at: '2026-01-01T09:00:00Z' },
+        {
+          id: 'budi-3',
+          file: 'blocks/_b.qmd',
+          start: 5,
+          end: 6,
+          exact: 'B',
+          comment: 'B text',
+          at: '2026-01-01T09:01:00Z',
+        },
+        {
+          id: 'budi-2',
+          file: 'blocks/_a.qmd',
+          comment: 'A block',
+          at: '2026-01-01T09:02:00Z',
+        },
+        {
+          id: 'budi-1',
+          file: 'blocks/_a.qmd',
+          start: 10,
+          end: 11,
+          exact: 'A',
+          comment: 'A text',
+          at: '2026-01-01T09:03:00Z',
+        },
+      ]),
+    },
+  ];
+}
+
+/**
+ * Build the detail fixture: a suggestion with a reply and an acceptance.
+ *
+ * @returns Sessions with the detailed thread of one reviewer.
+ */
+function detailSessions(): FoldSession[] {
+  return [
+    {
+      path: 'manuscripts/x/_review/20260101-000000-budi.yml',
+      session: session([
+        {
+          id: 'budi-1',
+          file: 'blocks/_intro.qmd',
+          start: 2,
+          end: 3,
+          exact: 'B',
+          comment: 'Please fix this.',
+          replace: 'X',
+          at: '2026-01-01T09:00:00Z',
+        },
+        {
+          re: 'budi-1',
+          comment: 'Agreed.',
+          at: '2026-01-01T10:00:00Z',
+        },
+        {
+          re: 'budi-1',
+          decision: 'accepted',
+          commit: APPLIED,
+          at: '2026-01-01T11:00:00Z',
+        },
+      ]),
+    },
+  ];
+}
+
+describe('renderResponse reviewer grouping', () => {
+  it('groups points under one heading per reviewer and prints their session summary', () => {
+    const sessions: FoldSession[] = [
+      {
+        path: 'manuscripts/x/_review/20260101-000000-zara.yml',
+        session: session(
+          [{ id: 'zara-1', comment: 'Looks good', at: '2026-01-01T09:00:00Z' }],
+          'Overall a strong draft.',
+        ),
+      },
+      {
+        path: 'manuscripts/x/_review/20260102-000000-budi.yml',
+        session: session(
+          [{ id: 'budi-1', comment: 'Please fix', at: '2026-01-02T09:00:00Z' }],
+          'Needs more citations.',
+        ),
+      },
+    ];
+
+    const markdown = renderResponse({
+      threads: threadsOf(sessions),
+      sessions,
+      blockOrder: [],
+    });
+
+    expect(markdown.split('\n')[0]).toBe('# Response to reviewers');
+    expect(markdown).toContain('## budi');
+    expect(markdown).toContain('## zara');
+    expect(markdown.indexOf('## budi')).toBeLessThan(
+      markdown.indexOf('## zara'),
+    );
+
+    const budiSection = markdown.slice(markdown.indexOf('## budi'));
+    const zaraSection = markdown.slice(markdown.indexOf('## zara'));
+    expect(budiSection.indexOf('Needs more citations.')).toBeGreaterThan(
+      budiSection.indexOf('## budi'),
+    );
+    expect(budiSection.indexOf('Needs more citations.')).toBeLessThan(
+      budiSection.indexOf('Please fix'),
+    );
+    expect(zaraSection).toContain('Overall a strong draft.');
+    expect(zaraSection).toContain('Looks good');
+  });
+});
+
+describe('renderResponse point ordering', () => {
+  it('numbers text points in manuscript order, then block points, with manuscript points last', () => {
+    const sessions = orderingSessions();
+    const markdown = renderResponse({
+      threads: threadsOf(sessions),
+      sessions,
+      blockOrder: ['blocks/_a.qmd', 'blocks/_b.qmd'],
+    });
+
+    expect(markdown).toContain('1. blocks/_a.qmd');
+    expect(markdown).toContain('2. blocks/_a.qmd');
+    expect(markdown).toContain('3. blocks/_b.qmd');
+    expect(markdown).toContain('4. General');
+    expect(markdown.indexOf('A text')).toBeLessThan(
+      markdown.indexOf('A block'),
+    );
+    expect(markdown.indexOf('A block')).toBeLessThan(
+      markdown.indexOf('B text'),
+    );
+    expect(markdown.indexOf('B text')).toBeLessThan(
+      markdown.indexOf('General note'),
+    );
+  });
+});
+
+describe('renderResponse point detail', () => {
+  it('prints the quote, suggested change, replies and the accepted short sha', () => {
+    const sessions = detailSessions();
+    const markdown = renderResponse({
+      threads: threadsOf(sessions),
+      sessions,
+      blockOrder: ['blocks/_intro.qmd'],
+    });
+
+    expect(markdown).toContain('   > B');
+    expect(markdown).toContain('Comment: Please fix this.');
+    expect(markdown).toContain('Suggested change: ~~B~~ -> X');
+    expect(markdown).toContain('- budi: Agreed.');
+    expect(markdown).toContain('Decision: Accepted, changed in bbbbbbb');
+  });
+});
