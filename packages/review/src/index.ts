@@ -7,6 +7,8 @@ export {
 export type { SessionFileName } from './session-file';
 export { checkManuscriptIds, checkSession } from './session-check';
 export { checkAppendOnly } from './append-only';
+export { preCommitReview } from './precommit';
+export type { PreCommitChange, PreCommitResult } from './precommit';
 export type { SessionFileEntry } from './session-check';
 export {
   REVIEW_SCHEMA_ID,
