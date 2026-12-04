@@ -24,7 +24,8 @@ export {
   sectionTypeRole,
 } from './deo-types.js';
 export type { SectionTypePreset } from './deo-types.js';
-export { addManuscript } from './manuscripts.js';
+export { addManuscript, registerManuscript } from './manuscripts.js';
+export { removeManuscript } from './manuscript-remove.js';
 export { isValidManuscriptId, normalizeManuscriptId } from './manuscript-id.js';
 export { classifyCandidate } from './discover-candidate.js';
 export type {

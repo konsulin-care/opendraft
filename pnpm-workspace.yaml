@@ -6,5 +6,3 @@ allowBuilds:
 minimumReleaseAge: 4320
 minimumReleaseAgeStrict: true
 minimumReleaseAgeExcludePrune: true
-minimumReleaseAgeExclude:
-  - '@codemirror/commands@6.11.1'

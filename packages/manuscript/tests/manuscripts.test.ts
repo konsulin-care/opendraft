@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import { validateOpendraft } from '@opendraft/schema';
-import { OPENDRAFT_CONFIG_PATH, addManuscript, scaffoldProject } from '../src/index';
+import { OPENDRAFT_CONFIG_PATH, addManuscript, registerManuscript, scaffoldProject } from '../src/index';
 
 /** Protocol block the scaffold writes into opendraft.yml. */
 const PROTOCOL = {
@@ -70,6 +70,51 @@ describe('addManuscript — rejections', () => {
     await expect(addManuscript(ws, 'My-Article')).rejects.toThrow(
       'Invalid manuscript id "My-Article"',
     );
+    expect(await ws.listAll()).toEqual(before);
+  });
+});
+
+describe('registerManuscript', () => {
+  it('appends {id, path} to opendraft.yml for an existing folder and leaves its files untouched', async () => {
+    const ws = new MemoryWorkspace();
+    await scaffoldProject(ws, { manuscriptId: 'first-paper', protocol: PROTOCOL });
+    await ws.writeFile('manuscripts/ghost-paper/article.qmd', 'existing content');
+    const filesBefore = await ws.listAll();
+
+    await registerManuscript(ws, 'ghost-paper');
+
+    expect(await ws.readFile('manuscripts/ghost-paper/article.qmd')).toBe('existing content');
+    expect(await ws.listAll()).toEqual(filesBefore);
+
+    const raw = await ws.readFile(OPENDRAFT_CONFIG_PATH);
+    expect(raw).not.toBeNull();
+    const config = parse(raw as string);
+    expect(config.protocol).toEqual(PROTOCOL);
+    expect(config.manuscripts).toEqual([
+      { id: 'first-paper', path: 'manuscripts/first-paper' },
+      { id: 'ghost-paper', path: 'manuscripts/ghost-paper' },
+    ]);
+
+    const result = validateOpendraft(config);
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('throws without writing when the id is already listed', async () => {
+    const ws = new MemoryWorkspace();
+    await scaffoldProject(ws, { manuscriptId: 'my-paper', protocol: PROTOCOL });
+    const before = await ws.listAll();
+
+    await expect(registerManuscript(ws, 'my-paper')).rejects.toThrow();
+    expect(await ws.listAll()).toEqual(before);
+  });
+
+  it('throws without writing when manuscripts/<id>/ holds no files', async () => {
+    const ws = new MemoryWorkspace();
+    await scaffoldProject(ws, { manuscriptId: 'my-paper', protocol: PROTOCOL });
+    const before = await ws.listAll();
+
+    await expect(registerManuscript(ws, 'ghost-paper')).rejects.toThrow();
     expect(await ws.listAll()).toEqual(before);
   });
 });

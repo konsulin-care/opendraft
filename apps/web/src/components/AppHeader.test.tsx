@@ -24,11 +24,6 @@ const FORK_SOURCE: ProjectSource = {
 
 const SESSION: BffSession = { login: 'octocat', id: 583231, name: 'The Octocat', expiresAt: '2099-01-01T00:00:00Z' };
 
-const MANUSCRIPTS = [
-  { id: 'intro', title: 'Intro' },
-  { id: 'methods', title: 'Methods' },
-];
-
 const BASE_PROPS: AppHeaderProps = {
   manuscriptDir: 'intro',
   source: LOCAL_SOURCE,
@@ -140,15 +135,9 @@ describe('AppHeader desktop title', () => {
     fireEvent.keyDown(inline, { key: 'Enter' });
     expect(onRenameManuscript).toHaveBeenCalledWith('My Thesis edited');
   });
-  it('offers the switcher from md up and reports the chosen manuscript', () => {
-    const onSelectManuscript = vi.fn();
-    renderHeader({ manuscripts: MANUSCRIPTS, manuscriptId: 'intro', onSelectManuscript });
-    const switcher = screen.getByRole('button', { name: 'Switch manuscript' });
-    expect(screen.getAllByRole('button', { name: 'Switch manuscript' })).toHaveLength(1);
-    expect(hasAncestorClass(switcher, 'md:flex')).toBe(true);
-    fireEvent.click(switcher);
-    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Methods' }));
-    expect(onSelectManuscript).toHaveBeenCalledWith('methods');
+  it('renders no Switch manuscript button in the wide header', () => {
+    renderHeader();
+    expect(screen.queryByRole('button', { name: 'Switch manuscript' })).toBeNull();
   });
 });
 describe('AppHeader fork subtitle', () => {
@@ -218,30 +207,14 @@ describe('AppHeader draft state chip', () => {
   });
 });
 
-describe('AppHeader manuscript picker', () => {
-  it('opens the picker from the details panel and picks a manuscript', () => {
-    const onSelectManuscript = vi.fn();
-    renderHeader({ manuscripts: MANUSCRIPTS, manuscriptId: 'intro', onSelectManuscript });
+describe('AppHeader compact details panel', () => {
+  it('offers no Switch manuscript control', () => {
+    renderHeader();
     fireEvent.click(screen.getByRole('button', { name: 'intro' }));
     const panel = screen.getByRole('region', { name: 'Manuscript details' });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Choose manuscript' }));
-    expect(screen.queryByRole('region', { name: 'Manuscript details' })).toBeNull();
-    const picker = screen.getByRole('dialog', { name: 'Select manuscript' });
-    expect(within(picker).getByText('Methods')).toBeDefined();
-    fireEvent.click(within(picker).getByRole('button', { name: /^Methods/ }));
-    expect(onSelectManuscript).toHaveBeenCalledWith('methods');
+    expect(within(panel).queryByRole('button', { name: 'Choose manuscript' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Switch manuscript' })).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Select manuscript' })).toBeNull();
-  });
-  it('reopens the details panel when the picker is closed without a pick', () => {
-    renderHeader({ manuscripts: MANUSCRIPTS, manuscriptId: 'intro', onSelectManuscript: vi.fn() });
-    fireEvent.click(screen.getByRole('button', { name: 'intro' }));
-    const panel = screen.getByRole('region', { name: 'Manuscript details' });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Choose manuscript' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close manuscript picker' }));
-    const reopened = screen.getByRole('region', { name: 'Manuscript details' });
-    expect(document.activeElement).toBe(
-      within(reopened).getByRole('button', { name: 'Choose manuscript' }),
-    );
   });
 });
 

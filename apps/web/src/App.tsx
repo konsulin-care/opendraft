@@ -5,15 +5,13 @@ import type { BffSession, Owner } from './github/bff-client';
 import { listOwners } from './github/bff-client';
 import { AppHeader } from './components/AppHeader';
 import type { SaveStatus } from './components/AppHeader';
-import type { ManuscriptSwitcherOption } from './components/header/ManuscriptSwitcher';
 import { EditorArea } from './components/EditorArea';
 import { useDraftSection } from './hooks/use-draft-section';
 import type { HeaderStatus } from './hooks/draft-header-status';
 import { createDraftSectionDeps } from './suggest/draft-deps';
 import { ProjectDrawer, useDrawerState } from './components/project-drawer/ProjectDrawer';
 import { ProjectSwitcher } from './components/project-drawer/ProjectSwitcher';
-import { DeleteProjectAction } from './components/project-drawer/DeleteProjectDialog';
-import { FileTree } from './components/project-drawer/FileTree';
+import { ProjectSidebar } from './components/project-drawer/ProjectSidebar';
 import { useProjects, projectRegistry } from './hooks/useProjects';
 import { useActiveFile } from './hooks/useActiveFile';
 import { useSession } from './hooks/use-session';
@@ -27,28 +25,6 @@ const FILES_CHANGED_EVENT = 'opendraft:files-changed';
 function manuscriptDirName(path: string): string | null {
   const [root, dir] = path.split('/');
   return root === 'manuscripts' && dir ? dir : null;
-}
-
-/**
- * List the manuscript folders under `manuscripts/` as switcher options.
- *
- * @param paths - Every repo-relative path in the workspace.
- * @param active - The active project, supplying display names.
- * @returns Sorted switcher options, one per manuscript folder.
- */
-function manuscriptOptions(
-  paths: string[],
-  active: ProjectRecord | null,
-): ManuscriptSwitcherOption[] {
-  const ids = new Set<string>();
-  for (const path of paths) {
-    const segments = path.split('/').filter((segment) => segment !== '');
-    if (segments[0] === 'manuscripts' && segments.length >= 3) ids.add(segments[1]);
-  }
-  return [...ids].sort().map((id) => ({
-    id,
-    title: active?.manuscriptNames?.[id] ?? id,
-  }));
 }
 
 /** Resolve whether the active path is a directory and which file to render. */
@@ -131,8 +107,6 @@ interface HeaderSectionProps {
   switchTo: (id: string) => Promise<void>;
   saveStatus: SaveStatus;
   status: HeaderStatus | null;
-  manuscripts: readonly ManuscriptSwitcherOption[];
-  onSelectManuscript: (id: string) => void;
   session: BffSession | null;
   loginEnabled: boolean;
   onLogout: () => void;
@@ -143,15 +117,12 @@ interface HeaderSectionProps {
 
 function HeaderSection({
   active, source, dirName, workspace, openFile, activePath, switchTo,
-  saveStatus, status, manuscripts, onSelectManuscript,
-  session, loginEnabled, onLogout, returnTo, action, drawer,
+  saveStatus, status, session, loginEnabled, onLogout, returnTo, action, drawer,
 }: HeaderSectionProps) {
   return (
     <AppHeader
       source={source} manuscriptDir={dirName ?? undefined}
       manuscriptName={dirName !== null ? active?.manuscriptNames?.[dirName] : undefined}
-      manuscripts={manuscripts} manuscriptId={dirName ?? undefined}
-      onSelectManuscript={onSelectManuscript}
       onRenameManuscript={createOpenManuscriptRenamer(active, dirName, { workspace, registry: projectRegistry, openFile, activePath, refresh: () => { if (active) switchTo(active.id); } })}
       saveStatus={saveStatus}
       status={status ?? undefined}
@@ -203,18 +174,15 @@ function DrawerSection({
           active={active}
           switchTo={switchTo}
           create={create}
+          onDeleteProject={remove}
         />
       }
-      footer={
-        active ? (
-          <DeleteProjectAction project={active} onConfirm={remove} />
-        ) : undefined
-      }
     >
-      <FileTree
+      <ProjectSidebar
         paths={paths}
         workspace={workspace}
         activePath={activePath}
+        active={active}
         onOpen={onOpen}
       />
     </ProjectDrawer>
@@ -233,7 +201,6 @@ export function App() {
   const { isDir, contentPath } = resolveContentPath(activePath, paths);
   const file = useActiveFileContent(workspace, contentPath);
   const drawer = useDrawerState();
-  const manuscripts = manuscriptOptions(paths, active);
   const draft = useDraftSection({ project: active, workspace, session, owners, deps: createDraftSectionDeps(session) });
   const returnTo = `${window.location.pathname}${window.location.search}`;
 
@@ -247,8 +214,7 @@ export function App() {
       <HeaderSection
         active={active} source={active?.source} dirName={dirName}
         workspace={workspace} openFile={openFile} activePath={activePath}
-        switchTo={switchTo} saveStatus={saveStatus} status={draft.status} manuscripts={manuscripts}
-        onSelectManuscript={(id) => { void openFile(`manuscripts/${id}`); }}
+        switchTo={switchTo} saveStatus={saveStatus} status={draft.status}
         session={session} loginEnabled={loginEnabled} onLogout={logout}
         returnTo={returnTo} action={draft.action} drawer={drawer}
       />

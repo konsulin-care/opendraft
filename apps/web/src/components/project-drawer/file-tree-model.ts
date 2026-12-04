@@ -44,13 +44,32 @@ function sortChildren(node: MutableNode): TreeNode[] {
 }
 
 /**
+ * Find a folder node by its repo-relative path.
+ *
+ * @param root - Mutable root node to search from.
+ * @param rootPath - Repo-relative folder path to locate.
+ * @returns The matching node, or null when the folder has no entries.
+ */
+function findNode(root: MutableNode, rootPath: string): MutableNode | null {
+  let node: MutableNode | undefined = root;
+  for (const segment of rootPath.split('/').filter(Boolean)) {
+    node = node.children.get(segment);
+    if (!node) return null;
+  }
+  return node;
+}
+
+/**
  * Build a folder tree from repo-relative file paths. Folders sort before
- * files at every level, each group ordered alphabetically.
+ * files at every level, each group ordered alphabetically. When `rootPath`
+ * is given, the returned nodes are the children of that folder while each
+ * node's `path` stays repo-relative.
  *
  * @param paths - Repo-relative file paths.
+ * @param rootPath - Optional repo-relative folder to root the tree at.
  * @returns Sorted root-level nodes.
  */
-export function buildTree(paths: string[]): TreeNode[] {
+export function buildTree(paths: string[], rootPath?: string): TreeNode[] {
   const root: MutableNode = { name: '', path: '', isDir: true, children: new Map() };
   for (const path of paths) {
     const segments = path.split('/').filter(Boolean);
@@ -69,7 +88,9 @@ export function buildTree(paths: string[]): TreeNode[] {
       node = child;
     });
   }
-  return sortChildren(root);
+  if (!rootPath) return sortChildren(root);
+  const node = findNode(root, rootPath);
+  return node ? sortChildren(node) : [];
 }
 
 /**

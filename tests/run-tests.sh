@@ -5,7 +5,8 @@
 # Suites:
 #   1. RDF conformance (tests/conformance/)
 #   2. Go unit tests (apps/bff/)
-#   3. TypeScript unit tests (apps/, packages/ via vitest)
+#   3. TypeScript unit tests (packages/, tests/ via root vitest.config.ts)
+#   4. Webapp unit tests (apps/web/, vitest via apps/web/vite.config.ts)
 #
 # Usage: bash tests/run-tests.sh
 #
@@ -86,6 +87,13 @@ if command -v pnpm >/dev/null 2>&1; then
   fi
 else
   skip_suite "TypeScript Tests" "pnpm not installed"
+fi
+
+# --- Suite 6: Webapp Tests ---
+if command -v pnpm >/dev/null 2>&1 && [ -f "apps/web/vite.config.ts" ]; then
+  run_suite "Webapp Tests" "pnpm exec vitest run" "apps/web"
+else
+  skip_suite "Webapp Tests" "no vitest config found in apps/web"
 fi
 
 # --- Summary ---
