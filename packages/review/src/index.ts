@@ -11,6 +11,8 @@ export { captureAnchor } from './capture';
 export type { CapturedAnchor } from './capture';
 export { anchorItem } from './anchor';
 export type { AnchorResult, AnchorStatus } from './anchor';
+export { anchorAcrossFiles } from './anchor-files';
+export type { FileAnchorResult } from './anchor-files';
 export { checkAppendOnly } from './append-only';
 export { preCommitReview } from './precommit';
 export type { PreCommitChange, PreCommitResult } from './precommit';

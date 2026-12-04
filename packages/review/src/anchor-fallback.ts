@@ -1,6 +1,10 @@
 import type { AnchorResult } from './anchor';
+import { bitapSearch } from './bitap';
 import { toCodePoints } from './codepoints';
 import type { ThreadItem } from './session-io';
+
+/** Exact text shorter than this is matched together with its prefix. */
+const SHORT_EXACT_LENGTH = 4;
 
 /** Candidate bracket: a prefix occurrence followed by a suffix occurrence. */
 interface BracketCandidate {
@@ -100,6 +104,45 @@ function closestBracket(
 }
 
 /**
+ * Locate a quote with a bounded-edit bitap search near its original start.
+ *
+ * Short quotes carry too little signal on their own, so their prefix is
+ * prepended to the pattern. The returned range covers the quote itself.
+ *
+ * @param item - Thread item carrying exact text, prefix and start.
+ * @param text - Current raw text of the item's file.
+ * @param origin - Original start offset used as the expected location.
+ * @returns An `outdated` result, or `orphaned` when nothing matches.
+ */
+function fuzzyAnchor(
+  item: ThreadItem,
+  text: string,
+  origin: number,
+): AnchorResult {
+  const exact = item.exact ?? '';
+  const exactLength = toCodePoints(exact).length;
+  if (exactLength === 0) {
+    return { status: 'orphaned' };
+  }
+  const prefix = item.prefix ?? '';
+  const prefixLength = toCodePoints(prefix).length;
+  const usePrefix = exactLength < SHORT_EXACT_LENGTH && prefixLength > 0;
+  const pattern = usePrefix ? prefix + exact : exact;
+  const patternLength = toCodePoints(pattern).length;
+  const maxErrors = Math.floor(patternLength / 4);
+  const match = bitapSearch(text, pattern, origin, maxErrors);
+  if (match === null) {
+    return { status: 'orphaned' };
+  }
+  const shift = usePrefix ? prefixLength : 0;
+  return {
+    status: 'outdated',
+    start: match.index + shift,
+    end: match.index + patternLength,
+  };
+}
+
+/**
  * Locate a quote by bracketing it between its prefix and suffix occurrences.
  *
  * The text between the closest valid prefix and suffix pair is what the
@@ -130,7 +173,7 @@ export function bracketAnchor(item: ThreadItem, text: string): AnchorResult {
   }
 
   if (candidates.length === 0) {
-    return { status: 'orphaned' };
+    return fuzzyAnchor(item, text, origin);
   }
 
   const best = closestBracket(candidates, origin);

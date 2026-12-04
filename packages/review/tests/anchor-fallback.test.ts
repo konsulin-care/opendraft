@@ -70,6 +70,38 @@ describe('anchorItem bracket fallback', () => {
     });
     expect(expected).toBe(start + shift);
   });
+});
+
+describe('anchorItem fuzzy fallback', () => {
+  it('returns outdated via fuzzy search when the quote and its context were lightly edited', () => {
+    const text = 'The sample size was 120 participants in total.';
+    const start = cpIndex(text, '120');
+    const item = itemAt(text, start, start + 16);
+
+    const updated = 'Our sample study had 129 participants overall.';
+    const expectedStart = cpIndex(updated, '129 participants');
+
+    expect(anchorItem(item, updated)).toEqual({
+      status: 'outdated',
+      start: expectedStart,
+      end: expectedStart + 16,
+    });
+  });
+
+  it('returns outdated via a prefix-assisted fuzzy search for a short quote', () => {
+    const text = 'The sample size was 120 participants in total.';
+    const start = cpIndex(text, '120');
+    const item = itemAt(text, start, start + 3);
+
+    const updated = 'The sample size war 12O participants in sum.';
+    const expectedStart = cpIndex(updated, '12O');
+
+    expect(anchorItem(item, updated)).toEqual({
+      status: 'outdated',
+      start: expectedStart,
+      end: expectedStart + 3,
+    });
+  });
 
   it('returns orphaned when neither exact nor prefix/suffix can be found', () => {
     const text = 'The sample size was 120 participants in total.';
