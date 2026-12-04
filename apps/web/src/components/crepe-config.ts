@@ -12,6 +12,7 @@ import { createCitationPlugin } from '../citation/plugin';
 import type { CitationState } from '../citation/types';
 import { quartoRemarkPlugin, quartoInlineCodePlugin, quartoChunkOptionPlugin, quartoCodeHandler } from '../quarto-syntax';
 import { citationRemarkPlugin } from '../citation/citation-remark-plugin';
+import { pandocInlineRemarkPlugin } from '../pandoc-inline';
 import { fencedDivRemarkPlugin } from '../fenced-div';
 import { listTablePlaceholder } from '../list-table/list-table-placeholder';
 import { withListTablePreview } from '../list-table/list-table-preview';
@@ -95,6 +96,8 @@ function configureEditor(ctx: Ctx): void {
   ctx.update(remarkStringifyOptionsCtx, (options) => ({
     ...options,
     bullet: '-' as const,
+    rule: '-' as const,
+    bulletOrdered: '.' as const,
     // Custom `code` handler emits fence info verbatim (Quarto
     // headers like `{r label, echo=FALSE}` get mangled by the
     // stock handler's unsafe rules) and prints `quarto-div` fenced
@@ -112,6 +115,7 @@ function configureEditor(ctx: Ctx): void {
     // nodes they span, and read the div text from source lines.
     fencedDivRemarkPlugin,
     { plugin: citationRemarkPlugin, options: {} },
+    { plugin: pandocInlineRemarkPlugin, options: {} },
     quartoRemarkPlugin,
     quartoInlineCodePlugin,
     ...ps,
