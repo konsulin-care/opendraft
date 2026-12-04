@@ -31,8 +31,8 @@ export const projectRegistry = new ProjectRegistry();
 let untitledInFlight: Promise<ProjectRecord> | null = null;
 
 /**
- * Create the auto-created starter project: registers an "Untitled project"
- * record and scaffolds its workspace with the `untitled-project` manuscript.
+ * Create the auto-created starter project in an "Untitled project" record and
+ * scaffold its workspace with the `untitled-project` manuscript.
  *
  * @param registry - Registry to register the record in.
  * @returns The created project record.
@@ -49,19 +49,16 @@ async function createUntitledProject(registry: ProjectRegistry): Promise<Project
 }
 
 /**
- * Get-or-create the auto-created starter project. Concurrent callers share
- * a single in-flight creation, so a double-mounted boot registers exactly
- * one project.
+ * Get-or-create the starter project. Concurrent callers share one in-flight
+ * creation, so a double-mounted boot registers exactly one project.
  *
  * @param registry - Registry to register the record in.
  * @returns The created (or in-flight) project record.
  */
 function ensureUntitledProject(registry: ProjectRegistry): Promise<ProjectRecord> {
-  if (!untitledInFlight) {
-    untitledInFlight = createUntitledProject(registry).finally(() => {
-      untitledInFlight = null;
-    });
-  }
+  untitledInFlight ??= createUntitledProject(registry).finally(() => {
+    untitledInFlight = null;
+  });
   return untitledInFlight;
 }
 
@@ -74,9 +71,7 @@ function ensureUntitledProject(registry: ProjectRegistry): Promise<ProjectRecord
  * @returns The created project record.
  */
 async function scaffoldAndActivate(
-  name: string,
-  manuscriptId: string,
-  activate: (id: string) => Promise<void>,
+  name: string, manuscriptId: string, activate: (id: string) => Promise<void>,
 ): Promise<ProjectRecord> {
   const record = await projectRegistry.create(name);
   const ws = await workspaceManager.get(record.id);
@@ -89,6 +84,30 @@ async function scaffoldAndActivate(
   return record;
 }
 
+/** GitHub repository identity of a project, as used by the review UI. */
+export interface ProjectRepositoryIdentity {
+  /** Repository owner (login or organization). */
+  owner: string;
+  /** Repository name. */
+  repo: string;
+  /** `owner/repo`, used as a storage-key and route segment. */
+  fullName: string;
+}
+
+/**
+ * Repository identity of a project. Uses the upstream repository: review
+ * sessions, proposals and merge targets belong to the canonical repository
+ * rather than a fork.
+ *
+ * @param project - Project record, or null before boot completes.
+ * @returns The identity, or null for local projects and before boot.
+ */
+export function projectRepository(project: ProjectRecord | null): ProjectRepositoryIdentity | null {
+  if (project === null || project.source.kind !== 'github') return null;
+  const { owner, repo } = project.source.upstream;
+  return { owner, repo, fullName: `${owner}/${repo}` };
+}
+
 /** Value returned by {@link useProjects}. */
 export interface UseProjectsResult {
   /** Projects sorted by most recently opened first. */
@@ -97,6 +116,8 @@ export interface UseProjectsResult {
   active: ProjectRecord | null;
   /** IndexedDB workspace of the active project, or null before boot completes. */
   workspace: WorkspaceAdapter | null;
+  /** GitHub repository identity of the active project, or null when local. */
+  repository: ProjectRepositoryIdentity | null;
   /** True while the registry boot is in flight. */
   loading: boolean;
   /** Boot or mutation error, if any. */
@@ -113,17 +134,15 @@ export interface UseProjectsResult {
 
 /**
  * Boot effect: legacy cleanup, purge private GitHub projects when the viewer
- * is signed out, ensure at least one project exists, then activate the
- * persisted (or most recent) project. The loading flag clears
- * through `onSettled` once boot settles, successfully or not.
+ * is signed out, ensure one project exists, then activate the persisted (or
+ * most recent) project. The loading flag clears through `onSettled`.
  *
  * @param activate - Callback that makes the given project active.
  * @param onError - Receives the boot error, if any.
  * @param onSettled - Receives false once boot has finished.
  */
 function useBootEffect(
-  activate: (id: string) => Promise<void>,
-  onError: (err: Error) => void,
+  activate: (id: string) => Promise<void>, onError: (err: Error) => void,
   onSettled: (loading: boolean) => void,
 ): void {
   useEffect(() => {
@@ -158,16 +177,13 @@ function useBootEffect(
 
 /**
  * Hold a workspace connection for the active project; release it when the
- * active project changes or the consumer unmounts.
+ * active project changes or on unmount.
  *
  * @param activeId - Id of the active project, or null before boot completes.
  * @param onError - Receives connection errors.
  * @returns The active project's workspace, or null.
  */
-function useActiveWorkspace(
-  activeId: string | null,
-  onError: (err: Error) => void,
-): WorkspaceAdapter | null {
+function useActiveWorkspace(activeId: string | null, onError: (err: Error) => void): WorkspaceAdapter | null {
   const [workspace, setWorkspace] = useState<WorkspaceAdapter | null>(null);
   useEffect(() => {
     if (!activeId) return undefined;
@@ -190,6 +206,49 @@ function useActiveWorkspace(
     };
   }, [activeId, onError]);
   return workspace;
+}
+
+/**
+ * Build the mutation callbacks of {@link useProjects}.
+ *
+ * @param activeId - Id of the active project, or null before boot completes.
+ * @param activate - Callback that makes the given project active.
+ * @param setActive - Receives the refreshed active record, or null.
+ * @param setProjects - Receives the refreshed project list.
+ * @returns Create, rename and remove callbacks.
+ */
+function useProjectMutations(
+  activeId: string | null,
+  activate: (id: string) => Promise<void>,
+  setActive: (record: ProjectRecord | null) => void,
+  setProjects: (projects: ProjectRecord[]) => void,
+): Pick<UseProjectsResult, 'create' | 'rename' | 'remove'> {
+  const create = useCallback(
+    (name: string, manuscriptId: string) => scaffoldAndActivate(name, manuscriptId, activate),
+    [activate],
+  );
+
+  const rename = useCallback(async (id: string, name: string) => {
+    await projectRegistry.rename(id, name);
+    if (id === activeId) {
+      setActive((await projectRegistry.get(id)) ?? null);
+    }
+    setProjects(await projectRegistry.list());
+  }, [activeId, setActive, setProjects]);
+
+  const remove = useCallback(async (id: string) => {
+    await projectRegistry.remove(id);
+    const remaining = await projectRegistry.list();
+    if (remaining.length === 0) {
+      await activate((await ensureUntitledProject(projectRegistry)).id);
+    } else if (id === activeId) {
+      await activate(remaining[0].id);
+    } else {
+      setProjects(remaining);
+    }
+  }, [activeId, activate, setProjects]);
+
+  return { create, rename, remove };
 }
 
 /**
@@ -224,33 +283,16 @@ export function useProjects(): UseProjectsResult {
 
   useBootEffect(activate, setError, setLoading);
   const workspace = useActiveWorkspace(activeId, setError);
+  const mutations = useProjectMutations(activeId, activate, setActive, setProjects);
 
-  const switchTo = activate;
-
-  const create = useCallback(
-    (name: string, manuscriptId: string) => scaffoldAndActivate(name, manuscriptId, activate),
-    [activate],
-  );
-
-  const rename = useCallback(async (id: string, name: string) => {
-    await projectRegistry.rename(id, name);
-    if (id === activeId) {
-      setActive((await projectRegistry.get(id)) ?? null);
-    }
-    setProjects(await projectRegistry.list());
-  }, [activeId]);
-
-  const remove = useCallback(async (id: string) => {
-    await projectRegistry.remove(id);
-    const remaining = await projectRegistry.list();
-    if (remaining.length === 0) {
-      await activate((await ensureUntitledProject(projectRegistry)).id);
-    } else if (id === activeId) {
-      await activate(remaining[0].id);
-    } else {
-      setProjects(remaining);
-    }
-  }, [activeId, activate]);
-
-  return { projects, active, workspace, loading, error, switchTo, create, rename, remove };
+  return {
+    projects,
+    active,
+    workspace,
+    repository: projectRepository(active),
+    loading,
+    error,
+    switchTo: activate,
+    ...mutations,
+  };
 }

@@ -46,7 +46,7 @@ interface ComposerFormProps {
 
 const FORM = 'flex flex-col gap-2 rounded-md border border-outline p-3';
 const QUOTE =
-  'whitespace-pre-wrap break-words rounded-sm border-l-2 border-gray-300 bg-gray-50 px-2 py-1 font-serif text-sm text-gray-700';
+  'whitespace-pre-wrap break-words rounded-sm border-l border-gray-300 bg-gray-50 px-2 py-1 font-serif text-sm text-gray-700';
 const LABEL = 'text-xs font-medium uppercase tracking-wide text-gray-500';
 const COMMENT_INPUT =
   'min-h-20 w-full resize-y rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-800 focus:border-black focus:outline-none';

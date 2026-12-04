@@ -32,15 +32,15 @@ const CARD = 'flex flex-col gap-3 rounded-md border border-outline p-4';
 const AUTHOR = 'text-sm font-medium text-black';
 const BADGE = 'rounded-full border border-gray-300 bg-gray-100 px-2 text-xs font-medium text-gray-700';
 const QUOTE =
-  'whitespace-pre-wrap break-words rounded-sm border-l-2 border-gray-300 bg-gray-50 px-2 py-1 font-serif text-sm text-gray-700';
-const DELETED = `${QUOTE} line-through decoration-red-500`;
+  'whitespace-pre-wrap break-words rounded-sm border-l border-gray-300 bg-gray-50 px-2 py-1 font-serif text-sm text-gray-700';
+const DELETED = `${QUOTE} line-through decoration-red-600`;
 const INSERTED =
-  'whitespace-pre-wrap break-words rounded-sm border-l-2 border-green-500 bg-green-50 px-2 py-1 font-serif text-sm text-green-800';
+  'whitespace-pre-wrap break-words rounded-sm border-l border-green-700 bg-green-700 px-2 py-1 font-serif text-sm text-white';
 const COMMENT = 'whitespace-pre-wrap break-words text-sm text-gray-800';
 const REPLY_LIST = 'flex flex-col gap-2 border-t border-gray-200 pt-3';
 const REPLY = 'flex flex-col gap-1 text-sm text-gray-700';
 const REPLY_AUTHOR = 'text-xs font-medium text-gray-500';
-const OUTDATED = 'text-xs font-medium text-amber-700';
+const OUTDATED = 'text-xs font-medium text-amber-800';
 const ACTIONS = 'flex flex-wrap gap-2 pt-1';
 const PRIMARY_BUTTON =
   'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50';

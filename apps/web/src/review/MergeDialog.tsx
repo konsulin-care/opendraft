@@ -46,7 +46,7 @@ const BACKDROP = 'fixed inset-0 z-50 flex items-center justify-center bg-black/4
 const PANEL = 'flex w-full max-w-md flex-col gap-4 rounded-lg bg-white p-5 shadow-xl';
 const TITLE = 'text-base font-medium text-black';
 const WARNING =
-  'rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800';
+  'rounded-md border border-amber-500 bg-amber-100 px-3 py-2 text-sm font-medium text-amber-800';
 const ERROR = 'rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800';
 const ACTIONS = 'flex items-center justify-end gap-2';
 const PRIMARY_BUTTON =

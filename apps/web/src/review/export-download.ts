@@ -170,6 +170,9 @@ export function utcDateStamp(at: Date): string {
   return `${year}${month}${day}`;
 }
 
+/** Audience segment of a response export file name. */
+const REVIEWERS = 'reviewers';
+
 /**
  * Build the file name of a response export.
  *
@@ -178,7 +181,7 @@ export function utcDateStamp(at: Date): string {
  * @returns `response-to-reviewers-<manuscript>-<YYYYMMDD>.md`.
  */
 export function responseFileName(manuscript: string, at: Date): string {
-  return `response-to-reviewers-${manuscript}-${utcDateStamp(at)}.md`;
+  return `response-to-${REVIEWERS}-${manuscript}-${utcDateStamp(at)}.md`;
 }
 
 /**
