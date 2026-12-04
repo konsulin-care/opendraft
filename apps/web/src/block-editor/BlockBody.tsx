@@ -22,6 +22,7 @@ import { useBlockFileText } from './use-block-file-text';
 import { useLazyMount } from './use-lazy-mount';
 import { countWords, useBodySaver, useLatestRef, useReadOnly } from './read-only-context';
 import type { WordCountSink } from './read-only-context';
+import { useBlockReview } from '../review/use-block-review';
 import { sharedBibPath } from '../citation/references-source';
 import type { CrossrefIndexHandle } from '../crossref/use-crossref-index';
 
@@ -177,6 +178,28 @@ function useBodyFlush(short: string, joinedSaver: DebouncedSaver): void {
 }
 
 /**
+ * Create the refs shared by the block body's editor, save and wiring hooks.
+ *
+ * Callbacks live in refs so their identity never retriggers effects, and
+ * the heading captured at load is reused by every save.
+ *
+ * @param props - See {@link BlockBodyProps}.
+ * @returns Refs for the mount host, editor, heading and callback sinks.
+ */
+function useBlockRefs(props: BlockBodyProps) {
+  const { short, title, onWordCount, onEditorReady, crossrefs } = props;
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const editorRef = useRef<Editor | null>(null);
+  const headingRef = useRef<BlockHeading>({ title, anchor: `sec-${short}`, type: GENERIC_TYPE });
+  const citationStateRef = useRef<(state: CitationState) => void>(() => undefined);
+  const onWordCountRef = useLatestRef(onWordCount);
+  const onEditorReadyRef = useLatestRef(onEditorReady);
+  const crossrefsRef = useLatestRef(crossrefs);
+  return { hostRef, rootRef, editorRef, headingRef, citationStateRef, onWordCountRef, onEditorReadyRef, crossrefsRef };
+}
+
+/**
  * One lazily mounted visual editor for a block body: loads the block
  * file (split at its canonical heading), mounts Crepe once the block
  * has earned mounting, autosaves user edits joined back onto the
@@ -185,23 +208,13 @@ function useBodyFlush(short: string, joinedSaver: DebouncedSaver): void {
  * @param props - See {@link BlockBodyProps}.
  * @returns The mount host; the editor root appears once mounted.
  */
-export function BlockBody({ ws, dir, short, file, title, collapsed, onWordCount, onSaveStatus, onEditorReady, crossrefs }: BlockBodyProps) {
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const editorRef = useRef<Editor | null>(null);
+export function BlockBody(props: BlockBodyProps) {
+  const { ws, dir, short, file, title, collapsed, onSaveStatus } = props;
+  const { hostRef, rootRef, editorRef, headingRef, citationStateRef, onWordCountRef, onEditorReadyRef, crossrefsRef } =
+    useBlockRefs(props);
   const mounted = useLazyMount(hostRef, !collapsed);
   const fileName = file ?? blockFileName(short);
   const path = `${dir}/blocks/${fileName}`;
-
-  // Callbacks live in refs so their identity never retriggers effects.
-  const onWordCountRef = useLatestRef(onWordCount);
-  const onEditorReadyRef = useLatestRef(onEditorReady);
-  const crossrefsRef = useLatestRef(crossrefs);
-
-  // Heading captured at load; every save reattaches it verbatim.
-  const headingRef = useRef<BlockHeading>({ title, anchor: `sec-${short}`, type: GENERIC_TYPE });
-  const citationStateRef = useRef<(state: CitationState) => void>(() => undefined);
-
   const readOnly = useReadOnly();
   const fileText = useBlockFileText(ws, path, mounted);
   const ready = useCrepeEditor({
@@ -212,6 +225,15 @@ export function BlockBody({ ws, dir, short, file, title, collapsed, onWordCount,
     ws, path, file: fileName, readOnly, headingRef, onWordCountRef, crossrefsRef, onSaveStatus,
   });
   useBodyFlush(short, joinedSaver);
+
+  // Review decorations plus the selection "Comment" action; a no-op
+  // outside a ReviewProvider and independent of read-only mode.
+  const review = useBlockReview({
+    editorRef,
+    ready,
+    file: `blocks/${fileName}`,
+    rawText: fileText,
+  });
 
   // Register autosave + the block-editor registry so toolbar commands
   // reach this body's editor.
@@ -231,6 +253,7 @@ export function BlockBody({ ws, dir, short, file, title, collapsed, onWordCount,
       {mounted && fileText !== null && (
         <div ref={rootRef} data-testid="block-body-editor" />
       )}
+      {review.ui}
     </div>
   );
 }
