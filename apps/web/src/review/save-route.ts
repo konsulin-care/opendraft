@@ -9,7 +9,7 @@
 import { formatUtcTimestamp } from '@opendraft/review';
 
 /** Destination of a review save. */
-export type ReviewRoute = 'draft-branch' | 'main' | 'review-branch';
+export type ReviewRoute = 'draft-branch' | 'main' | 'review-branch' | 'fork-branch';
 
 /** What a review save intends to deliver. */
 export interface ReviewRouteInput {
@@ -24,11 +24,11 @@ export interface ReviewRouteInput {
  *
  * @param input - Whether the save carries text changes and whether the user can push.
  * @returns `draft-branch` for text changes, `main` for review-only saves with push
- * access, else `review-branch`.
+ * access, else `fork-branch`.
  */
 export function decideReviewRoute(input: ReviewRouteInput): ReviewRoute {
   if (input.hasTextChanges) return 'draft-branch';
-  return input.canPush ? 'main' : 'review-branch';
+  return input.canPush ? 'main' : 'fork-branch';
 }
 
 /**

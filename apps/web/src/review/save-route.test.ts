@@ -15,8 +15,8 @@ describe('decideReviewRoute', () => {
     expect(decideReviewRoute({ hasTextChanges: false, canPush: true })).toBe('main');
   });
 
-  it('sends a review-only save to a review branch without push access', () => {
-    expect(decideReviewRoute({ hasTextChanges: false, canPush: false })).toBe('review-branch');
+  it('sends a review-only save to a fork branch without push access', () => {
+    expect(decideReviewRoute({ hasTextChanges: false, canPush: false })).toBe('fork-branch');
   });
 });
 
@@ -25,6 +25,7 @@ describe('fallbackRoute', () => {
     expect(fallbackRoute('main')).toBe('review-branch');
     expect(fallbackRoute('draft-branch')).toBe('draft-branch');
     expect(fallbackRoute('review-branch')).toBe('review-branch');
+    expect(fallbackRoute('fork-branch')).toBe('fork-branch');
   });
 });
 

@@ -60,8 +60,22 @@ export interface ReviewSaveDeps {
    * Open a pull request for the delivered branch.
    *
    * @param title - Pull request title.
+   * @param head - Optional head ref, for example `budi:od-budi/review-...`.
    */
-  openPullRequest(title: string): Promise<void>;
+  openPullRequest(title: string, head?: string): Promise<void>;
+  /**
+   * Ensure the viewer's fork exists before a fork-branch save.
+   *
+   * When present, subsequent pushes target the fork rather than the upstream.
+   */
+  ensureFork?(): Promise<void>;
+  /**
+   * Find an open `od-<login>/review-*` pull request of a reviewer.
+   *
+   * @param login - GitHub login of the reviewer.
+   * @returns The existing review branch, or null when none is open.
+   */
+  findOpenReviewPull?(login: string): Promise<string | null>;
   /** Clear the local draft after a successful delivery. */
   clearDraft(): Promise<void>;
 }
@@ -173,6 +187,43 @@ async function commitSave(
   return textSha;
 }
 
+/** Strip an optional `login:` prefix from a reused pull request head. */
+function branchOf(head: string, login: string): string {
+  const prefix = `${login.toLowerCase()}:`;
+  return head.toLowerCase().startsWith(prefix) ? head.slice(prefix.length) : head;
+}
+
+/** Push a fork-branch save, reusing the reviewer's open review pull request. */
+async function pushForkSave(
+  deps: ReviewSaveDeps,
+  route: SaveReviewRoute,
+  login: string,
+  sessionPath: string,
+): Promise<
+  { ok: true; route: ReviewRoute; branch: string; pulled: boolean }
+  | { ok: false; branch: string; outcome: Exclude<PushOutcome, 'ok'> }
+> {
+  await deps.ensureFork?.();
+  const existing = await deps.findOpenReviewPull?.(login);
+  if (existing !== null && existing !== undefined) {
+    const branch = branchOf(existing, login);
+    await deps.createReviewBranch(branch);
+    const outcome = await deps.push(branch);
+    if (outcome !== 'ok') return { ok: false, branch, outcome };
+    return { ok: true, route: 'fork-branch', branch, pulled: false };
+  }
+
+  const branch = reviewBranchName(login, route.now);
+  await deps.createReviewBranch(branch);
+  const outcome = await deps.push(branch);
+  if (outcome !== 'ok') return { ok: false, branch, outcome };
+  await deps.openPullRequest(
+    `Add review session ${fileNameOf(sessionPath)}`,
+    `${login}:${branch}`,
+  );
+  return { ok: true, route: 'fork-branch', branch, pulled: true };
+}
+
 /** Push a branch, falling back from a protected default branch to a review branch. */
 async function pushSave(
   deps: ReviewSaveDeps,
@@ -183,8 +234,11 @@ async function pushSave(
   { ok: true; route: ReviewRoute; branch: string; pulled: boolean }
   | { ok: false; branch: string; outcome: Exclude<PushOutcome, 'ok'> }
 > {
+  if (route.route === 'fork-branch') {
+    return pushForkSave(deps, route, login, sessionPath);
+  }
   const reviewBranch = reviewBranchName(login, route.now);
-  let used = route.route;
+  let used: ReviewRoute = route.route;
   if (used === 'review-branch') await deps.createReviewBranch(reviewBranch);
   let branch = used === 'draft-branch' ? route.draftBranch : route.defaultBranch;
   let outcome = await deps.push(branch);

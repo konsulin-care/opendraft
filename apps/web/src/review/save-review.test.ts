@@ -23,6 +23,9 @@ interface Recorded {
   pushes: string[];
   branches: string[];
   pulls: string[];
+  heads: (string | undefined)[];
+  forks: number;
+  finds: string[];
   clears: number;
 }
 
@@ -83,6 +86,9 @@ function depsFor(outcomes: ('ok' | 'protected' | 'failed')[] = []): {
     pushes: [],
     branches: [],
     pulls: [],
+    heads: [],
+    forks: 0,
+    finds: [],
     clears: 0,
   };
   const queue = [...outcomes];
@@ -102,8 +108,16 @@ function depsFor(outcomes: ('ok' | 'protected' | 'failed')[] = []): {
     createReviewBranch: async (name) => {
       recorded.branches.push(name);
     },
-    openPullRequest: async (title) => {
+    openPullRequest: async (title, head) => {
       recorded.pulls.push(title);
+      recorded.heads.push(head);
+    },
+    ensureFork: async () => {
+      recorded.forks += 1;
+    },
+    findOpenReviewPull: async (login) => {
+      recorded.finds.push(login);
+      return null;
     },
     clearDraft: async () => {
       recorded.clears += 1;
@@ -155,6 +169,46 @@ describe('saveReview review-only saves', () => {
     expect(recorded.pushes).toEqual(['main', 'od-budi/review-20261127-101500']);
     expect(recorded.branches).toEqual(['od-budi/review-20261127-101500']);
     expect(recorded.pulls).toHaveLength(1);
+    expect(recorded.clears).toBe(1);
+  });
+});
+
+describe('saveReview fork saves', () => {
+  it('pushes a fork-branch save to the fork and opens a pull request from the fork head', async () => {
+    const { deps, recorded } = depsFor();
+
+    const result = await saveReview(deps, planFor(null), {
+      ...DRAFT_ROUTE,
+      route: 'fork-branch',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(recorded.forks).toBe(1);
+    expect(recorded.finds).toEqual(['budi']);
+    expect(recorded.pushes).toEqual(['od-budi/review-20261127-101500']);
+    expect(recorded.branches).toEqual(['od-budi/review-20261127-101500']);
+    expect(recorded.heads).toEqual(['budi:od-budi/review-20261127-101500']);
+    expect(recorded.clears).toBe(1);
+  });
+
+  it('reuses the reviewer open review pull request branch without opening another pull request', async () => {
+    const { deps, recorded } = depsFor();
+    deps.findOpenReviewPull = async (login) => {
+      recorded.finds.push(login);
+      return 'od-budi/review-20261126-090000';
+    };
+
+    const result = await saveReview(deps, planFor(null), {
+      ...DRAFT_ROUTE,
+      route: 'fork-branch',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(recorded.forks).toBe(1);
+    expect(recorded.finds).toEqual(['budi']);
+    expect(recorded.pushes).toEqual(['od-budi/review-20261126-090000']);
+    expect(recorded.branches).toEqual(['od-budi/review-20261126-090000']);
+    expect(recorded.pulls).toEqual([]);
     expect(recorded.clears).toBe(1);
   });
 });

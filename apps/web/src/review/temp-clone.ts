@@ -8,7 +8,7 @@
  */
 
 import type { FsClient, HttpClient } from '../../../../packages/git/node_modules/isomorphic-git/index.js';
-import type { BffSession, PullRequestInput, PullRequestResult } from '../github/bff-client';
+import type { BffSession, ForkResult, PullRequestInput, PullRequestResult } from '../github/bff-client';
 import { author } from '../reader/convert';
 import type { PushOutcome, ReviewSaveDeps } from './save-review';
 
@@ -65,6 +65,10 @@ export interface TransientGit {
   ): Promise<PullRequestResult>;
   /** Create and check out a branch in the clone. */
   ensureBranch(fs: FsClient, dir: string, name: string): Promise<void>;
+  /** Fork the repository into the viewer account; optional. */
+  forkRepo?(owner: string, repo: string): Promise<ForkResult>;
+  /** Find the viewer's open `od-<login>/review-*` pull request branch; optional. */
+  findOpenReviewPull?(owner: string, repo: string, login: string): Promise<string | null>;
   /** HTTP client used for relay operations. */
   http?: HttpClient;
 }
@@ -94,12 +98,6 @@ interface PromiseFs {
   readFile: (filepath: string, opts?: { encoding?: string }) => Promise<unknown>;
 }
 
-/**
- * Classify a failed push as a protected-branch rejection or a hard failure.
- *
- * @param error - Thrown push error.
- * @returns `protected` or `failed`.
- */
 function pushFailure(error: unknown): Exclude<PushOutcome, 'ok'> {
   const status = (error as { data?: { statusCode?: number } }).data?.statusCode;
   const message = error instanceof Error ? error.message : String(error);
@@ -109,23 +107,10 @@ function pushFailure(error: unknown): Exclude<PushOutcome, 'ok'> {
   return 'failed';
 }
 
-/**
- * Join the clone directory with a repository-relative path.
- *
- * @param path - Repository-relative path.
- * @returns Absolute path inside the in-memory filesystem.
- */
 function joinPath(path: string): string {
   return `${CLONE_DIR === '/' ? '' : CLONE_DIR}/${path.replace(/^\/+/, '')}`;
 }
 
-/**
- * Read a working-tree file from the transient clone.
- *
- * @param fs - In-memory filesystem of the clone.
- * @param path - Repository-relative path.
- * @returns The file content, or null when it does not exist.
- */
 async function readWorkingFile(fs: FsClient, path: string): Promise<string | null> {
   const promises = (fs as unknown as { promises: PromiseFs }).promises;
   try {
@@ -136,15 +121,6 @@ async function readWorkingFile(fs: FsClient, path: string): Promise<string | nul
   }
 }
 
-/**
- * Create a lazily triggered factory for the transient clone.
- *
- * @param git - Injected git and GitHub functions.
- * @param owner - Repository owner login.
- * @param repo - Repository name.
- * @param defaultBranch - Branch that is shallow-cloned.
- * @returns Factory that clones once and memoises the result.
- */
 function createCloneFactory(
   git: TransientGit,
   owner: string,
@@ -167,14 +143,6 @@ function createCloneFactory(
   };
 }
 
-/**
- * Read a pending file before falling back to the cloned working tree.
- *
- * @param pending - Files written but not yet committed.
- * @param clone - Lazily created transient clone.
- * @param path - Repository-relative path.
- * @returns Pending content, committed content or null.
- */
 async function readPendingOrFile(
   pending: Map<string, string>,
   clone: () => Promise<TransientClone>,
@@ -186,14 +154,6 @@ async function readPendingOrFile(
   return readWorkingFile(fs, path);
 }
 
-/**
- * Push a branch to the relay and classify the outcome.
- *
- * @param local - Repository handle of the transient clone.
- * @param url - Relay URL of the repository.
- * @param ref - Local branch to push.
- * @returns `ok`, `protected` or `failed`.
- */
 async function pushToRelay(
   local: TransientRepo,
   url: string,
@@ -207,6 +167,73 @@ async function pushToRelay(
   }
 }
 
+/** Mutable delivery state shared by the dependency closures. */
+interface TransientState {
+  git: TransientGit;
+  owner: string;
+  repo: string;
+  defaultBranch: string;
+  relay: string;
+  identity: { name: string; email: string };
+  pending: Map<string, string>;
+  clone: () => Promise<TransientClone>;
+  pushedBranch: string;
+  forkOwner: string | null;
+  forkRepo: string;
+}
+
+async function writePending(state: TransientState, files: Map<string, string>): Promise<void> {
+  await state.clone();
+  for (const [path, content] of files) state.pending.set(path, content);
+}
+
+async function commitPending(state: TransientState, message: string): Promise<string> {
+  const { local } = await state.clone();
+  const sha = await local.commitFiles(new Map(state.pending), message, state.identity);
+  state.pending.clear();
+  if (sha === null) throw new Error(`Nothing to commit: ${message}`);
+  return sha;
+}
+
+async function pushBranch(state: TransientState, ref: string): Promise<PushOutcome> {
+  const { local } = await state.clone();
+  const url =
+    state.forkOwner === null ? state.relay : state.git.relayUrl(state.forkOwner, state.forkRepo);
+  const outcome = await pushToRelay(local, url, ref);
+  if (outcome === 'ok') state.pushedBranch = ref;
+  return outcome;
+}
+
+async function createBranch(state: TransientState, name: string): Promise<void> {
+  const { fs } = await state.clone();
+  await state.git.ensureBranch(fs, CLONE_DIR, name);
+  state.pushedBranch = name;
+}
+
+async function ensureFork(state: TransientState, login: string): Promise<void> {
+  const fork = state.git.forkRepo;
+  if (fork === undefined) {
+    state.forkOwner = login;
+    return;
+  }
+  const result = await fork(state.owner, state.repo);
+  state.forkOwner = result.owner;
+  state.forkRepo = result.repo;
+}
+
+async function openTransientPull(
+  state: TransientState,
+  title: string,
+  head?: string,
+): Promise<void> {
+  await state.git.createPullRequest(state.owner, state.repo, {
+    title,
+    head: head ?? state.pushedBranch,
+    base: state.defaultBranch,
+    body: '',
+  });
+}
+
 /**
  * Build review delivery dependencies over a temporary shallow clone.
  *
@@ -218,44 +245,32 @@ async function pushToRelay(
  */
 export function createTransientReviewDeps(options: TransientReviewOptions): ReviewSaveDeps {
   const { session, owner, repo, defaultBranch, git } = options;
-  const identity = author(session);
-  const pending = new Map<string, string>();
-  const relay = git.relayUrl(owner, repo);
-  let pushedBranch = defaultBranch;
-  const clone = createCloneFactory(git, owner, repo, defaultBranch);
+  const state: TransientState = {
+    git,
+    owner,
+    repo,
+    defaultBranch,
+    relay: git.relayUrl(owner, repo),
+    identity: author(session),
+    pending: new Map(),
+    clone: createCloneFactory(git, owner, repo, defaultBranch),
+    pushedBranch: defaultBranch,
+    forkOwner: null,
+    forkRepo: repo,
+  };
 
   return {
-    readPrevious: async (path) => readPendingOrFile(pending, clone, path),
-    writeFiles: async (files) => {
-      await clone();
-      for (const [path, content] of files) pending.set(path, content);
+    readPrevious: async (path) => readPendingOrFile(state.pending, state.clone, path),
+    writeFiles: async (files) => writePending(state, files),
+    commit: async (message) => commitPending(state, message),
+    push: async (ref) => pushBranch(state, ref),
+    createReviewBranch: async (name) => createBranch(state, name),
+    ensureFork: async () => ensureFork(state, session.login),
+    findOpenReviewPull: async (login) => {
+      const find = git.findOpenReviewPull;
+      return find === undefined ? null : find(owner, repo, login);
     },
-    commit: async (message) => {
-      const { local } = await clone();
-      const sha = await local.commitFiles(new Map(pending), message, identity);
-      pending.clear();
-      if (sha === null) throw new Error(`Nothing to commit: ${message}`);
-      return sha;
-    },
-    push: async (ref) => {
-      const { local } = await clone();
-      const outcome = await pushToRelay(local, relay, ref);
-      if (outcome === 'ok') pushedBranch = ref;
-      return outcome;
-    },
-    createReviewBranch: async (name) => {
-      const { fs } = await clone();
-      await git.ensureBranch(fs, CLONE_DIR, name);
-      pushedBranch = name;
-    },
-    openPullRequest: async (title) => {
-      await git.createPullRequest(owner, repo, {
-        title,
-        head: pushedBranch,
-        base: defaultBranch,
-        body: '',
-      });
-    },
+    openPullRequest: async (title, head) => openTransientPull(state, title, head),
     clearDraft: async () => undefined,
   };
 }
