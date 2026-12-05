@@ -108,4 +108,21 @@ describe('draftView chip', () => {
   it('keeps the chip unchanged when no saves are pending', () => {
     expect(view('open', 0).chip).toBe('Sent for review');
   });
+
+  it('adds the number of review items waiting to upload', () => {
+    expect(draftView({ source: github(), state: 'open', pendingSaves: 0, pendingReview: 1 }).chip)
+      .toBe('Sent for review · 1 review item waiting to upload');
+    expect(draftView({ source: github(), state: 'open', pendingSaves: 0, pendingReview: 3 }).chip)
+      .toBe('Sent for review · 3 review items waiting to upload');
+  });
+
+  it('keeps the chip unchanged when no review items are pending', () => {
+    expect(draftView({ source: github(), state: 'open', pendingSaves: 0, pendingReview: 0 }).chip)
+      .toBe('Sent for review');
+  });
+
+  it('combines pending saves and review items', () => {
+    expect(draftView({ source: github(), state: 'open', pendingSaves: 1, pendingReview: 2 }).chip)
+      .toBe('Sent for review · 1 save waiting to upload · 2 review items waiting to upload');
+  });
 });

@@ -198,10 +198,11 @@ export function App() {
   const { session, loginEnabled, logout } = useSession();
   const owners = useOwners(session);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
+  const [pendingReview, setPendingReview] = useState(0);
   const { isDir, contentPath } = resolveContentPath(activePath, paths);
   const file = useActiveFileContent(workspace, contentPath);
   const drawer = useDrawerState();
-  const draft = useDraftSection({ project: active, workspace, session, owners, deps: createDraftSectionDeps(session) });
+  const draft = useDraftSection({ project: active, workspace, session, owners, pendingReview, deps: createDraftSectionDeps(session) });
   const returnTo = `${window.location.pathname}${window.location.search}`;
 
   if (loading) return <div>Loading workspace...</div>;
@@ -224,6 +225,7 @@ export function App() {
         projectId={active?.id ?? ''} onSaveStatusChange={setSaveStatus}
         formattingToolbar openFile={openFile}
         source={active?.source} session={session}
+        onReviewUnsavedChange={setPendingReview}
       />
       <DrawerSection
         projects={projects} active={active} switchTo={switchTo}

@@ -17,6 +17,8 @@ export interface DraftViewInput {
   state: SuggestionState;
   /** Number of saved changes that are not uploaded yet. */
   pendingSaves: number;
+  /** Number of review items staged in the draft that are not uploaded yet. */
+  pendingReview?: number;
 }
 
 /** Kind of the main draft action, used to pick its icon. */
@@ -105,18 +107,37 @@ function withPendingSaves(chip: string, pendingSaves: number): string {
 }
 
 /**
+ * Append the pending review-item count to a status chip.
+ *
+ * @param chip - Base status chip label.
+ * @param pendingReview - Number of review items not uploaded yet.
+ * @returns The chip, with a review count when one or more items are pending.
+ */
+function withPendingReview(chip: string, pendingReview: number): string {
+  if (pendingReview <= 0) return chip;
+  const noun = pendingReview === 1 ? 'item' : 'items';
+  return `${chip} · ${pendingReview} review ${noun} waiting to upload`;
+}
+
+/**
  * Build the header view of a local or GitHub-backed draft.
  *
  * Local projects publish to GitHub and have no menu. GitHub projects send an
  * unsent draft for review, send updates while it is open, and start a new
  * draft once it is accepted or closed. The chip always describes the remote
- * state and adds pending saves when the workspace has unsent changes.
+ * state and adds pending saves and review items when the workspace has
+ * unsent changes.
  *
- * @param input - Project source, remote state and pending-save count.
+ * @param input - Project source, remote state, pending-save and review counts.
  * @returns The primary action, menu entries and status chip.
  */
-export function draftView({ source, state, pendingSaves }: DraftViewInput): DraftView {
-  const chip = withPendingSaves(chipFor(state), pendingSaves);
+export function draftView({
+  source,
+  state,
+  pendingSaves,
+  pendingReview = 0,
+}: DraftViewInput): DraftView {
+  const chip = withPendingReview(withPendingSaves(chipFor(state), pendingSaves), pendingReview);
   if (source.kind === 'local') {
     return { primary: 'Publish to GitHub', menu: [], chip, kind: 'publish' };
   }

@@ -216,10 +216,18 @@ function createActions(
   };
 }
 
-/** Load, run and refresh the draft workflow; see {@link UseDraftResult}. */
+/**
+ * Load, run and refresh the draft workflow; see {@link UseDraftResult}.
+ *
+ * @param project - Active project, or null before boot completes.
+ * @param deps - Draft workflow dependencies.
+ * @param pendingReview - Unsaved review-item count reported by the editor.
+ * @returns Draft actions, remote status and the derived header view.
+ */
 export function useDraft(
   project: ProjectRecord | null,
   deps: UseDraftDeps,
+  pendingReview = 0,
 ): UseDraftResult {
   const snapshot = useSnapshot(project, deps);
   const ui = useUi();
@@ -237,6 +245,7 @@ export function useDraft(
     source: project?.source ?? { kind: 'local' },
     state: snapshot.status?.state ?? 'local-only',
     pendingSaves: snapshot.pendingSaves,
+    pendingReview,
   });
   return {
     ...actions,

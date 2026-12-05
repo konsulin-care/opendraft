@@ -44,6 +44,8 @@ export interface UseDraftSectionInput {
   session: BffSession | null;
   /** Accounts the viewer can publish to; empty means install is needed. */
   owners: readonly Owner[];
+  /** Unsaved review-item count reported by the editor, when available. */
+  pendingReview?: number;
   /** Draft workflow dependencies, plus optional UI hooks. */
   deps: DraftSectionDeps;
 }
@@ -81,12 +83,8 @@ const CANCEL = 'mt-2 min-h-11 rounded-md px-3 py-1 text-sm text-gray-600 hover:b
 /** Local review drafts of a GitHub project live in browser storage. */
 const BROWSER_DRAFT_STORAGE: DraftStorage = {
   get: async (key) => (typeof window === 'undefined' ? null : window.localStorage.getItem(key)),
-  set: async (key, value) => {
-    if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
-  },
-  delete: async (key) => {
-    if (typeof window !== 'undefined') window.localStorage.removeItem(key);
-  },
+  set: async (key, value) => { if (typeof window !== 'undefined') window.localStorage.setItem(key, value); },
+  delete: async (key) => { if (typeof window !== 'undefined') window.localStorage.removeItem(key); },
 };
 /** List every manuscript directory held by a workspace. */
 async function manuscriptDirs(workspace: WorkspaceAdapter): Promise<string[]> {
@@ -264,11 +262,18 @@ function useLocalPreflight(
  * @param input - Active project, workspace, session, owners and draft deps.
  * @returns The action node, header status and dialogs node.
  */
-export function useDraftSection({ project, workspace, session, owners, deps }: UseDraftSectionInput): DraftSection {
+export function useDraftSection({
+  project,
+  workspace,
+  session,
+  owners,
+  pendingReview = 0,
+  deps,
+}: UseDraftSectionInput): DraftSection {
   const draftDeps = project === null
     ? deps
     : withReviewFlush(project, workspace, session, deps);
-  const draft = useDraft(project, draftDeps);
+  const draft = useDraft(project, draftDeps, pendingReview);
   const [mode, setMode] = useState<DialogMode | null>(null);
   const [gate, setGate] = useState<Gate | null>(null);
   const local = useLocalPreflight(mode === 'publish', workspace, deps.runPreflight);
