@@ -10,7 +10,7 @@ import type { SuggestionState } from './status';
 const LOCAL: ProjectSource = { kind: 'local' };
 
 /** Build a GitHub project source for the draft view tests. */
-function github(pushed = true): ProjectSource {
+function github(pushed = true, forkBase?: string): ProjectSource {
   return {
     kind: 'github',
     owner: 'octocat',
@@ -20,6 +20,7 @@ function github(pushed = true): ProjectSource {
     private: false,
     pushed,
     syncedSha: 'sync-sha',
+    forkBase,
     digest: {},
     pullNumber: null,
   };
@@ -51,6 +52,22 @@ describe('draftView actions', () => {
       menu: ['Save to GitHub', 'Rename draft'],
       kind: 'submit',
     });
+  });
+
+  it('adds Show my changes to a GitHub draft with a fork base', () => {
+    expect(draftView({
+      source: github(true, 'fork-sha'),
+      state: 'draft',
+      pendingSaves: 0,
+    })).toMatchObject({
+      primary: 'Submit',
+      menu: ['Save to GitHub', 'Rename draft', 'Show my changes'],
+      kind: 'submit',
+    });
+  });
+
+  it('keeps the menu without a fork base', () => {
+    expect(view('draft').menu).toEqual(['Save to GitHub', 'Rename draft']);
   });
 
 });

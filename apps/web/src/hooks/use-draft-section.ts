@@ -130,6 +130,7 @@ function runAction(context: SectionContext, label: string): void {
     if (url !== undefined) window.open(url, '_blank', 'noopener');
     return;
   }
+  if (label === 'Show my changes') return void context.draft.showChanges();
   if (!hasAccess(context)) return;
   if (label === 'Save to GitHub') void context.draft.save();
   else if (label === 'Start a new draft') void context.draft.startNew();

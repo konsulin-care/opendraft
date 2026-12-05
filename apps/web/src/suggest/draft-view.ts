@@ -124,9 +124,10 @@ function withPendingReview(chip: string, pendingReview: number): string {
  *
  * Local projects publish to GitHub and have no menu. GitHub projects send an
  * unsent draft for review, send updates while it is open, and start a new
- * draft once it is accepted or closed. The chip always describes the remote
- * state and adds pending saves and review items when the workspace has
- * unsent changes.
+ * draft once it is accepted or closed. A draft with a `forkBase` adds
+ * "Show my changes" so the change preview can be toggled. The chip always
+ * describes the remote state and adds pending saves and review items when the
+ * workspace has unsent changes.
  *
  * @param input - Project source, remote state, pending-save and review counts.
  * @returns The primary action, menu entries and status chip.
@@ -143,7 +144,8 @@ export function draftView({
   }
 
   const { primary, menu, kind } = actionsFor(state);
-  return { primary, menu: [...menu], chip, kind };
+  const changes = source.forkBase === undefined ? menu : [...menu, 'Show my changes'];
+  return { primary, menu: changes, chip, kind };
 }
 
 export default draftView;

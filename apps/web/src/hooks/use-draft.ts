@@ -1,8 +1,9 @@
 /** Draft workflow controller: load, derive view, run actions, resolve conflicts. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectRecord } from '@opendraft/workspace';
-import { draftView } from '../suggest/draft-view';
-import type { DraftView } from '../suggest/draft-view';
+import type { FsClient } from '../../../../packages/git/node_modules/isomorphic-git/index.js';
+import { useEditorMode } from '../review/editor-mode';
+import { draftView, type DraftView } from '../suggest/draft-view';
 import type {
   SaveConflictChoice,
   SaveConflictResolver,
@@ -15,7 +16,6 @@ import type {
   SendUpdateInput,
 } from '../suggest/submit';
 import { errorMessage, useRunner } from './use-draft-runner';
-
 export const DRAFT_NOTICE_TIMEOUT_MS = 4000;
 const SAVED_NOTICE = 'Saved to GitHub';
 export interface DraftSnapshot {
@@ -33,6 +33,8 @@ export interface DraftActionContext {
 }
 export interface UseDraftDeps {
   load: (project: ProjectRecord) => Promise<DraftSnapshot>;
+  /** Read manuscript block files at a commit sha for the change preview. */
+  readForkBase?: (project: ProjectRecord, sha: string) => Promise<Map<string, string>>;
   save: (context: DraftActionContext) => Promise<SaveGitHubResult>;
   send: (
     context: DraftActionContext,
@@ -65,6 +67,8 @@ export interface UseDraftResult extends DraftActions {
   notice: string | null;
   conflicts: string[] | null;
   resolveConflicts: (choices: Record<string, SaveConflictChoice>) => void;
+  showingChanges: boolean;
+  showChanges: () => Promise<void>;
 }
 interface ActionEffects {
   showNotice: (message: string) => void;
@@ -216,6 +220,22 @@ function createActions(
   };
 }
 
+/** Read manuscript block files at a commit sha; see {@link UseDraftDeps}. */
+async function readForkBaseFiles(project: ProjectRecord, sha: string): Promise<Map<string, string>> {
+  const { openProjectFs } = await import('@opendraft/git');
+  const iso = (await import('../../../../packages/git/node_modules/isomorphic-git/index.js')).default;
+  const fs = openProjectFs(project.id) as unknown as FsClient;
+  const files = new Map<string, string>();
+  for (const path of await iso.listFiles({ fs, dir: '/repo', ref: sha })) {
+    const match = /^manuscripts\/[^/]+\/blocks\/([^/]+)$/.exec(path);
+    if (match !== null) {
+      const blob = await iso.readBlob({ fs, dir: '/repo', oid: sha, filepath: path });
+      files.set(`blocks/${match[1]}`, new TextDecoder().decode(blob.blob));
+    }
+  }
+  return files;
+}
+
 /**
  * Load, run and refresh the draft workflow; see {@link UseDraftResult}.
  *
@@ -241,6 +261,17 @@ export function useDraft(
     setPendingSaves: snapshot.setPendingSaves,
     currentStatus: () => snapshot.status,
   });
+  const { diffBase, setDiffBase, clearDiffBase } = useEditorMode();
+  const showChanges = useCallback(async (): Promise<void> => {
+    if (diffBase !== null) {
+      clearDiffBase();
+      return;
+    }
+    if (project === null || project.source.kind !== 'github') return;
+    const sha = project.source.forkBase;
+    if (sha === undefined) return;
+    setDiffBase(await (deps.readForkBase ?? readForkBaseFiles)(project, sha));
+  }, [clearDiffBase, deps.readForkBase, diffBase, project, setDiffBase]);
   const view = draftView({
     source: project?.source ?? { kind: 'local' },
     state: snapshot.status?.state ?? 'local-only',
@@ -249,6 +280,8 @@ export function useDraft(
   });
   return {
     ...actions,
+    showChanges,
+    showingChanges: diffBase !== null,
     status: snapshot.status,
     pendingSaves: snapshot.pendingSaves,
     view,
