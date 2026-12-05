@@ -80,6 +80,19 @@
   background-color: var(--od-suggest-del-tint);
 }
 
+/* Live suggesting: deleted base text renders as a non-editable ghost. */
+.od-suggest-ghost {
+  text-decoration: line-through;
+  text-decoration-color: var(--od-suggest-del);
+  text-decoration-thickness: 1.5px;
+  border-radius: 2px;
+  background-color: var(--od-suggest-del-tint);
+  color: var(--od-suggest-del);
+  user-select: none;
+  pointer-events: none;
+  opacity: 0.75;
+}
+
 .od-suggest-strike {
   text-decoration: line-through;
   text-decoration-color: var(--od-suggest-strike);
