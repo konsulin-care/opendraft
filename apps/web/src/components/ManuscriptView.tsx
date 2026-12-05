@@ -5,7 +5,6 @@ import { BlockEditorSkeleton } from '../block-editor/BlockEditorSkeleton';
 import { ReadOnlyContext } from '../block-editor/read-only-context';
 import { useEditorCommands } from '../hooks/useEditorCommands';
 import { useFocusScrollGuard } from '../hooks/useFocusScrollGuard';
-import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import { ReaderMetadata } from '../reader/ReaderMetadata';
 import type { DraftStorage } from '../review/draft-store';
 import { useEditorMode } from '../review/editor-mode';
@@ -18,9 +17,9 @@ import { ThreadPopover } from '../review/ThreadPopover';
 import type { ViewThread } from '../review/thread-view';
 import type { UseReviewResult } from '../review/use-review';
 import '../review/review.css';
-import { BottomSheet } from './BottomSheet';
 import { EditorToolbars } from './EditorToolbars';
 import { ReadingColumn } from './ReadingColumn';
+import { ReviewSidebar } from './ReviewSidebar';
 // React.lazy requires a default export; both components are named exports.
 const BlockEditor = lazy(() =>
   import('../block-editor/BlockEditor').then((m) => ({ default: m.BlockEditor })),
@@ -86,16 +85,6 @@ function ManuscriptBody({
     </ReadingColumn>
   );
 }
-interface ReviewDockProps {
-  narrow: boolean;
-  open: boolean;
-  onToggle: (open: boolean) => void;
-  count: number;
-  panel: ReactNode;
-  saveBar: ReactNode;
-}
-const COMMENTS_CHIP =
-  'rounded-full border border-gray-300 bg-white px-3 py-1 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-100';
 function useFocusedThread(
   threads: readonly ViewThread[],
   showComments: boolean,
@@ -159,44 +148,29 @@ function ScrollContainer({
   );
 }
 
-function ReviewDock({ narrow, open, onToggle, count, panel, saveBar }: ReviewDockProps): ReactNode {
-  const chip = (
-    <button
-      type="button"
-      data-testid="comments-chip"
-      aria-expanded={open}
-      className={COMMENTS_CHIP}
-      onClick={() => onToggle(!open)}
-    >
-      Comments ({count})
-    </button>
-  );
-  if (narrow) {
-    return (
-      <>
-        <div className="fixed bottom-4 right-4 z-20">{chip}</div>
-        {open ? (
-          <BottomSheet title="Review threads" onClose={() => onToggle(false)}>
-            {panel}
-            {saveBar}
-          </BottomSheet>
-        ) : null}
-      </>
-    );
-  }
+interface ReviewSidebarHostProps {
+  login: string;
+  canPush: boolean;
+  saveBarEnabled: boolean;
+}
+/**
+ * Mount the floating comments chip and the fixed review sidebar.
+ *
+ * Reads the review context itself so the sidebar can render as a sibling of
+ * the scroll container instead of inside the reading column's flex row.
+ *
+ * @param props - Reviewer identity and whether the save bar is enabled.
+ * @returns The sidebar surface, or null while comments are hidden.
+ */
+function ReviewSidebarHost({ login, canPush, saveBarEnabled }: ReviewSidebarHostProps): ReactNode {
+  const review = useReviewContext();
+  const { showComments } = useEditorMode();
+  if (!showComments) return null;
   return (
-    <div className="sticky top-0 flex w-80 shrink-0 flex-col items-end gap-3 py-4">
-      {chip}
-      {open ? (
-        <aside
-          data-testid="review-sidebar"
-          className="flex max-h-[calc(100dvh-4rem)] w-full flex-col gap-3 overflow-y-auto"
-        >
-          {panel}
-          {saveBar}
-        </aside>
-      ) : null}
-    </div>
+    <ReviewSidebar count={review.threads.length}>
+      {reviewPanelOf(review, login, canPush)}
+      {reviewSaveBarOf(review, login, canPush, saveBarEnabled)}
+    </ReviewSidebar>
   );
 }
 
@@ -204,32 +178,17 @@ function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
   const {
     reviewLogin = '',
     reviewCanPush = false,
-    reviewSaveBar = true,
     onReviewUnsavedChange,
   } = props;
   const review = useReviewContext();
   const { showComments } = useEditorMode();
-  const narrow = useMediaQuery(NARROW_QUERY);
-  const [panelOpen, setPanelOpen] = useState(false);
   const { focused, clear } = useFocusedThread(review.threads, showComments);
   useEffect(() => {
     onReviewUnsavedChange?.(review.unsavedCount);
   }, [onReviewUnsavedChange, review.unsavedCount]);
-  const panel = reviewPanelOf(review, reviewLogin, reviewCanPush);
-  const saveBar = reviewSaveBarOf(review, reviewLogin, reviewCanPush, reviewSaveBar);
   return (
     <div className="flex min-h-full items-start gap-6">
       <ManuscriptBody {...props} />
-      {showComments ? (
-        <ReviewDock
-          narrow={narrow}
-          open={panelOpen}
-          onToggle={setPanelOpen}
-          count={review.threads.length}
-          panel={panel}
-          saveBar={saveBar}
-        />
-      ) : null}
       {focused !== undefined ? (
         <ThreadPopover
           thread={focused}
@@ -245,7 +204,7 @@ function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
 
 /**
  * Reading view for one manuscript: toolbars, the block editor inside one
- * scroll container, and the review dock with its comments chip.
+ * scroll container, and the fixed review sidebar with its comments chip.
  *
  * @param props - See {@link ManuscriptViewProps}.
  * @returns The manuscript-view surface.
@@ -286,6 +245,11 @@ export function ManuscriptView(props: ManuscriptViewProps) {
         <ScrollContainer innerRef={scrollContainerRef}>
           <ManuscriptContent {...props} editorFocusRef={scrollContainerRef} />
         </ScrollContainer>
+        <ReviewSidebarHost
+          login={reviewLogin}
+          canPush={reviewCanPush}
+          saveBarEnabled={props.reviewSaveBar ?? true}
+        />
         <SuggestingTag />
       </div>
     </ReviewProvider>
