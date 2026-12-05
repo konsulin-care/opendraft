@@ -22,6 +22,7 @@
   --od-suggest-ins: #15803d;
   --od-suggest-ins-tint: rgba(22, 163, 74, 0.14);
   --od-suggest-marker: #15803d;
+  --od-pending-comment: rgba(250, 204, 21, 0.28);
 }
 
 .od-thread {
@@ -97,6 +98,12 @@
   margin: 0 0.15em;
   color: var(--od-suggest-marker);
   font-weight: 600;
+}
+
+/* Pending comment: the range being commented on keeps a subtle yellow tint. */
+.od-pending-comment {
+  background-color: var(--od-pending-comment);
+  border-radius: 2px;
 }
 
 /* Suggesting mode: green text caret is the in-editor mode signal. */

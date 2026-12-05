@@ -16,6 +16,7 @@ import { registerCommentHandler } from './comment-command';
 import type { DraftItemInput } from './draft-store';
 import { useEditorMode } from './editor-mode';
 import type { EditorMode } from './editor-mode';
+import { createPendingHighlightPlugin, usePendingHighlight } from './pending-highlight';
 import { useReviewContext } from './review-context';
 import { createReviewPlugin } from './review-decorations';
 import { requestComment } from './review-sidebar-store';
@@ -213,6 +214,7 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
         plugins: [
           ...view.state.plugins,
           createReviewPlugin(initial, [], null, initialSuggestions),
+          createPendingHighlightPlugin(),
           plugin,
           gutterPlugin(syncRef),
           createSuggestPlugin({
@@ -274,6 +276,7 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   const key = ranges.map((range) => `${range.threadId}:${range.start}:${range.end}`).join('|')
     + suggestions.map((range) => `~${range.threadId}:${range.start}:${range.end}:${range.own}`).join('|');
   useReviewPlugin({ ready, editorRef, syncRef, suggestRef, key });
+  usePendingHighlight({ ready, editorRef, file });
   useEffect(() => {
     if (!ready) return undefined;
     const editor = editorRef.current;

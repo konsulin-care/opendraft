@@ -20,6 +20,7 @@ import { createMemoryDraftStorage } from '../review/draft-store';
 import { setEditorMode } from '../review/editor-mode';
 import { ReviewProvider } from '../review/review-context';
 import {
+  clearPendingComment,
   open,
   pendingComment,
   resetReviewSidebar,
@@ -239,6 +240,33 @@ describe('BlockBody review comment action', () => {
     expect(screen.queryByTestId('review-composer')).toBeNull();
   }, 20000);
 
+  it('highlights the pending range and clears it with the pending comment', async () => {
+    await mountReviewBody(false);
+    await waitForSurface();
+    selectQuote(QUOTE);
+    commentOnSelection();
+
+    await waitFor(() => {
+      const mark = document.querySelector(
+        '[data-testid="block-body-editor"] .ProseMirror .od-pending-comment',
+      );
+      expect(mark).not.toBeNull();
+      expect(mark).toHaveTextContent(QUOTE);
+    }, { timeout: 10000 });
+
+    await act(async () => clearPendingComment());
+
+    await waitFor(() => {
+      expect(
+        document.querySelector(
+          '[data-testid="block-body-editor"] .ProseMirror .od-pending-comment',
+        ),
+      ).toBeNull();
+    }, { timeout: 10000 });
+  }, 20000);
+});
+
+describe('BlockBody review fallback comment', () => {
   it('publishes a block-level fallback when the selection cannot be anchored', async () => {
     await mountReviewBody(false);
     await waitForSurface();
