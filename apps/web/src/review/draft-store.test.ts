@@ -66,6 +66,53 @@ describe('review draft store items', () => {
   });
 });
 
+describe('review draft store undo', () => {
+  it('reverts the last addItem, updateItem or removeItem and persists the result', async () => {
+    const storage = createMemoryDraftStorage();
+    const key = reviewDraftStorageKey('acme/paper', 'paper');
+    const store = makeStore(storage, key);
+
+    const item = store.addItem(NEW_ITEM);
+    expect(store.undo()).toBe(true);
+    expect(store.items()).toEqual([]);
+
+    store.undo();
+    store.addItem(NEW_ITEM);
+    store.updateItem(item.id, { comment: 'Reworded note' });
+    expect(store.undo()).toBe(true);
+    expect(store.items()[0]).toMatchObject({ comment: NEW_ITEM.comment });
+
+    store.removeItem(item.id);
+    expect(store.items()).toEqual([]);
+    expect(store.undo()).toBe(true);
+    expect(store.items()).toHaveLength(1);
+
+    await store.flush();
+    const restored = makeStore(storage, key);
+    await restored.load();
+    expect(restored.items()).toHaveLength(1);
+    expect(restored.items()[0]).toMatchObject({ id: item.id, comment: NEW_ITEM.comment });
+  });
+
+  it('leaves the draft unchanged when the history is empty', async () => {
+    const storage = createMemoryDraftStorage();
+    const key = reviewDraftStorageKey('acme/paper', 'paper');
+    const store = makeStore(storage, key);
+    store.addItem(NEW_ITEM);
+
+    expect(store.undo()).toBe(true);
+    expect(store.undo()).toBe(false);
+    expect(store.items()).toEqual([]);
+
+    await store.flush();
+    const restored = makeStore(storage, key);
+    await restored.load();
+    expect(restored.items()).toEqual([]);
+    expect(restored.undo()).toBe(false);
+    expect(restored.items()).toEqual([]);
+  });
+});
+
 describe('review draft store responses', () => {
   it('sets, changes and clears staged decisions and counts unsaved work', () => {
     const store = makeStore();

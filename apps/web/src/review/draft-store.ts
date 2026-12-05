@@ -64,6 +64,8 @@ export interface ReviewDraftStore {
   addItem(input: DraftItemInput): ThreadItem;
   updateItem(id: string, patch: Partial<DraftItemInput>): ThreadItem;
   removeItem(id: string): boolean;
+  /** Revert the last item mutation; returns false when history is empty. */
+  undo(): boolean;
   reply(threadId: string, comment: string): DraftReply;
   stageDecision(threadId: string, decision: ReviewDecision | null): void;
   decisionFor(threadId: string): ReviewDecision | undefined;
@@ -89,20 +91,14 @@ interface DraftWriter {
 }
 
 const DRAFT_VERSION = 1;
-
 const emptyState = (): DraftState => ({ items: [], replies: [], decisions: [] });
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-
 const hasStrings = (entry: unknown, keys: readonly string[]): boolean =>
   isRecord(entry) && keys.every((key) => typeof entry[key] === 'string');
-
 const pick = <T>(value: unknown, keys: readonly string[]): T[] =>
   Array.isArray(value) ? value.filter((entry) => hasStrings(entry, keys)) : [];
-
 const formatAt = (date: Date): string => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
-
 const toPersisted = (state: DraftState): DraftState & { version: number } => ({
   version: DRAFT_VERSION,
   items: state.items,
@@ -147,20 +143,15 @@ const createWriter = (storage: DraftStorage, key: string): DraftWriter => {
 const buildSession = (state: DraftState, base: string): ReviewSession => {
   const replies: ReviewItem[] = state.replies.map(({ re, comment, at }) => ({ re, comment, at }));
   const decisions: ReviewItem[] = state.decisions.map((entry) => ({
-    re: entry.threadId,
-    decision: entry.decision,
-    at: entry.at,
+    re: entry.threadId, decision: entry.decision, at: entry.at,
   }));
-  return {
-    schema: REVIEW_SCHEMA_ID,
-    base,
-    items: [...state.items, ...replies, ...decisions],
-  };
+  return { schema: REVIEW_SCHEMA_ID, base, items: [...state.items, ...replies, ...decisions] };
 };
 
 /** Mutable draft store; see {@link ReviewDraftStore}. */
 class DraftStore implements ReviewDraftStore {
   private state = emptyState();
+  private history: ThreadItem[][] = [];
   private readonly writer: DraftWriter;
   private readonly now: () => Date;
   private readonly random: () => number;
@@ -176,9 +167,9 @@ class DraftStore implements ReviewDraftStore {
   }
   async load(): Promise<ReviewDraftStore> {
     this.state = restoreState(await this.storage.get(this.key));
+    this.history = [];
     return this;
   }
-
   addItem(input: DraftItemInput): ThreadItem {
     const known = [...this.state.items.map((item) => item.id), ...(this.options.taken ?? [])];
     const item: ThreadItem = {
@@ -186,10 +177,10 @@ class DraftStore implements ReviewDraftStore {
       ...input,
       at: formatAt(this.now()),
     };
+    this.rememberItems();
     this.commit({ ...this.state, items: [...this.state.items, item] });
     return item;
   }
-
   updateItem(id: string, patch: Partial<DraftItemInput>): ThreadItem {
     const current = this.state.items.find((item) => item.id === id);
     if (current === undefined) {
@@ -197,31 +188,37 @@ class DraftStore implements ReviewDraftStore {
     }
     const next: ThreadItem = { ...current, ...patch };
     const items = this.state.items.map((item) => (item.id === id ? next : item));
+    this.rememberItems();
     this.commit({ ...this.state, items });
     return next;
   }
-
   removeItem(id: string): boolean {
     if (!this.state.items.some((item) => item.id === id)) {
       return false;
     }
+    this.rememberItems();
     this.commit({ ...this.state, items: this.state.items.filter((item) => item.id !== id) });
     return true;
   }
-
+  undo(): boolean {
+    const previous = this.history.pop();
+    if (previous === undefined) {
+      return false;
+    }
+    this.commit({ ...this.state, items: previous });
+    return true;
+  }
   reply(threadId: string, comment: string): DraftReply {
     const entry: DraftReply = { re: threadId, comment, at: formatAt(this.now()) };
     this.commit({ ...this.state, replies: [...this.state.replies, entry] });
     return entry;
   }
-
   stageDecision(threadId: string, decision: ReviewDecision | null): void {
     const rest = this.state.decisions.filter((entry) => entry.threadId !== threadId);
     const decisions =
       decision === null ? rest : [...rest, { threadId, decision, at: formatAt(this.now()) }];
     this.commit({ ...this.state, decisions });
   }
-
   decisionFor(threadId: string): ReviewDecision | undefined {
     return this.state.decisions.find((entry) => entry.threadId === threadId)?.decision;
   }
@@ -232,7 +229,6 @@ class DraftStore implements ReviewDraftStore {
     const { items, replies, decisions } = this.state;
     return items.length + replies.length + decisions.length;
   }
-
   toSession(): ReviewSession {
     return buildSession(this.state, this.options.base);
   }
@@ -241,9 +237,12 @@ class DraftStore implements ReviewDraftStore {
   }
   async clear(): Promise<void> {
     this.state = emptyState();
+    this.history = [];
     await this.writer.clear();
   }
-
+  private rememberItems(): void {
+    this.history.push([...this.state.items]);
+  }
   private commit(state: DraftState): void {
     this.state = state;
     this.writer.persist(state);
