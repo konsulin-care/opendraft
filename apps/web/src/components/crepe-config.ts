@@ -1,6 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { createElement, useEffect, useRef } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { EditorView } from '@codemirror/view';
 import { Crepe } from '@milkdown/crepe';
+import { MessageSquarePlus } from 'lucide-react';
+import { triggerComment } from '../review/comment-command';
 import { codeBlockConfig } from '@milkdown/kit/component/code-block';
 import { editorViewCtx, remarkPluginsCtx, remarkStringifyOptionsCtx, type Editor } from '@milkdown/kit/core';
 import { listenerCtx } from '@milkdown/kit/plugin/listener';
@@ -65,6 +68,16 @@ function createBaseCrepe(root: HTMLElement, defaultValue: string): Crepe {
     },
     featureConfigs: {
       [Crepe.Feature.Cursor]: { virtual: false },
+      [Crepe.Feature.Toolbar]: {
+        buildToolbar: (builder) => {
+          builder.addGroup('review', 'Review').addItem('comment', {
+            icon: renderToStaticMarkup(createElement(MessageSquarePlus, { size: 20 })),
+            label: 'Comment',
+            active: () => false,
+            onRun: (ctx) => triggerComment(ctx.get(editorViewCtx)),
+          });
+        },
+      },
       [Crepe.Feature.CodeMirror]: {
         theme: lightCodeBlockTheme,
         extensions: [quartoChunkOptionPlugin, listTablePlaceholder],

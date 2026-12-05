@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
  * BlockBody review tests: a thread anchored in the block file renders its
- * quoted text with the `od-thread` decoration class, and selecting text in
- * the block offers a Comment action that opens the composer prefilled with
- * the selected quote.
+ * quoted text with the `od-thread` decoration class, and triggering the
+ * comment command on a selection opens the composer prefilled with the
+ * selected quote. No standalone Comment button renders under the block.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { editorViewCtx } from '@milkdown/kit/core';
 import { TextSelection } from '@milkdown/kit/prose/state';
@@ -14,6 +14,7 @@ import { MemoryWorkspace } from '@opendraft/workspace';
 import { captureAnchor, serializeSession, toCodePoints } from '@opendraft/review';
 
 import { getActiveBlockEditor } from '../caret-mode-switch';
+import { triggerComment } from '../review/comment-command';
 import { createMemoryDraftStorage } from '../review/draft-store';
 import { ReviewProvider } from '../review/review-context';
 import { BlockBody } from './BlockBody';
@@ -142,8 +143,10 @@ describe('BlockBody review comment action', () => {
     await mountReviewBody(false);
     await waitForSurface();
     selectQuote(QUOTE);
-    const action = await screen.findByTestId('review-comment-action');
-    fireEvent.click(action);
+    expect(screen.queryByTestId('review-comment-action')).toBeNull();
+    const editor = getActiveBlockEditor();
+    if (editor === undefined) throw new Error('no block editor registered');
+    triggerComment(editor.action((ctx) => ctx.get(editorViewCtx)));
     expect(await screen.findByTestId('review-composer')).toBeInTheDocument();
     expect(screen.getByTestId('composer-quote')).toHaveTextContent(QUOTE);
   }, 20000);

@@ -16,6 +16,7 @@ import type { CapturedAnchor, Thread, ThreadItem } from '@opendraft/review';
 import { splitHeading } from '@opendraft/manuscript';
 
 import { createAnchorCache } from './anchor-cache';
+import { registerCommentHandler } from './comment-command';
 import { anchorFromCanonical } from './selection-anchor';
 import { useReviewContext } from './review-context';
 import { ReviewComposer } from './ReviewComposer';
@@ -158,25 +159,17 @@ interface ReviewUiOptions {
   anchor: CapturedAnchor | null;
   composing: boolean;
   file: string;
-  onComment: () => void;
   onAdd: (input: DraftItemInput) => void;
   onCancel: () => void;
 }
 
 function reviewUi(options: ReviewUiOptions): ReactNode {
-  const { anchor, composing, file, onComment, onAdd, onCancel } = options;
+  const { anchor, composing, file, onAdd, onCancel } = options;
   if (anchor === null) return null;
-  const action = composing
-    ? null
-    : createElement(
-        'button',
-        { type: 'button', key: 'comment', 'data-testid': 'review-comment-action', onClick: onComment },
-        'Comment',
-      );
   const composer = composing
     ? createElement(ReviewComposer, { key: 'composer', anchor: { file, ...anchor }, onAdd, onCancel })
     : null;
-  return createElement('div', { 'data-testid': 'block-review-ui' }, action, composer);
+  return createElement('div', { 'data-testid': 'block-review-ui' }, composer);
 }
 
 function createSync(): ReviewSync {
@@ -271,6 +264,17 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   const syncRef = useReviewSync({ split, rawText, ranges, setAnchor, setComposing });
   const key = ranges.map((range) => `${range.threadId}:${range.start}:${range.end}`).join('|');
   useReviewPlugin({ ready, editorRef, syncRef, key });
+  useEffect(() => {
+    if (!ready) return undefined;
+    const editor = editorRef.current;
+    if (editor === null) return undefined;
+    const view = editor.action((ctx) => ctx.get(editorViewCtx));
+    return registerCommentHandler(view, () => {
+      const sync = syncRef.current;
+      syncView(sync, view);
+      if (sync.anchor !== null) setComposing(true);
+    });
+  }, [ready, editorRef, syncRef]);
   const ui =
     review === null
       ? null
@@ -278,7 +282,6 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
           anchor,
           composing,
           file,
-          onComment: () => setComposing(true),
           onAdd: (input) => {
             review.addItem(input);
             setComposing(false);
