@@ -1,12 +1,9 @@
 /**
- * ProseMirror decorations for review threads.
- *
- * Thread ranges reach the editor through a meta transaction, so the document
- * never carries review marks. Each range becomes one inline decoration
- * tagged with its thread id; collapsed ranges (insertion points) become a
- * caret widget, and overlapping ranges get a capped depth class.
+ * ProseMirror decorations for review threads and suggestions. Ranges reach
+ * the editor through a meta transaction, so the document never carries review
+ * marks. Collapsed thread ranges become a caret widget; overlaps get a capped
+ * depth class. Suggestion replacements may render a `¶` marker.
  */
-
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
 import type { EditorState, EditorStateConfig, Transaction } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
@@ -14,94 +11,64 @@ import type { EditorView } from '@milkdown/kit/prose/view';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import { buildThreadCountDecorations } from './margin-counts';
 import type { ParagraphThreadCount } from './margin-counts';
-
 export { THREAD_COUNT_CLASS } from './margin-counts';
 export type { ParagraphThreadCount } from './margin-counts';
-
-/** Base class applied to every review-thread decoration. */
 export const THREAD_CLASS = 'od-thread';
-/** Extra class applied to the focused review thread. */
+export const SUGGEST_DEL_CLASS = 'od-suggest-del';
+export const SUGGEST_INS_CLASS = 'od-suggest-ins';
+export const SUGGEST_MARKER_CLASS = 'od-suggest-marker';
+export const SUGGEST_STRIKE_CLASS = 'od-suggest-strike';
+export const PARAGRAPH_MARK = '¶';
 export const ACTIVE_CLASS = 'od-thread--active';
-/** Extra class applied to a thread decoration that is out of date. */
 export const OUTDATED_CLASS = 'od-thread--outdated';
-/** Class of the widget marking a zero-length (insertion point) thread. */
 export const CARET_CLASS = 'od-thread-caret';
-/** Highest overlap depth rendered; deeper overlaps reuse this level. */
 export const MAX_DEPTH = 3;
-/** PluginKey for the review decoration plugin. */
 export const reviewPluginKey = new PluginKey('review-decorations');
-
-/** A resolved review thread range in editor positions. */
 export interface ReviewRange {
-  /** Stable thread identifier, rendered as `data-thread-id`. */
   threadId: string;
-  /** Inclusive start position in the document. */
   from: number;
-  /** Exclusive end position in the document. */
   to: number;
-  /** True when the anchor could only be approximated. */
   outdated: boolean;
-  /** True when this thread currently has focus. */
   active?: boolean;
 }
-
-/** Plugin state: ranges, paragraph counts, focus and their decorations. */
-export interface ReviewDecorationState {
-  /** Ranges the decorations were built from. */
+export interface SuggestionRange {
+  threadId: string;
+  from: number;
+  to: number;
+  replace: string;
+  own?: boolean;
+  active?: boolean;
+}
+interface ReviewInputs {
   ranges: ReviewRange[];
-  /** Paragraph counts the widgets were built from. */
   counts: ParagraphThreadCount[];
-  /** Thread id currently focused, or null. */
+  suggestions: SuggestionRange[];
   activeThreadId: string | null;
-  /** All decorations rendered for the current document. */
+}
+export interface ReviewDecorationState extends ReviewInputs {
   decorations: DecorationSet;
 }
-
-/** Meta payload that replaces the review ranges. */
-interface SetReviewRangesMeta {
-  type: 'SET_REVIEW_RANGES';
-  ranges: ReviewRange[];
-}
-/** Meta payload that replaces the paragraph thread counts. */
-interface SetThreadCountsMeta {
-  type: 'SET_THREAD_COUNTS';
-  counts: ParagraphThreadCount[];
-}
-/** Meta payload that focuses or clears a thread. */
-interface SetActiveThreadMeta {
-  type: 'SET_ACTIVE_THREAD';
-  threadId: string | null;
-}
-/** Meta payloads accepted by the plugin. */
-type ReviewMeta = SetReviewRangesMeta | SetThreadCountsMeta | SetActiveThreadMeta;
-
-/** Clamped range positions. */
-interface Span {
-  /** Clamped inclusive start. */
-  from: number;
-  /** Clamped exclusive end. */
-  to: number;
-}
-
+type ReviewMeta =
+  | { type: 'SET_REVIEW_RANGES'; ranges: ReviewRange[] }
+  | { type: 'SET_THREAD_COUNTS'; counts: ParagraphThreadCount[] }
+  | { type: 'SET_SUGGESTIONS'; suggestions: SuggestionRange[] }
+  | { type: 'SET_ACTIVE_THREAD'; threadId: string | null };
 /** Build the capped `od-thread--depth-N` class for an overlap depth. */
 export function depthClass(depth: number): string {
   return `od-thread--depth-${Math.min(Math.max(depth, 1), MAX_DEPTH)}`;
 }
-
 /** Test whether two spans overlap; a collapsed span is an insertion point. */
-function overlaps(a: Span, b: Span): boolean {
+function overlaps(a: { from: number; to: number }, b: { from: number; to: number }): boolean {
   if (a.from === a.to) return b.from <= a.from && a.from <= b.to;
   if (b.from === b.to) return a.from <= b.from && b.from <= a.to;
   return a.from < b.to && b.from < a.to;
 }
-
 /** Assign a one-based overlap depth to each span, based on earlier spans. */
-function computeDepths(spans: readonly Span[]): number[] {
+function computeDepths(spans: readonly { from: number; to: number }[]): number[] {
   return spans.map(
     (span, index) => 1 + spans.slice(0, index).filter((o) => overlaps(o, span)).length,
   );
 }
-
 /** Build the class attribute for a review decoration. */
 function threadClass(outdated: boolean, depth: number, active: boolean): string {
   const classes = [THREAD_CLASS];
@@ -110,10 +77,8 @@ function threadClass(outdated: boolean, depth: number, active: boolean): string 
   if (active) classes.push(ACTIVE_CLASS);
   return classes.join(' ');
 }
-
 /** Build the caret widget decoration for a zero-length thread range. */
 function toCaretDecoration(pos: number, range: ReviewRange, classes: string): Decoration {
-  const attrs = { class: classes, 'data-thread-id': range.threadId };
   return Decoration.widget(
     pos,
     () => {
@@ -122,10 +87,15 @@ function toCaretDecoration(pos: number, range: ReviewRange, classes: string): De
       span.setAttribute('data-thread-id', range.threadId);
       return span;
     },
-    { ...attrs, threadId: range.threadId, outdated: range.outdated, key: `od-caret-${range.threadId}` },
+    {
+      class: classes,
+      'data-thread-id': range.threadId,
+      threadId: range.threadId,
+      outdated: range.outdated,
+      key: `od-caret-${range.threadId}`,
+    },
   );
 }
-
 /** Turn a range into an inline decoration or, when collapsed, a caret. */
 function toDecoration(
   doc: PmNode,
@@ -147,7 +117,6 @@ function toDecoration(
     { threadId: range.threadId, outdated: range.outdated, active },
   );
 }
-
 /** Build inline and caret decorations for a set of review thread ranges. */
 export function buildReviewDecorations(
   doc: PmNode,
@@ -167,88 +136,137 @@ export function buildReviewDecorations(
   });
   return DecorationSet.create(doc, decorations);
 }
-
-/** Build all review decorations: thread ranges plus count widgets. */
-function buildAllDecorations(
-  doc: PmNode,
-  ranges: ReviewRange[],
-  counts: ParagraphThreadCount[],
-  activeThreadId: string | null,
-): DecorationSet {
-  return buildReviewDecorations(doc, ranges, activeThreadId).add(
-    doc,
-    buildThreadCountDecorations(doc, counts).find(),
+/** Build the insertion widget for a suggestion's replacement text. */
+function toInsertDecoration(pos: number, suggestion: SuggestionRange): Decoration {
+  const hasBreak = /\n\s*\n/.test(suggestion.replace);
+  const text = hasBreak
+    ? suggestion.replace.replace(/\n\s*\n/g, ` ${PARAGRAPH_MARK} `)
+    : suggestion.replace;
+  return Decoration.widget(
+    pos,
+    () => {
+      const span = document.createElement('span');
+      span.className = SUGGEST_INS_CLASS;
+      span.setAttribute('data-thread-id', suggestion.threadId);
+      span.textContent = text;
+      if (hasBreak) {
+        const marker = document.createElement('span');
+        marker.className = SUGGEST_MARKER_CLASS;
+        marker.textContent = PARAGRAPH_MARK;
+        span.append(marker);
+      }
+      return span;
+    },
+    {
+      class: SUGGEST_INS_CLASS,
+      text,
+      replace: suggestion.replace,
+      marker: hasBreak ? PARAGRAPH_MARK : null,
+      'data-thread-id': suggestion.threadId,
+      threadId: suggestion.threadId,
+      key: `od-suggest-ins-${suggestion.threadId}`,
+    },
   );
 }
-
-/** Build a plugin state from its inputs. */
-function nextState(
+/**
+ * Build decorations for review suggestions. An own or focused suggestion is
+ * expanded: exact text struck through and the replacement appended as a
+ * widget. Another author's unfocused suggestion only gets a strikethrough.
+ *
+ * @param doc - Document the decorations belong to.
+ * @param suggestions - Suggestions to render.
+ * @returns DecorationSet with deletion, insertion and marker decorations.
+ */
+export function buildSuggestionDecorations(
   doc: PmNode,
-  ranges: ReviewRange[],
-  counts: ParagraphThreadCount[],
-  activeThreadId: string | null,
-): ReviewDecorationState {
-  return {
-    ranges,
-    counts,
-    activeThreadId,
-    decorations: buildAllDecorations(doc, ranges, counts, activeThreadId),
-  };
+  suggestions: SuggestionRange[],
+): DecorationSet {
+  const size = doc.content.size;
+  const decorations: Decoration[] = [];
+  for (const suggestion of suggestions) {
+    if (suggestion.from < 0 || suggestion.from > size) continue;
+    const from = Math.max(0, Math.min(suggestion.from, size));
+    const to = Math.max(from, Math.min(suggestion.to, size));
+    const expanded = suggestion.own === true || suggestion.active === true;
+    const classes = expanded ? SUGGEST_DEL_CLASS : SUGGEST_STRIKE_CLASS;
+    if (to > from) {
+      decorations.push(
+        Decoration.inline(
+          from,
+          to,
+          { class: classes, 'data-thread-id': suggestion.threadId },
+          { threadId: suggestion.threadId, own: suggestion.own === true },
+        ),
+      );
+    }
+    if (expanded) decorations.push(toInsertDecoration(to, suggestion));
+  }
+  return DecorationSet.create(doc, decorations);
 }
-
+/** Build a plugin state from its inputs. */
+function nextState(doc: PmNode, inputs: ReviewInputs): ReviewDecorationState {
+  const decorations = buildReviewDecorations(doc, inputs.ranges, inputs.activeThreadId)
+    .add(doc, buildThreadCountDecorations(doc, inputs.counts).find())
+    .add(doc, buildSuggestionDecorations(doc, inputs.suggestions).find());
+  return { ...inputs, decorations };
+}
 /** Read the paragraph thread counts from an editor state. */
 export function getThreadCounts(state: EditorState): ParagraphThreadCount[] {
   const pluginState = reviewPluginKey.getState(state) as ReviewDecorationState | null;
   return pluginState?.counts ?? [];
 }
-
 /** Read the review ranges from an editor state. */
 export function getReviewRanges(state: EditorState): ReviewRange[] {
   const pluginState = reviewPluginKey.getState(state) as ReviewDecorationState | null;
   return pluginState?.ranges ?? [];
 }
-
+/** Read the rendered suggestions from an editor state. */
+export function getSuggestions(state: EditorState): SuggestionRange[] {
+  const pluginState = reviewPluginKey.getState(state) as ReviewDecorationState | null;
+  return pluginState?.suggestions ?? [];
+}
 /** Read the focused thread id from an editor state, or null. */
 export function getActiveThread(state: EditorState): string | null {
   const pluginState = reviewPluginKey.getState(state) as ReviewDecorationState | null;
   return pluginState?.activeThreadId ?? null;
 }
-
 /** Read the review decorations from an editor state. */
 export function getReviewDecorations(state: EditorState): DecorationSet {
   const pluginState = reviewPluginKey.getState(state) as ReviewDecorationState | null;
   return pluginState?.decorations ?? DecorationSet.empty;
 }
-
 /**
  * Create the review decoration plugin.
  *
  * @param initialRanges - Ranges to decorate before the first update.
  * @param initialCounts - Paragraph thread counts to draw before the first update.
  * @param initialActiveThread - Thread to focus before the first update.
+ * @param initialSuggestions - Suggestions to render before the first update.
  * @returns ProseMirror plugin holding the review decoration set.
  */
 export function createReviewPlugin(
   initialRanges: ReviewRange[] = [],
   initialCounts: ParagraphThreadCount[] = [],
   initialActiveThread: string | null = null,
+  initialSuggestions: SuggestionRange[] = [],
 ): Plugin {
+  const init: ReviewInputs = {
+    ranges: initialRanges,
+    counts: initialCounts,
+    suggestions: initialSuggestions,
+    activeThreadId: initialActiveThread,
+  };
   return new Plugin({
     key: reviewPluginKey,
     state: {
       init: (_config: EditorStateConfig, state: EditorState): ReviewDecorationState =>
-        nextState(state.doc, initialRanges, initialCounts, initialActiveThread),
+        nextState(state.doc, init),
       apply: (tr: Transaction, prev: ReviewDecorationState): ReviewDecorationState => {
         const meta = tr.getMeta(reviewPluginKey) as ReviewMeta | undefined;
-        if (meta?.type === 'SET_REVIEW_RANGES') {
-          return nextState(tr.doc, meta.ranges, prev.counts, prev.activeThreadId);
-        }
-        if (meta?.type === 'SET_THREAD_COUNTS') {
-          return nextState(tr.doc, prev.ranges, meta.counts, prev.activeThreadId);
-        }
-        if (meta?.type === 'SET_ACTIVE_THREAD') {
-          return nextState(tr.doc, prev.ranges, prev.counts, meta.threadId);
-        }
+        if (meta?.type === 'SET_REVIEW_RANGES') return nextState(tr.doc, { ...prev, ranges: meta.ranges });
+        if (meta?.type === 'SET_THREAD_COUNTS') return nextState(tr.doc, { ...prev, counts: meta.counts });
+        if (meta?.type === 'SET_SUGGESTIONS') return nextState(tr.doc, { ...prev, suggestions: meta.suggestions });
+        if (meta?.type === 'SET_ACTIVE_THREAD') return nextState(tr.doc, { ...prev, activeThreadId: meta.threadId });
         if (!tr.docChanged) return prev;
         return { ...prev, decorations: prev.decorations.map(tr.mapping, tr.doc) };
       },
@@ -258,23 +276,23 @@ export function createReviewPlugin(
     },
   });
 }
-
 /** Dispatch a review meta transaction without touching document or history. */
 function dispatchMeta(view: EditorView, meta: ReviewMeta): void {
   if (view.isDestroyed) return;
   view.dispatch(view.state.tr.setMeta(reviewPluginKey, meta));
 }
-
 /** Replace the review decorations on an editor view. */
 export function setReviewRanges(view: EditorView, ranges: ReviewRange[]): void {
   dispatchMeta(view, { type: 'SET_REVIEW_RANGES', ranges });
 }
-
 /** Replace the paragraph thread counts on an editor view. */
 export function setThreadCounts(view: EditorView, counts: ParagraphThreadCount[]): void {
   dispatchMeta(view, { type: 'SET_THREAD_COUNTS', counts });
 }
-
+/** Replace the rendered suggestions on an editor view. */
+export function setSuggestions(view: EditorView, suggestions: SuggestionRange[]): void {
+  dispatchMeta(view, { type: 'SET_SUGGESTIONS', suggestions });
+}
 /** Focus one thread, or clear the focus with null. */
 export function setActiveThread(view: EditorView, threadId: string | null): void {
   dispatchMeta(view, { type: 'SET_ACTIVE_THREAD', threadId });

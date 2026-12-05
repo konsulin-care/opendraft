@@ -5,6 +5,7 @@ import { Schema } from '@milkdown/kit/prose/model';
 import type { Decoration, EditorView } from '@milkdown/kit/prose/view';
 import {
   buildReviewDecorations,
+  buildSuggestionDecorations,
   createReviewPlugin,
   depthClass,
   getActiveThread,
@@ -15,6 +16,11 @@ import {
   setReviewRanges,
   ACTIVE_CLASS,
   CARET_CLASS,
+  PARAGRAPH_MARK,
+  SUGGEST_DEL_CLASS,
+  SUGGEST_INS_CLASS,
+  SUGGEST_MARKER_CLASS,
+  SUGGEST_STRIKE_CLASS,
   THREAD_CLASS,
   OUTDATED_CLASS,
 } from './review-decorations';
@@ -41,9 +47,7 @@ function dispatchRanges(state: EditorState, ranges: ReviewRange[]): EditorState 
 }
 
 /** Collect every inline decoration, in document order. */
-function collectDecorations(state: EditorState): Decoration[] {
-  return getReviewDecorations(state).find();
-}
+function collectDecorations(state: EditorState): Decoration[] { return getReviewDecorations(state).find(); }
 
 /** Read the attributes carried by an inline decoration type. */
 function attrsOf(decoration: Decoration): Record<string, string> {
@@ -182,6 +186,84 @@ describe('focused thread', () => {
     expect(classes[0]).toBe(THREAD_CLASS);
     expect(classes[1]).toContain(ACTIVE_CLASS);
     expect(dispatched.doc.toJSON()).toEqual(state.doc.toJSON());
+  });
+});
+
+describe('suggestion rendering', () => {
+  it('renders own draft suggestions with od-suggest-del and an od-suggest-ins widget', () => {
+    const state = createState();
+    const decorations = buildSuggestionDecorations(state.doc, [
+      { threadId: 'sari-1', from: 1, to: 6, replace: 'Howdy', own: true },
+    ]).find();
+
+    const inline = decorations.filter((d) => d.from !== d.to);
+    const widgets = decorations.filter((d) => d.from === d.to);
+    expect(inline).toHaveLength(1);
+    expect(attrsOf(inline[0]!)['class']).toBe(SUGGEST_DEL_CLASS);
+    expect(attrsOf(inline[0]!)['data-thread-id']).toBe('sari-1');
+    expect(widgets).toHaveLength(1);
+    expect(specOf(widgets[0]!)['class']).toBe(SUGGEST_INS_CLASS);
+    expect(specOf(widgets[0]!)['replace']).toBe('Howdy');
+    expect(specOf(widgets[0]!)['threadId']).toBe('sari-1');
+    expect(widgets[0]!.from).toBe(6);
+  });
+
+  it("renders other authors' unfocused suggestions as strikethrough without the insert widget", () => {
+    const state = createState();
+    const decorations = buildSuggestionDecorations(state.doc, [
+      { threadId: 'budi-1', from: 1, to: 6, replace: 'Howdy', own: false, active: false },
+    ]).find();
+
+    expect(decorations).toHaveLength(1);
+    expect(decorations[0]!.from).not.toBe(decorations[0]!.to);
+    expect(attrsOf(decorations[0]!)['class']).toBe(SUGGEST_STRIKE_CLASS);
+    expect(attrsOf(decorations[0]!)['class']).not.toBe(SUGGEST_DEL_CLASS);
+    expect(decorations.filter((d) => d.from === d.to)).toHaveLength(0);
+  });
+
+  it('renders a paragraph-break marker widget when the replacement adds a paragraph', () => {
+    const state = createState();
+    const widgets = buildSuggestionDecorations(state.doc, [
+      { threadId: 'sari-2', from: 1, to: 6, replace: 'First\n\nSecond', own: true },
+    ])
+      .find()
+      .filter((d) => d.from === d.to);
+
+    expect(widgets).toHaveLength(1);
+    expect(specOf(widgets[0]!)['marker']).toBe(PARAGRAPH_MARK);
+    expect(specOf(widgets[0]!)['marker']).toBe('¶');
+    expect(specOf(widgets[0]!)['text']).toContain(PARAGRAPH_MARK);
+    expect(SUGGEST_MARKER_CLASS).toBe('od-suggest-marker');
+    expect(specOf(widgets[0]!)['class']).toBe(SUGGEST_INS_CLASS);
+  });
+});
+
+describe('suggestion expansion', () => {
+  it('renders an active suggestion from another author as a full replacement', () => {
+    const state = createState();
+    const decorations = buildSuggestionDecorations(state.doc, [
+      { threadId: 'budi-2', from: 1, to: 6, replace: 'Howdy', own: false, active: true },
+    ]).find();
+
+    expect(attrsOf(decorations[0]!)['class']).toBe(SUGGEST_DEL_CLASS);
+    expect(specOf(decorations[1]!)['class']).toBe(SUGGEST_INS_CLASS);
+  });
+});
+
+describe('suggestion decoration updates', () => {
+  it('updates suggestions through the meta transaction without touching the document', () => {
+    const state = createState();
+    const before = state.doc.toJSON();
+    const tr = state.tr.setMeta(reviewPluginKey, {
+      type: 'SET_SUGGESTIONS',
+      suggestions: [{ threadId: 'sari-3', from: 1, to: 6, replace: 'Howdy', own: true }],
+    });
+    const next = state.apply(tr);
+
+    expect(next.doc.toJSON()).toEqual(before);
+    const decorations = getReviewDecorations(next).find();
+    expect(decorations.some((d) => attrsOf(d)['class'] === SUGGEST_DEL_CLASS)).toBe(true);
+    expect(decorations.some((d) => specOf(d)['class'] === SUGGEST_INS_CLASS)).toBe(true);
   });
 });
 

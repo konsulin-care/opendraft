@@ -16,6 +16,12 @@
   --od-thread-outdated: rgba(146, 64, 14, 0.7);
   --od-suggesting: #16a34a;
   --od-suggesting-edge: rgba(22, 163, 74, 0.55);
+  --od-suggest-del: #b91c1c;
+  --od-suggest-del-tint: rgba(185, 28, 28, 0.08);
+  --od-suggest-strike: rgba(120, 53, 15, 0.55);
+  --od-suggest-ins: #15803d;
+  --od-suggest-ins-tint: rgba(22, 163, 74, 0.14);
+  --od-suggest-marker: #15803d;
 }
 
 .od-thread {
@@ -59,6 +65,38 @@
 
 .od-thread-caret.od-thread--outdated {
   background-color: var(--od-thread-outdated);
+}
+
+/*
+ * Suggestions: the replaced text is struck through, an expanded suggestion
+ * appends its replacement, and a paragraph break shows a pilcrow marker.
+ */
+.od-suggest-del {
+  text-decoration: line-through;
+  text-decoration-color: var(--od-suggest-del);
+  text-decoration-thickness: 1.5px;
+  border-radius: 2px;
+  background-color: var(--od-suggest-del-tint);
+}
+
+.od-suggest-strike {
+  text-decoration: line-through;
+  text-decoration-color: var(--od-suggest-strike);
+  text-decoration-thickness: 1px;
+}
+
+.od-suggest-ins {
+  color: var(--od-suggest-ins);
+  background-color: var(--od-suggest-ins-tint);
+  border-radius: 2px;
+  white-space: pre-wrap;
+}
+
+.od-suggest-marker {
+  display: inline-block;
+  margin: 0 0.15em;
+  color: var(--od-suggest-marker);
+  font-weight: 600;
 }
 
 /* Suggesting mode: green text caret and a green edge on the reading column. */
