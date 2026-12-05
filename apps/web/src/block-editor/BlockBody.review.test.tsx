@@ -2,8 +2,8 @@
 /**
  * BlockBody review tests: a thread anchored in the block file renders its
  * quoted text with the `od-thread` decoration class, and triggering the
- * comment command on a selection opens the composer prefilled with the
- * selected quote. No standalone Comment button renders under the block.
+ * comment command on a selection publishes a pending comment to the review
+ * sidebar store instead of rendering a composer under the block.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
@@ -19,6 +19,11 @@ import { triggerComment } from '../review/comment-command';
 import { createMemoryDraftStorage } from '../review/draft-store';
 import { setEditorMode } from '../review/editor-mode';
 import { ReviewProvider } from '../review/review-context';
+import {
+  open,
+  pendingComment,
+  resetReviewSidebar,
+} from '../review/review-sidebar-store';
 import { BlockBody } from './BlockBody';
 import { DIR, installBlockBodyHarness, uninstallBlockBodyHarness } from './block-body-harness';
 
@@ -50,9 +55,13 @@ const SESSION = serializeSession({
   ],
 });
 
-beforeEach(installBlockBodyHarness);
+beforeEach(() => {
+  resetReviewSidebar();
+  installBlockBodyHarness();
+});
 afterEach(() => {
   setEditorMode('editing');
+  resetReviewSidebar();
   uninstallBlockBodyHarness();
 });
 
@@ -191,16 +200,58 @@ describe('BlockBody review suggestion decorations', () => {
   }, 20000);
 });
 
+/**
+ * Collapse the editor selection to a caret so the range cannot be anchored.
+ */
+function collapseSelection(): void {
+  const editor = getActiveBlockEditor();
+  if (editor === undefined) throw new Error('no block editor registered');
+  editor.action((ctx) => {
+    const view = ctx.get(editorViewCtx);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)));
+  });
+}
+
+/**
+ * Trigger the comment command on the registered block editor.
+ */
+function commentOnSelection(): void {
+  const editor = getActiveBlockEditor();
+  if (editor === undefined) throw new Error('no block editor registered');
+  triggerComment(editor.action((ctx) => ctx.get(editorViewCtx)));
+}
+
 describe('BlockBody review comment action', () => {
-  it('opens the composer prefilled with the selected quote', async () => {
+  it('publishes the selected quote as a pending comment and renders no composer', async () => {
     await mountReviewBody(false);
     await waitForSurface();
     selectQuote(QUOTE);
     expect(screen.queryByTestId('review-comment-action')).toBeNull();
-    const editor = getActiveBlockEditor();
-    if (editor === undefined) throw new Error('no block editor registered');
-    triggerComment(editor.action((ctx) => ctx.get(editorViewCtx)));
-    expect(await screen.findByTestId('review-composer')).toBeInTheDocument();
-    expect(screen.getByTestId('composer-quote')).toHaveTextContent(QUOTE);
+    commentOnSelection();
+    await waitFor(() => {
+      expect(pendingComment()).not.toBeNull();
+    });
+    const pending = pendingComment();
+    expect(pending?.file).toBe(`blocks/${FILE}`);
+    expect(pending?.anchor?.exact).toBe(QUOTE);
+    expect(pending?.fallback).toBe(false);
+    expect(open()).toBe(true);
+    expect(screen.queryByTestId('review-composer')).toBeNull();
+  }, 20000);
+
+  it('publishes a block-level fallback when the selection cannot be anchored', async () => {
+    await mountReviewBody(false);
+    await waitForSurface();
+    collapseSelection();
+    commentOnSelection();
+    await waitFor(() => {
+      expect(pendingComment()).not.toBeNull();
+    });
+    const pending = pendingComment();
+    expect(pending?.file).toBe(`blocks/${FILE}`);
+    expect(pending?.anchor).toBeNull();
+    expect(pending?.fallback).toBe(true);
+    expect(open()).toBe(true);
+    expect(screen.queryByTestId('review-composer')).toBeNull();
   }, 20000);
 });

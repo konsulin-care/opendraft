@@ -3,25 +3,51 @@
  * sidebar and every surface that opens it.
  *
  * The state lives in a tiny module-level external store so the chip, the
- * sidebar and callers outside the manuscript view agree on one open state.
- * Later slices add the focused thread and the pending comment here.
+ * sidebar and callers outside the manuscript view agree on one open state,
+ * one focused thread and one pending comment.
  */
 
 import { useSyncExternalStore } from 'react';
+import type { CapturedAnchor } from '@opendraft/review';
+
+/** A comment waiting for its text, published by a comment entry surface. */
+export interface PendingComment {
+  /** Manuscript-relative file the comment belongs to. */
+  file: string;
+  /** Captured text anchor, or null for a block-level fallback comment. */
+  anchor: CapturedAnchor | null;
+  /** True when the selection could not be anchored and the comment is block-level. */
+  fallback: boolean;
+  /** Editor offsets of the pending range, when the selection was anchorable. */
+  range?: { from: number; to: number };
+}
 
 /** State and actions returned by {@link useReviewSidebar}. */
 export interface ReviewSidebarState {
   /** Whether the right review sidebar is open. */
   open: boolean;
+  /** The pending comment, or null when none is being composed. */
+  pending: PendingComment | null;
   /** Replace the open state. */
   setReviewSidebarOpen: (open: boolean) => void;
   /** Open the sidebar without changing anything else. */
   openReviewSidebar: () => void;
   /** Close the sidebar without changing anything else. */
   closeReviewSidebar: () => void;
+  /** Publish a pending comment and open the sidebar. */
+  requestComment: (pending: PendingComment) => void;
+  /** Drop the pending comment. */
+  clearPendingComment: () => void;
+}
+
+interface Snapshot {
+  open: boolean;
+  pending: PendingComment | null;
 }
 
 let currentOpen = false;
+let currentPending: PendingComment | null = null;
+let snapshot: Snapshot = { open: false, pending: null };
 
 const listeners = new Set<() => void>();
 
@@ -50,12 +76,22 @@ function subscribe(listener: () => void): () => void {
 }
 
 /**
- * Read the current open-state snapshot.
+ * Rebuild the stable snapshot object after a change.
  *
- * @returns The shared open state.
+ * @returns Nothing.
  */
-function getOpen(): boolean {
-  return currentOpen;
+function publish(): void {
+  snapshot = { open: currentOpen, pending: currentPending };
+  emit();
+}
+
+/**
+ * Read the current snapshot for {@link useSyncExternalStore}.
+ *
+ * @returns The shared open state and pending comment.
+ */
+function getSnapshot(): Snapshot {
+  return snapshot;
 }
 
 /**
@@ -65,6 +101,15 @@ function getOpen(): boolean {
  */
 export function open(): boolean {
   return currentOpen;
+}
+
+/**
+ * Read the pending comment without subscribing.
+ *
+ * @returns The pending comment, or null when none is being composed.
+ */
+export function pendingComment(): PendingComment | null {
+  return currentPending;
 }
 
 /**
@@ -78,7 +123,7 @@ export function setReviewSidebarOpen(value: boolean): void {
     return;
   }
   currentOpen = value;
-  emit();
+  publish();
 }
 
 /**
@@ -100,27 +145,58 @@ export function closeReviewSidebar(): void {
 }
 
 /**
+ * Publish the pending comment and open the sidebar on it.
+ *
+ * Replaces any previous pending comment.
+ *
+ * @param pending - Comment awaiting its text.
+ * @returns Nothing.
+ */
+export function requestComment(pending: PendingComment): void {
+  currentPending = pending;
+  currentOpen = true;
+  publish();
+}
+
+/**
+ * Drop the pending comment without touching the open state.
+ *
+ * @returns Nothing.
+ */
+export function clearPendingComment(): void {
+  if (currentPending === null) {
+    return;
+  }
+  currentPending = null;
+  publish();
+}
+
+/**
  * Restore the initial store state. Test helper only.
  *
  * @returns Nothing.
  */
 export function resetReviewSidebar(): void {
   currentOpen = false;
-  emit();
+  currentPending = null;
+  publish();
 }
 
 /**
  * Subscribe to the shared review-sidebar state and its actions.
  *
- * @returns Current open state plus the setters the chip and sidebar use.
+ * @returns Current open state, pending comment plus the actions the chip and sidebar use.
  */
 export function useReviewSidebar(): ReviewSidebarState {
-  const isOpen = useSyncExternalStore(subscribe, getOpen, getOpen);
+  const current = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   return {
-    open: isOpen,
+    open: current.open,
+    pending: current.pending,
     setReviewSidebarOpen,
     openReviewSidebar,
     closeReviewSidebar,
+    requestComment,
+    clearPendingComment,
   };
 }

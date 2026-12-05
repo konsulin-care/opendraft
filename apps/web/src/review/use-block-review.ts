@@ -1,5 +1,4 @@
 /** Review decorations, comment action and Suggesting edits for one block body. */
-/* eslint-disable max-lines-per-function */
 
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
@@ -14,12 +13,12 @@ import type { CaptureSource, ReviewRawRange } from './active-gutter';
 import { rawRanges, splitBlock, flushSuggestions, suggestionPositions, suggestionRawRanges } from './block-ranges';
 import type { SuggestionRawRange } from './block-ranges';
 import { registerCommentHandler } from './comment-command';
+import type { DraftItemInput } from './draft-store';
 import { useEditorMode } from './editor-mode';
 import type { EditorMode } from './editor-mode';
 import { useReviewContext } from './review-context';
-import { ReviewComposer } from './ReviewComposer';
 import { createReviewPlugin } from './review-decorations';
-import type { DraftItemInput } from './draft-store';
+import { requestComment } from './review-sidebar-store';
 import { captureEdit } from './suggest-capture';
 import { authorOfItemId, coalesceEdit } from './suggest-coalesce';
 import type { CoalesceEdit, CoalesceItem } from './suggest-coalesce';
@@ -36,10 +35,16 @@ export interface UseBlockReviewOptions {
 /** Result of {@link useBlockReview}. */
 export interface UseBlockReviewResult { ui: ReactNode; }
 interface ReviewSync extends CaptureSource {
-  ranges: readonly ReviewRawRange[]; suggestions: readonly SuggestionRawRange[];
+  file: string; ranges: readonly ReviewRawRange[]; suggestions: readonly SuggestionRawRange[];
   doc: PmNode | null; anchor: CapturedAnchor | null;
   setAnchor: (anchor: CapturedAnchor | null) => void;
-  setComposing: (composing: boolean) => void;
+}
+function publishPending(
+  file: string, anchor: CapturedAnchor | null, range?: { from: number; to: number },
+): void {
+  requestComment(anchor === null
+    ? { file, anchor: null, fallback: true }
+    : { file, anchor, fallback: false, ...(range !== undefined ? { range } : {}) });
 }
 function useOptionalReview() {
   try { return useReviewContext(); } catch { return null; }
@@ -160,21 +165,20 @@ function suggestKeysPlugin(runtimeRef: RefObject<SuggestRuntime>): Plugin {
   });
 }
 interface ReviewSyncOptions {
-  split: { body: string } | null; rawText: string | null;
+  split: { body: string } | null; rawText: string | null; file: string;
   ranges: readonly ReviewRawRange[]; suggestions: readonly SuggestionRawRange[];
   setAnchor: (anchor: CapturedAnchor | null) => void;
-  setComposing: (composing: boolean) => void;
 }
 function useReviewSync(options: ReviewSyncOptions): RefObject<ReviewSync> {
-  const { split, rawText, ranges, suggestions, setAnchor, setComposing } = options;
-  const syncRef = useRef<ReviewSync>({ body: '', rawText: '', ranges: [], suggestions: [],
-    doc: null, anchor: null, setAnchor: () => undefined, setComposing: () => undefined });
+  const { split, rawText, file, ranges, suggestions, setAnchor } = options;
+  const syncRef = useRef<ReviewSync>({ body: '', rawText: '', file: '', ranges: [], suggestions: [],
+    doc: null, anchor: null, setAnchor: () => undefined });
   syncRef.current.body = split?.body ?? '';
   syncRef.current.rawText = rawText ?? '';
+  syncRef.current.file = file;
   syncRef.current.ranges = ranges;
   syncRef.current.suggestions = suggestions;
-  syncRef.current.setAnchor = (next) => { setAnchor(next); if (next === null) setComposing(false); };
-  syncRef.current.setComposing = setComposing;
+  syncRef.current.setAnchor = setAnchor;
   return syncRef;
 }
 function gutterPlugin(syncRef: RefObject<ReviewSync>): Plugin {
@@ -182,9 +186,7 @@ function gutterPlugin(syncRef: RefObject<ReviewSync>): Plugin {
     onComment: (view, paragraph) => {
       const sync = syncRef.current;
       const anchor = captureRange(view, paragraph.from, paragraph.to, sync);
-      if (anchor === null) return;
-      sync.setAnchor(anchor);
-      sync.setComposing(true);
+      publishPending(sync.file, anchor, { from: paragraph.from, to: paragraph.to });
     },
   });
 }
@@ -247,8 +249,7 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   const review = useOptionalReview();
   const { mode, showComments, toggleMode } = useEditorMode();
   const threads = review?.threads ?? [];
-  const [anchor, setAnchor] = useState<CapturedAnchor | null>(null);
-  const [composing, setComposing] = useState(false);
+  const [, setAnchor] = useState<CapturedAnchor | null>(null);
   const [blocked, setBlocked] = useState(false);
   const split = useMemo(() => (rawText === null ? null : splitBlock(rawText)), [rawText]);
   const suggestRef = useRef<SuggestRuntime>(createSuggestRuntime());
@@ -260,7 +261,7 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   const suggestions = useMemo(
     () => (rawText === null ? [] : suggestionRawRanges(threads, file, rawText, viewer)),
     [threads, file, rawText, viewer]);
-  const syncRef = useReviewSync({ split, rawText, ranges, suggestions, setAnchor, setComposing });
+  const syncRef = useReviewSync({ split, rawText, file, ranges, suggestions, setAnchor });
   runtime.enabled = review !== null && rawText !== null && split !== null && split.body !== '';
   runtime.mode = mode;
   runtime.body = split?.body ?? '';
@@ -281,18 +282,11 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
     return registerCommentHandler(view, () => {
       const sync = syncRef.current;
       syncView(sync, view);
-      if (sync.anchor !== null) setComposing(true);
+      const { from, to } = view.state.selection;
+      const anchor = sync.anchor;
+      publishPending(sync.file, anchor, { from, to });
     });
   }, [ready, editorRef, syncRef]);
-  const visible = review !== null && showComments && anchor !== null;
-  const composer = visible && composing
-    ? createElement(ReviewComposer, {
-        key: 'composer', anchor: { file, ...anchor },
-        onAdd: (input: DraftItemInput) => { review.addItem(input); setComposing(false); },
-        onCancel: () => setComposing(false),
-      })
-    : null;
-  const ui = visible ? createElement('div', { 'data-testid': 'block-review-ui' }, composer) : null;
   const hint = blocked ? createElement('div', { 'data-testid': 'block-suggest-hint' }, 'Use a comment for this edit.') : null;
-  return { ui: createElement('div', null, ui, hint) };
+  return { ui: hint };
 }
