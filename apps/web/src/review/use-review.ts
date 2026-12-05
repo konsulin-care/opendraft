@@ -10,7 +10,6 @@ import { canDecide, foldThreads, sessionFilePath } from '@opendraft/review';
 import type {
   FoldSession,
   ReviewDecision,
-  ReviewSession,
   Thread,
   ThreadDecider,
   ThreadItem,
@@ -57,6 +56,8 @@ export interface UseReviewResult {
   unsavedCount: number;
   /** Per-file revision counters, bumped when an immediate accept rewrites a file. */
   revisions: Record<string, number>;
+  /** Current revision counter of one manuscript-relative file; 0 when never rewritten. */
+  fileRevision(file: string): number;
   stageDecision(threadId: string, decision: ReviewDecision | null): void | Promise<void>;
   reply(threadId: string, comment: string): DraftReply | undefined;
   addItem(input: DraftItemInput): ThreadItem | undefined;
@@ -254,12 +255,9 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
     [],
   );
   const threads = useMemo<ViewThread[]>(() => {
-    const draft: ReviewSession | null = loaded.storeRef.current?.toSession() ?? null;
-    const path = sessionFilePath(
-      options.manuscriptDir,
-      options.now?.() ?? new Date(),
-      options.login,
-    );
+    const draft = loaded.storeRef.current?.toSession() ?? null;
+    const now = options.now?.() ?? new Date();
+    const path = sessionFilePath(options.manuscriptDir, now, options.login);
     const fold: FoldSession[] = loaded.sessions.map((entry) => ({
       path: entry.path,
       session: entry.session,
@@ -274,6 +272,7 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
     () => buildThreadView(threads, { me: options.login, blockOrder: [] }),
     [threads, options.login],
   );
+  const fileRevision = useCallback((file: string): number => revisions[file] ?? 0, [revisions]);
   const unsavedCount = useMemo(
     () => loaded.storeRef.current?.unsavedCount() ?? 0,
     [loaded.version],
@@ -291,6 +290,7 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
     saving: saver.saving,
     unsavedCount,
     revisions,
+    fileRevision,
     ...actions,
     save: saver.save,
   };

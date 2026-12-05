@@ -23,6 +23,7 @@ import { useLazyMount } from './use-lazy-mount';
 import { countWords, useBodySaver, useLatestRef, useReadOnly } from './read-only-context';
 import type { WordCountSink } from './read-only-context';
 import { useBlockReview } from '../review/use-block-review';
+import { useReviewContext } from '../review/review-context';
 import { sharedBibPath } from '../citation/references-source';
 import type { CrossrefIndexHandle } from '../crossref/use-crossref-index';
 
@@ -34,6 +35,15 @@ const NOOP_SYNC = () => undefined;
 
 /** Registered autosave flush hooks of mounted bodies, keyed by block short. */
 const bodyFlushers = new Map<string, () => void>();
+
+/** Review revision of one block file; 0 outside a review provider. */
+function useReviewRevision(file: string): number {
+  try {
+    return useReviewContext().fileRevision(file);
+  } catch {
+    return 0;
+  }
+}
 
 /**
  * Flush a mounted block body's pending autosave immediately.
@@ -102,63 +112,85 @@ interface CrepeEditorOptions {
   readOnly: boolean;
 }
 
+/** Crepe instance type returned by {@link buildBlockEditor}. */
+type CrepeInstance = ReturnType<typeof createCrepeConfig>;
+
+/** Capture the heading and configure one Crepe instance from loaded text. */
+function buildBlockEditor(
+  options: CrepeEditorOptions,
+  fileText: string,
+  fallbackTitle: string,
+): CrepeInstance | null {
+  const { ws, short, bibPath } = options;
+  const { rootRef, headingRef, citationStateRef, onWordCountRef, crossrefsRef } = options;
+  const root = rootRef.current;
+  if (root === null) return null;
+  const { heading, body } = captureLoadedHeading(fileText, fallbackTitle, short, GENERIC_TYPE);
+  headingRef.current = heading;
+  onWordCountRef.current?.(countWords(body));
+  reportLoadedBody(short, body);
+  const crepe = createCrepeConfig({
+    root,
+    defaultValue: body,
+    workspace: ws,
+    onStateChangeRef: citationStateRef,
+    bibPath,
+    getCrossrefs: () => crossrefsRef.current?.getCrossrefs() ?? [],
+  });
+  crepe.addFeature((editor) => editor.use($prose(() => createHeadingGuard())));
+  return crepe;
+}
+
+/** Destroy an editor after its already-scheduled plugin timers ran. */
+function deferDestroy(crepe: CrepeInstance): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      void crepe.destroy().then(() => resolve(), () => resolve());
+    }, 0);
+  });
+}
+
 /**
- * Create the Crepe editor from the loaded block file once the block
- * has earned mounting.
- *
- * The load's canonical heading is captured into `headingRef` before the
- * editor is created (every save reattaches it verbatim), the loaded
- * body's word count is reported once, and the instance is destroyed on
- * teardown so a recreated block never leaks an editor.
- *
- * @param options - See {@link CrepeEditorOptions}.
- * @returns Whether the editor finished creating.
+ * Create the Crepe editor from the loaded block file once the block has
+ * earned mounting; a revision bump rebuilds it from the rewritten raw text.
  */
 function useCrepeEditor(options: CrepeEditorOptions): boolean {
-  const { mounted, fileText, ws, short, title, bibPath, readOnly } = options;
-  const { rootRef, editorRef, headingRef, citationStateRef, onWordCountRef, crossrefsRef } = options;
+  const { mounted, fileText, ws, short, bibPath, readOnly, title } = options;
+  const { rootRef, editorRef } = options;
   const [ready, setReady] = useState(false);
   // Title is only a fallback for heading-less files; a retitle must not recreate the editor from stale text.
   const titleRef = useRef(title);
   titleRef.current = title;
+  // A reload waits for the previous teardown before mounting the replacement.
+  const teardownRef = useRef<Promise<unknown> | null>(null);
   useEffect(() => {
     if (!mounted || fileText === null || rootRef.current === null) return undefined;
-    const { heading, body } = captureLoadedHeading(fileText, titleRef.current, short, GENERIC_TYPE);
-    headingRef.current = heading;
-    onWordCountRef.current?.(countWords(body));
-    // Surface an H1 already present in the loaded body as a header
-    // warning badge; reporting never writes the file back.
-    reportLoadedBody(short, body);
-    const crepe = createCrepeConfig({
-      root: rootRef.current,
-      defaultValue: body,
-      workspace: ws,
-      onStateChangeRef: citationStateRef,
-      bibPath,
-      getCrossrefs: () => crossrefsRef.current?.getCrossrefs() ?? [],
-    });
-    // Every block editor demotes H1s: register the heading guard on
-    // the block-body Crepe instance before it mounts. The slash menu
-    // drops its H1 entry in crepe-config's textGroup hook; this guard
-    // is the backstop for input-rule, command and paste paths.
-    crepe.addFeature((editor) => {
-      editor.use($prose(() => createHeadingGuard()));
-    });
     let cancelled = false;
-    void crepe.create().then(() => {
-      if (cancelled) {
-        crepe.destroy();
-        return;
-      }
-      if (readOnly) crepe.setReadonly(true);
-      editorRef.current = crepe.editor;
+    let crepe: CrepeInstance | null = null;
+    let created: Promise<unknown> | null = null;
+    const previous = teardownRef.current;
+    teardownRef.current = null;
+    void (async () => {
+      if (previous !== null) await previous;
+      if (cancelled) return;
+      const instance = buildBlockEditor(options, fileText, titleRef.current);
+      if (instance === null) return;
+      crepe = instance;
+      created = instance.create();
+      await created;
+      if (cancelled) return;
+      if (readOnly) instance.setReadonly(true);
+      editorRef.current = instance.editor;
       setReady(true);
-    });
+    })();
     return () => {
       cancelled = true;
       editorRef.current = null;
       setReady(false);
-      crepe.destroy();
+      const instance = crepe;
+      if (instance !== null) {
+        teardownRef.current = (created ?? Promise.resolve()).then(() => deferDestroy(instance));
+      }
     };
   }, [mounted, fileText, ws, short, bibPath, readOnly]);
   return ready;
@@ -216,7 +248,8 @@ export function BlockBody(props: BlockBodyProps) {
   const fileName = file ?? blockFileName(short);
   const path = `${dir}/blocks/${fileName}`;
   const readOnly = useReadOnly();
-  const fileText = useBlockFileText(ws, path, mounted);
+  const revision = useReviewRevision(`blocks/${fileName}`);
+  const fileText = useBlockFileText(ws, path, mounted, revision);
   const ready = useCrepeEditor({
     mounted, fileText, ws, short, title, rootRef, bibPath: sharedBibPath(dir),
     editorRef, headingRef, citationStateRef, onWordCountRef, crossrefsRef, readOnly,
