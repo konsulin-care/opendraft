@@ -8,6 +8,7 @@ import type { RefObject } from 'react';
 import type { Editor } from '@milkdown/kit/core';
 import { $prose } from '@milkdown/kit/utils';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
+import { splitHeading } from '@opendraft/manuscript';
 import { blockFileName } from '@opendraft/schema';
 import type { SaveStatus } from '../components/AppHeader';
 import type { EditorTestApi } from '../caret-mode-switch';
@@ -29,6 +30,7 @@ import {
 } from './read-only-context';
 import type { WordCountSink } from './read-only-context';
 import { useBlockReview } from '../review/use-block-review';
+import { registerDiffView, startDiffReview } from '../review/diff-view';
 import { useEditorMode } from '../review/editor-mode';
 import { useReviewContext } from '../review/review-context';
 import { sharedBibPath } from '../citation/references-source';
@@ -105,6 +107,7 @@ interface CrepeEditorOptions {
   onWordCountRef: RefObject<WordCountSink>;
   crossrefsRef: RefObject<CrossrefIndexHandle | undefined>;
   readOnly: boolean;
+  diff: boolean;
 }
 
 /** Crepe instance type returned by {@link buildBlockEditor}. */
@@ -132,6 +135,7 @@ function buildBlockEditor(
     bibPath,
     getCrossrefs: () => crossrefsRef.current?.getCrossrefs() ?? [],
   });
+  if (options.diff) registerDiffView(crepe);
   crepe.addFeature((editor) => editor.use($prose(() => createHeadingGuard())));
   return crepe;
 }
@@ -150,7 +154,7 @@ function deferDestroy(crepe: CrepeInstance): Promise<void> {
  * earned mounting; a revision bump rebuilds it from the rewritten raw text.
  */
 function useCrepeEditor(options: CrepeEditorOptions): boolean {
-  const { mounted, fileText, ws, short, bibPath, readOnly, title } = options;
+  const { mounted, fileText, ws, short, bibPath, readOnly, title, diff } = options;
   const { rootRef, editorRef } = options;
   const [ready, setReady] = useState(false);
   const titleRef = useRef(title);
@@ -190,7 +194,7 @@ function useCrepeEditor(options: CrepeEditorOptions): boolean {
       if (crepeRef.current === instance) crepeRef.current = null;
       teardownRef.current = (created ?? Promise.resolve()).then(() => deferDestroy(instance));
     };
-  }, [mounted, fileText, ws, short, bibPath]);
+  }, [mounted, fileText, ws, short, bibPath, diff]);
   useEffect(() => {
     const instance = crepeRef.current;
     if (instance !== null && instance.readonly !== readOnly) instance.setReadonly(readOnly);
@@ -198,10 +202,18 @@ function useCrepeEditor(options: CrepeEditorOptions): boolean {
   return ready;
 }
 
-/**
- * Expose the flush hook so a title commit can drain pending saves
- * before the retitle renames the file out from under them.
- */
+/** Start the read-only diff view once the editor and head text exist. */ // eslint-disable-next-line max-params
+function useDiffView(
+  ready: boolean, base: string | null, head: string | null,
+  editorRef: RefObject<Editor | null>, rootRef: RefObject<HTMLDivElement | null>,
+): void {
+  useEffect(() => {
+    if (!ready || base === null || head === null) return;
+    const editor = editorRef.current, root = rootRef.current;
+    if (editor !== null && root !== null) startDiffReview(editor, splitHeading(head).body, root);
+  }, [ready, base, head, editorRef, rootRef]);
+}
+/** Expose the flush hook so a retitle can drain pending body saves. */
 function useBodyFlush(short: string, joinedSaver: DebouncedSaver): void {
   useEffect(() => {
     bodyFlushers.set(short, joinedSaver.flush);
@@ -247,23 +259,30 @@ export function BlockBody(props: BlockBodyProps) {
   const path = `${dir}/blocks/${fileName}`;
   const readOnly = useReadOnly();
   const suggestingAllowed = useSuggestingAllowed();
-  const { mode } = useEditorMode();
+  const { mode, diffBase } = useEditorMode();
   const { revision, available } = useReviewState(`blocks/${fileName}`);
   // A read-only block becomes editable only while Suggesting and a review
   // provider can intercept every edit; its saver stays inert.
   const accepting = readOnly && suggestingAllowed && available && mode === 'suggesting';
-  const editorReadOnly = readOnly && !accepting;
+  const diffText = diffBase?.get(`blocks/${fileName}`) ?? null;
+  const editorReadOnly = diffText !== null || (readOnly && !accepting);
   const fileText = useBlockFileText(ws, path, mounted, revision);
+  // The diff plugin renders the base document and diffs the head against it.
+  const editorText = diffText ?? fileText;
   const ready = useCrepeEditor({
-    mounted, fileText, ws, short, title, rootRef, bibPath: sharedBibPath(dir),
-    editorRef, headingRef, citationStateRef, onWordCountRef, crossrefsRef, readOnly: editorReadOnly,
+    mounted, fileText: editorText, ws, short, title, rootRef, bibPath: sharedBibPath(dir),
+    editorRef, headingRef, citationStateRef, onWordCountRef, crossrefsRef,
+    readOnly: editorReadOnly, diff: diffText !== null,
   });
   const joinedSaver = useBodySaver({
-    ws, path, file: fileName, readOnly, headingRef, onWordCountRef, crossrefsRef, onSaveStatus,
+    ws, path, file: fileName, readOnly: readOnly || diffText !== null,
+    headingRef, onWordCountRef, crossrefsRef, onSaveStatus,
   });
   useBodyFlush(short, joinedSaver);
+  useDiffView(ready, diffText, fileText, editorRef, rootRef);
   const review = useBlockReview({
-    editorRef, ready, file: `blocks/${fileName}`, rawText: fileText,
+    editorRef, ready, file: `blocks/${fileName}`,
+    rawText: diffText !== null ? null : fileText,
   });
   useEditorWiring({
     loading: !ready, short, get: () => editorRef.current, workspace: ws, editorRef,
@@ -272,7 +291,7 @@ export function BlockBody(props: BlockBodyProps) {
   });
   return (
     <div ref={hostRef} data-testid="block-body-host" data-block-file={fileName}>
-      {mounted && fileText !== null && (
+      {mounted && editorText !== null && (
         <div ref={rootRef} data-testid="block-body-editor" />
       )}
       {review.ui}

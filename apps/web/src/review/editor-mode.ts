@@ -33,10 +33,17 @@ export interface EditorModeState {
   showComments: boolean;
   /** Show or hide all review comments. */
   setShowComments: (value: boolean) => void;
+  /** Base file texts a diff view renders against, or null when inactive. */
+  diffBase: Map<string, string> | null;
+  /** Start a diff view against the given base texts. */
+  setDiffBase: (base: Map<string, string>) => void;
+  /** Stop the diff view and drop the base texts. */
+  clearDiffBase: () => void;
 }
 
 let currentMode: EditorMode = 'editing';
 let currentShowComments = true;
+let currentDiffBase: Map<string, string> | null = null;
 
 const listeners = new Set<() => void>();
 
@@ -80,6 +87,15 @@ function getMode(): EditorMode {
  */
 function getShowComments(): boolean {
   return currentShowComments;
+}
+
+/**
+ * Read the current diff base snapshot.
+ *
+ * @returns The base texts, or null while no diff view is active.
+ */
+function getDiffBase(): Map<string, string> | null {
+  return currentDiffBase;
 }
 
 /**
@@ -139,13 +155,42 @@ export function setEditorShowComments(value: boolean): void {
 }
 
 /**
- * Subscribe to the shared review mode and comment visibility.
+ * Publish base texts for a diff view and notify every subscriber.
  *
- * @returns Current mode, its setters and the show-comments switch.
+ * The map is copied so later caller mutations cannot desynchronise the
+ * store. Keys are workspace-relative file paths such as
+ * `blocks/methods.qmd`.
+ *
+ * @param base - Base text per file path.
+ * @returns Nothing.
+ */
+export function setDiffBase(base: Map<string, string>): void {
+  currentDiffBase = new Map(base);
+  emit();
+}
+
+/**
+ * Remove the diff base so subscribers render their normal view again.
+ *
+ * @returns Nothing.
+ */
+export function clearDiffBase(): void {
+  if (currentDiffBase === null) {
+    return;
+  }
+  currentDiffBase = null;
+  emit();
+}
+
+/**
+ * Subscribe to the shared review mode, comment visibility and diff base.
+ *
+ * @returns Current mode, its setters, the show-comments switch and the diff base.
  */
 export function useEditorMode(): EditorModeState {
   const mode = useSyncExternalStore(subscribe, getMode, getMode);
   const showComments = useSyncExternalStore(subscribe, getShowComments, getShowComments);
+  const diffBase = useSyncExternalStore(subscribe, getDiffBase, getDiffBase);
 
   return {
     mode,
@@ -153,5 +198,8 @@ export function useEditorMode(): EditorModeState {
     toggleMode: toggleEditorMode,
     showComments,
     setShowComments: setEditorShowComments,
+    diffBase,
+    setDiffBase,
+    clearDiffBase,
   };
 }

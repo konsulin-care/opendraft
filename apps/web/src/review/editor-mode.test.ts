@@ -1,7 +1,13 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { defaultMode, setEditorMode, setEditorShowComments, useEditorMode } from './editor-mode';
+import {
+  clearDiffBase,
+  defaultMode,
+  setEditorMode,
+  setEditorShowComments,
+  useEditorMode,
+} from './editor-mode';
 
 describe('defaultMode', () => {
   it('returns suggesting for a reader without push access', () => {
@@ -58,5 +64,31 @@ describe('useEditorMode', () => {
 
     expect(first.result.current.showComments).toBe(false);
     expect(second.result.current.showComments).toBe(false);
+  });
+});
+
+describe('diff base', () => {
+  beforeEach(clearDiffBase);
+
+  it('publishes base texts to all subscribers and clearDiffBase removes them', () => {
+    const first = renderHook(() => useEditorMode());
+    const second = renderHook(() => useEditorMode());
+
+    expect(first.result.current.diffBase).toBeNull();
+    expect(second.result.current.diffBase).toBeNull();
+
+    act(() => {
+      first.result.current.setDiffBase(new Map([['blocks/methods.qmd', '# Methods\nBase text.']]));
+    });
+
+    expect(first.result.current.diffBase?.get('blocks/methods.qmd')).toBe('# Methods\nBase text.');
+    expect(second.result.current.diffBase?.get('blocks/methods.qmd')).toBe('# Methods\nBase text.');
+
+    act(() => {
+      second.result.current.clearDiffBase();
+    });
+
+    expect(first.result.current.diffBase).toBeNull();
+    expect(second.result.current.diffBase).toBeNull();
   });
 });
