@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
 /**
- * ManuscriptView tests: the formatting toolbar sitting outside the scroll
- * container as the surface's first child, the metadata panel and block list
- * sharing one reading column inside the overflow-auto scroll container, the
- * empty-state
- * preset picker for an assembly with no blocks, and the always-visible
- * '+ Add section' button that needs no hover to show.
+ * ManuscriptView tests: toolbar placement outside the scroll container, the
+ * shared reading column, the empty-state preset picker, the always-visible
+ * '+ Add section' button, and the virtual-keyboard bar.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
@@ -16,6 +13,62 @@ import { ManuscriptView } from './ManuscriptView';
 
 /** Gate controlling when the lazy block-editor module resolves. */
 const blockEditorGate = vi.hoisted(() => ({ pending: null as Promise<void> | null }));
+
+/** Original viewport descriptors restored after each test. */
+const originalDescriptors: Record<string, PropertyDescriptor | undefined> = {
+  innerHeight: Object.getOwnPropertyDescriptor(window, 'innerHeight'),
+  visualViewport: Object.getOwnPropertyDescriptor(window, 'visualViewport'),
+  matchMedia: Object.getOwnPropertyDescriptor(window, 'matchMedia'),
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const [key, descriptor] of Object.entries(originalDescriptors)) {
+    if (descriptor) {
+      Object.defineProperty(window, key, descriptor);
+    } else {
+      Reflect.deleteProperty(window, key);
+    }
+  }
+});
+
+/**
+ * Stub `window.matchMedia` so `(pointer: coarse)` matches or not.
+ *
+ * @param coarse - Whether the pointer should be reported as coarse.
+ */
+function stubMatchMedia(coarse: boolean): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: coarse && query === '(pointer: coarse)', media: query, onchange: null,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    })),
+  );
+}
+
+/**
+ * Stub `window.visualViewport` with a fixed height.
+ *
+ * @param height - Viewport height in px.
+ */
+function stubVisualViewport(height: number): void {
+  const viewport = {
+    height, width: 390, offsetTop: 0, offsetLeft: 0, scale: 1,
+    addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  };
+  Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+}
+
+/**
+ * Stub `window.innerHeight` to a fixed value.
+ *
+ * @param value - Height in px.
+ */
+function stubInnerHeight(value: number): void {
+  Object.defineProperty(window, 'innerHeight', { value, configurable: true, writable: true });
+}
 
 vi.mock('../block-editor/BlockEditor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../block-editor/BlockEditor')>();
@@ -117,7 +170,9 @@ describe('ManuscriptView metadata panel placement', () => {
     expect(headings[0].closest('.reading-column')).toBe(column);
     // The column lives in the surface's overflow-auto scroll container.
     const surface = screen.getByTestId('manuscript-view');
-    expect(surface.children).toHaveLength(2);
+    // Toolbar first, then the scroll container; the comments chip follows.
+    expect(surface.children.length).toBeGreaterThanOrEqual(2);
+    expect(surface.children[0].contains(panel)).toBe(false);
     const scrollContainer = surface.children[1] as HTMLDivElement;
     expect(scrollContainer.style.overflow).toBe('auto');
     expect(scrollContainer.contains(column)).toBe(true);
@@ -185,6 +240,22 @@ describe('ManuscriptView add section button', () => {
     expect(add.className).not.toContain('hidden');
     // Hover insert points remain before each block, none trailing the list.
     expect(screen.getAllByRole('button', { name: 'Insert block here' })).toHaveLength(1);
+  });
+});
+
+describe('ManuscriptView virtual keyboard', () => {
+  it('shows the keyboard bar at the visual-viewport offset instead of the formatting toolbar', async () => {
+    stubInnerHeight(800);
+    stubMatchMedia(true);
+    stubVisualViewport(500);
+    await renderView({
+      [`${DIR}/article.qmd`]: articleWith('intro'),
+      [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
+    });
+
+    const keyboardBar = await screen.findByRole('toolbar', { name: 'Keyboard bar' });
+    expect(keyboardBar.style.bottom).toBe('300px');
+    expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
   });
 });
 

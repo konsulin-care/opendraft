@@ -5,6 +5,7 @@ import { BlockEditorSkeleton } from '../block-editor/BlockEditorSkeleton';
 import { ReadOnlyContext } from '../block-editor/read-only-context';
 import { useEditorCommands } from '../hooks/useEditorCommands';
 import { useFocusScrollGuard } from '../hooks/useFocusScrollGuard';
+import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
 import { ReaderMetadata } from '../reader/ReaderMetadata';
 import type { DraftStorage } from '../review/draft-store';
 import { useEditorMode } from '../review/editor-mode';
@@ -226,6 +227,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
   useFocusScrollGuard(scrollContainerRef);
   // Formatting commands target the most recently focused block editor.
   const commands = useEditorCommands('wysiwyg', () => null);
+  const { open: keyboardOpen, bottomOffset } = useVirtualKeyboard();
   return (
     <ReviewProvider
       workspace={workspace}
@@ -241,7 +243,9 @@ export function ManuscriptView(props: ManuscriptViewProps) {
         className={mode === 'suggesting' ? 'manuscript-editor od-suggesting' : 'manuscript-editor'}
         data-testid="manuscript-view"
       >
-        {!readOnly && <EditorToolbars commands={commands} />}
+        {!readOnly && (
+          <EditorToolbars commands={commands} open={keyboardOpen} bottomOffset={bottomOffset} />
+        )}
         <ScrollContainer innerRef={scrollContainerRef}>
           <ManuscriptContent {...props} editorFocusRef={scrollContainerRef} />
         </ScrollContainer>
