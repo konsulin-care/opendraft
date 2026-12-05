@@ -49,7 +49,7 @@ export interface ReviewPanelProps {
 
 const DEFAULT_VIEWPORT_HEIGHT = 600;
 const OVERSCAN = 8;
-const LIST = 'overflow-y-auto rounded-md border border-gray-200 bg-white';
+const LIST = 'min-h-0 flex-1 overflow-y-auto bg-white';
 const HEADER = 'truncate text-xs font-semibold uppercase tracking-wide text-gray-500';
 const ROW =
   'flex w-full items-baseline gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-left hover:bg-gray-50';
@@ -201,7 +201,6 @@ interface ListProps {
   model: ReturnType<typeof usePanelModel>;
   me: string;
   canPush: boolean;
-  viewportHeight?: number;
   onSelect?: (threadId: string) => void;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
 }
@@ -212,7 +211,7 @@ interface ListProps {
  * @param props - Panel model, viewer and callbacks.
  * @returns The virtualized thread list.
  */
-function PanelList({ model, me, canPush, viewportHeight, onSelect, onDecide }: ListProps) {
+function PanelList({ model, me, canPush, onSelect, onDecide }: ListProps) {
   return (
     <div
       ref={model.ref}
@@ -221,7 +220,6 @@ function PanelList({ model, me, canPush, viewportHeight, onSelect, onDecide }: L
       role="group"
       aria-label="Thread list"
       className={LIST}
-      style={{ height: viewportHeight ?? DEFAULT_VIEWPORT_HEIGHT }}
       onKeyDown={model.focus.handleKey}
     >
       <div style={{ height: model.v.getTotalSize(), position: 'relative' }}>
@@ -266,7 +264,7 @@ export function ReviewPanel({
     threads, me, canPush, blockOrder, initialFilter, focusedThreadId, onDecide, viewportHeight,
   });
   return (
-    <section className="flex flex-col gap-2" aria-label="Review threads">
+    <section className="flex min-h-0 flex-1 flex-col gap-2" aria-label="Review threads">
       <ReviewPanelControls
         filter={model.filter}
         onFilterChange={model.setFilter}
@@ -280,7 +278,6 @@ export function ReviewPanel({
         model={model}
         me={me}
         canPush={canPush}
-        viewportHeight={viewportHeight}
         onSelect={onSelect}
         onDecide={onDecide}
       />

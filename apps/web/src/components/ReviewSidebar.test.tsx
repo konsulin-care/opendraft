@@ -82,12 +82,10 @@ const PENDING: PendingComment = {
   fallback: false,
   range: { from: 1, to: 5 },
 };
-
 function LoadingProbe() {
   const review = useReviewContext();
   return <span data-testid="review-loading">{String(review.loading)}</span>;
 }
-
 async function renderSidebar(storage: DraftStorage): Promise<void> {
   const workspace = new MemoryWorkspace();
   render(
@@ -100,7 +98,6 @@ async function renderSidebar(storage: DraftStorage): Promise<void> {
   );
   await waitFor(() => expect(screen.getByTestId('review-loading')).toHaveTextContent('false'));
 }
-
 async function storedItems(storage: DraftStorage): Promise<Record<string, unknown>[]> {
   const raw = await storage.get(reviewDraftStorageKey(PROJECT, DIR));
   return raw === null ? [] : (JSON.parse(raw) as { items: Record<string, unknown>[] }).items;
@@ -110,13 +107,11 @@ beforeEach(() => {
   resetReviewSidebar();
   stubWidth(1280);
 });
-
 afterEach(() => {
   cleanup();
   resetReviewSidebar();
   if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia);
 });
-
 /** Manuscript directory of the include-order fixture. */
 const ORDER_DIR = 'manuscripts/order';
 
@@ -135,7 +130,6 @@ const ORDER_ARTICLE = [
   ':::',
   '',
 ].join('\n');
-
 /**
  * Build a view thread anchored to one block file.
  *
@@ -158,7 +152,6 @@ function orderThread(id: string, file: string): ViewThread {
     comment: `${id} comment`,
   };
 }
-
 /**
  * Write the include-order fixture into a memory workspace.
  *
@@ -211,7 +204,6 @@ describe('ReviewSidebar overlay', () => {
     const chip = await screen.findByTestId('comments-chip');
     expect(chip).toHaveTextContent('Comments (0)');
     expect(screen.queryByTestId('review-sidebar')).toBeNull();
-
     fireEvent.click(chip);
 
     const sidebar = await screen.findByTestId('review-sidebar');
@@ -225,7 +217,6 @@ describe('ReviewSidebar overlay', () => {
   it('shares its open state through the store and closes from the close button', async () => {
     await renderView();
     expect(await screen.findByTestId('comments-chip')).toBeInTheDocument();
-
     act(() => openReviewSidebar());
     expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
 
@@ -243,12 +234,21 @@ describe('ReviewSidebar overlay', () => {
     const wrapper = screen.getByTestId('comments-chip-wrapper');
     expect(wrapper).toHaveStyle({ position: 'fixed', right: '1rem', bottom: '1rem' });
     expect(chip).toBeInTheDocument();
-
     fireEvent.click(chip);
 
     const sidebar = await screen.findByTestId('review-sidebar');
     expect(sidebar).toHaveStyle({ position: 'fixed', width: '100%' });
     expect(screen.queryByTestId('bottom-sheet')).toBeNull();
+  });
+});
+
+describe('ReviewSidebar layout', () => {
+  it('leaves scrolling to the review list instead of the sidebar aside', async () => {
+    await renderView();
+    act(() => openReviewSidebar());
+
+    const sidebar = await screen.findByTestId('review-sidebar');
+    expect(sidebar.style.overflowY).toBe('');
   });
 });
 

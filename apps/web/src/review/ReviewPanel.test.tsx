@@ -157,12 +157,10 @@ function translateY(element: HTMLElement): number {
 describe('ReviewPanel windowing', () => {
   it('renders fewer than 60 rows for 300 threads and later rows after scrolling', () => {
     const { scroller } = renderPanel(manyThreads(300));
-
     const first = renderedIds();
     expect(first.length).toBeLessThan(60);
     expect(first).toContain('t-0');
     expect(first).not.toContain('t-299');
-
     scrollTo(scroller, 300 * COMPACT_HEIGHT + 3 * HEADER_HEIGHT - VIEWPORT_HEIGHT);
 
     const later = renderedIds();
@@ -185,12 +183,10 @@ describe('ReviewPanel windowing', () => {
         viewportHeight={VIEWPORT_HEIGHT}
       />,
     );
-
     const card = document.querySelector('[data-thread-id="focused"]')?.parentElement as HTMLElement;
     const compact = document.querySelector('[data-thread-id="next"]')?.parentElement as HTMLElement;
     expect(card).not.toBeNull();
     expect(compact).not.toBeNull();
-
     await waitFor(() => expect(translateY(compact) - translateY(card)).toBe(CARD_HEIGHT));
   });
 });
@@ -202,7 +198,6 @@ describe('ReviewPanel compact rows', () => {
       thread({ id: 'delete', kind: 'suggestion', file: BLOCK_ORDER[1], start: 1, comment: '' }),
       thread({ id: 'comment', file: BLOCK_ORDER[2], start: 2, comment: 'Fix the typo' }),
     ]);
-
     const insert = document.querySelector('[data-thread-id="insert"]');
     expect(insert).toHaveTextContent('Insert "y"');
     expect(document.querySelector('[data-thread-id="comment"]')).toHaveTextContent('Fix the typo');
@@ -217,7 +212,6 @@ describe('ReviewPanel filters', () => {
       thread({ id: 'suggestion-1', kind: 'suggestion', file: BLOCK_ORDER[0], start: 4 }),
     ];
     renderPanel(threads);
-
     expect(renderedIds().sort()).toEqual(['comment-1', 'comment-2', 'suggestion-1']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Suggestions' }));
@@ -240,10 +234,8 @@ describe('ReviewPanel search', () => {
 
     fireEvent.change(search, { target: { value: 'TYPO' } });
     expect(renderedIds().sort()).toEqual(['comment-1', 'suggestion-1']);
-
     fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
     expect(renderedIds()).toEqual(['comment-1']);
-
     fireEvent.change(search, { target: { value: 'great' } });
     expect(renderedIds()).toEqual(['comment-2']);
   });
@@ -261,7 +253,6 @@ describe('ReviewPanel focus', () => {
         viewportHeight={VIEWPORT_HEIGHT}
       />,
     );
-
     await waitFor(() => expect(renderedIds()).toContain('t-299'));
     const row = document.querySelector('[data-thread-id="t-299"]');
     expect(row).toHaveAttribute('aria-current', 'true');
@@ -282,19 +273,28 @@ describe('ReviewPanel selection', () => {
         viewportHeight={VIEWPORT_HEIGHT}
       />,
     );
-
     fireEvent.click(screen.getByTestId('thread-card'));
     expect(selected).toEqual(['t-0']);
   });
 });
 
+describe('ReviewPanel layout', () => {
+  it('makes the review list the only scroller without inline height or border', () => {
+    const { scroller } = renderPanel([
+      thread({ id: 'layout', file: BLOCK_ORDER[0], start: 0 }),
+    ]);
+
+    expect(scroller.style.height).toBe('');
+    expect(scroller).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto');
+    expect(scroller.className).not.toMatch(/\bborder(-|\b)/);
+  });
+});
 describe('ReviewPanel progress', () => {
   it('shows the open and total thread counts', () => {
     const threads: Thread[] = Array.from({ length: 142 }, (_, index) =>
       thread({ id: `p-${index}`, state: index < 37 ? 'open' : 'resolved' }),
     );
     renderPanel(threads);
-
     expect(screen.getByTestId('review-progress')).toHaveTextContent('37 of 142 open');
   });
 });

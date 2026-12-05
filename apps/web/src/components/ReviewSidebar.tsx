@@ -270,12 +270,13 @@ export function ReviewSidebar({
             bottom: 0,
             width: narrow ? '100%' : '20rem',
             zIndex: 30,
-            overflowY: 'auto',
           }}
         >
           <SidebarHeader onClose={closeReviewSidebar} />
           {pending !== null ? <PendingComposer key={pendingKey(pending)} pending={pending} /> : null}
-          {injectPanelProps(children, { blockOrder, focusedThreadId, onSelect: selectThread })}
+          <div className="flex min-h-0 flex-1 flex-col">
+            {injectPanelProps(children, { blockOrder, focusedThreadId, onSelect: selectThread })}
+          </div>
         </aside>
       ) : null}
     </>
