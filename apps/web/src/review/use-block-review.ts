@@ -21,7 +21,7 @@ import { ReviewComposer } from './ReviewComposer';
 import { createReviewPlugin } from './review-decorations';
 import type { DraftItemInput } from './draft-store';
 import { captureEdit } from './suggest-capture';
-import { coalesceEdit } from './suggest-coalesce';
+import { authorOfItemId, coalesceEdit } from './suggest-coalesce';
 import type { CoalesceEdit, CoalesceItem } from './suggest-coalesce';
 import { createSuggestPlugin } from './suggest-plugin';
 import type { SuggestEdit } from './suggest-plugin';
@@ -109,8 +109,7 @@ function addSuggestion(runtime: SuggestRuntime, raw: CoalesceEdit): void {
   if (item === null || typeof item !== 'object') return;
   const entry = item as CoalesceItem;
   if (typeof entry.id !== 'string') return;
-  const cut = entry.id.lastIndexOf('-');
-  runtime.login = cut > 0 ? entry.id.slice(0, cut) : entry.id;
+  runtime.login = authorOfItemId(entry.id);
   runtime.items.push(entry);
   runtime.history.push({ kind: 'add', id: entry.id });
 }

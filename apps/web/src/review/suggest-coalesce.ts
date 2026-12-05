@@ -85,6 +85,19 @@ function cpLength(text: string): number {
   return toCodePoints(text).length;
 }
 
+/**
+ * Extract the author login from a draft item id (`<login>-<base36>`).
+ *
+ * An anonymous author has an empty login, so ids like `-k2f9ab` yield `''`.
+ *
+ * @param id - Draft item id.
+ * @returns Everything before the last `-`, or the id itself when it has none.
+ */
+export function authorOfItemId(id: string): string {
+  const cut = id.lastIndexOf('-');
+  return cut < 0 ? id : id.slice(0, cut);
+}
+
 /** Whether the edit belongs to the author's own suggestion items. */
 function isOwnSuggestion(item: CoalesceItem, login: string): boolean {
   return item.id.startsWith(`${login}-`) && typeof item.replace === 'string';
@@ -112,18 +125,7 @@ function gapBetween(item: CoalesceItem, edit: CoalesceEdit): number {
   return Math.max(0, itemStart - edit.end, edit.start - itemEnd);
 }
 
-/**
- * Reconstruct the union `exact` text from the item and the edit anchor.
- *
- * The edit anchor carries the base text of its own range, so any part of the
- * union outside the item range can be sliced from `edit.exact`.
- *
- * @param item - Existing suggestion being extended.
- * @param edit - New edit whose range touches the item.
- * @param start - Union start offset.
- * @param end - Union end offset.
- * @returns Base text at `[start, end)`.
- */
+/** Reconstruct the union `exact` text from the item and the edit anchor. */
 function mergeExact(
   item: CoalesceItem,
   edit: CoalesceEdit,
@@ -148,13 +150,7 @@ function mergeExact(
   return leading + itemExact + trailing;
 }
 
-/**
- * Merge the replacement text of an insertion into an existing suggestion.
- *
- * @param item - Existing suggestion being extended.
- * @param edit - Insertion edit whose point touches the item.
- * @returns The extended replacement text.
- */
+/** Merge the replacement text of an insertion into an existing suggestion. */
 function mergeInsertion(item: CoalesceItem, edit: CoalesceEdit): string {
   const itemReplace = item.replace ?? '';
   const itemStart = startOf(item);
@@ -169,16 +165,7 @@ function mergeInsertion(item: CoalesceItem, edit: CoalesceEdit): string {
   );
 }
 
-/**
- * Merge a deletion or replacement with an existing suggestion.
- *
- * Overlapping base ranges are composed so the later edit wins on the overlap
- * while the untouched parts of the earlier suggestion stay in place.
- *
- * @param item - Existing suggestion being extended.
- * @param edit - New edit whose range touches the item.
- * @returns The composed replacement text.
- */
+/** Merge a deletion or replacement, later edit winning on the overlap. */
 function mergeReplacement(item: CoalesceItem, edit: CoalesceEdit): string {
   const itemStart = startOf(item);
   const itemEnd = endOf(item);

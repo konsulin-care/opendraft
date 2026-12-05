@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CoalesceEdit, CoalesceItem } from './suggest-coalesce';
-import { coalesceEdit } from './suggest-coalesce';
+import { authorOfItemId, coalesceEdit } from './suggest-coalesce';
 
 /** Block file every fixture points at. */
 const FILE = 'blocks/_intro.qmd';
@@ -84,6 +84,33 @@ function editAwayFromSuggestion(): ReturnType<typeof coalesceEdit> {
   });
   return coalesceEdit([suggestion()], LOGIN, replaced);
 }
+
+describe('authorOfItemId', () => {
+  it('returns an empty login for an anonymous id', () => {
+    expect(authorOfItemId('-k2f9ab')).toBe('');
+  });
+
+  it('returns the login for a named id', () => {
+    expect(authorOfItemId('budi-k2f9ab')).toBe('budi');
+  });
+
+  it('extends an anonymous suggestion when the login is empty', () => {
+    const anonymous = suggestion({ id: '-k2f9ab' });
+    const typed = edit({
+      start: 11,
+      end: 11,
+      exact: '',
+      prefix: 'Hello world',
+      suffix: '!',
+      replace: '!',
+    });
+    expect(coalesceEdit([anonymous], '', typed)).toMatchObject({
+      kind: 'update',
+      id: '-k2f9ab',
+      patch: { replace: 'earth!' },
+    });
+  });
+});
 
 describe('coalesceEdit', () => {
   it('extends the replace text when typing next to an own suggestion', () => {
