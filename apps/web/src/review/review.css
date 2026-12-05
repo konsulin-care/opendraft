@@ -110,3 +110,30 @@
   border-left: 3px solid var(--od-suggesting-edge);
   padding-left: 0.75rem;
 }
+
+/*
+ * Read-only review diffs (proposal heads and "show my changes").
+ * plugin-diff renders its own accept/reject controls; this view is
+ * informational, so the root marker hides them.
+ */
+.od-diff-readonly .milkdown-diff-controls,
+.od-diff-readonly .milkdown-diff-controls-block,
+.od-diff-readonly .milkdown-diff-accept,
+.od-diff-readonly .milkdown-diff-reject {
+  display: none;
+}
+
+.od-diff-readonly .milkdown-diff-added {
+  color: var(--od-suggest-ins);
+  background-color: var(--od-suggest-ins-tint);
+  border-radius: 2px;
+  text-decoration: none;
+}
+
+.od-diff-readonly .milkdown-diff-removed {
+  color: var(--od-suggest-del);
+  background-color: var(--od-suggest-del-tint);
+  border-radius: 2px;
+  text-decoration: line-through;
+  text-decoration-color: var(--od-suggest-del);
+}
