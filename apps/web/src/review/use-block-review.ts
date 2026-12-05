@@ -11,29 +11,25 @@ import { editorViewCtx } from '@milkdown/kit/core';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import type { EditorView } from '@milkdown/kit/prose/view';
-import { cpToUtf16, toCodePoints, utf16ToCp } from '@opendraft/review';
+import { toCodePoints } from '@opendraft/review';
 import type { CapturedAnchor, Thread, ThreadItem } from '@opendraft/review';
 import { splitHeading } from '@opendraft/manuscript';
 
+import {
+  captureRange,
+  createActiveGutterPlugin,
+  docRanges,
+  flushRanges,
+} from './active-gutter';
+import type { CaptureSource, ReviewRawRange } from './active-gutter';
 import { createAnchorCache } from './anchor-cache';
 import { registerCommentHandler } from './comment-command';
-import { anchorFromCanonical } from './selection-anchor';
 import { useReviewContext } from './review-context';
 import { ReviewComposer } from './ReviewComposer';
-import { createReviewPlugin, setReviewRanges } from './review-decorations';
-import type { ReviewRange } from './review-decorations';
-import { buildSourceMap } from './source-map';
-import type { SourceMap } from './source-map';
+import { createReviewPlugin } from './review-decorations';
 import type { DraftItemInput } from './draft-store';
 
 const blockReviewKey = new PluginKey('od-block-review');
-
-interface RawRange {
-  threadId: string;
-  start: number;
-  end: number;
-  outdated: boolean;
-}
 
 /** Options of {@link useBlockReview}. */
 export interface UseBlockReviewOptions {
@@ -48,13 +44,12 @@ export interface UseBlockReviewResult {
   ui: ReactNode;
 }
 
-interface ReviewSync {
-  body: string;
-  rawText: string;
-  ranges: readonly RawRange[];
+interface ReviewSync extends CaptureSource {
+  ranges: readonly ReviewRawRange[];
   doc: PmNode | null;
   anchor: CapturedAnchor | null;
   setAnchor: (anchor: CapturedAnchor | null) => void;
+  setComposing: (composing: boolean) => void;
 }
 
 function useOptionalReview() {
@@ -70,11 +65,15 @@ function splitBlock(rawText: string): { body: string; headingCp: number } {
   return { body, headingCp: toCodePoints(rawText).length - toCodePoints(body).length };
 }
 
-function rawRanges(threads: readonly Thread[], file: string, rawText: string): RawRange[] {
+function rawRanges(
+  threads: readonly Thread[],
+  file: string,
+  rawText: string,
+): ReviewRawRange[] {
   const files = new Map([[file, rawText]]);
   const cache = createAnchorCache();
   const { headingCp } = splitBlock(rawText);
-  const ranges: RawRange[] = [];
+  const ranges: ReviewRawRange[] = [];
   for (const thread of threads) {
     if (thread.file !== file || thread.start === undefined) continue;
     const located = cache.get(thread as ThreadItem, files);
@@ -89,52 +88,11 @@ function rawRanges(threads: readonly Thread[], file: string, rawText: string): R
   return ranges;
 }
 
-function docPosition(map: SourceMap, offset: number, size: number): number {
-  let low = 0;
-  let high = size;
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    const mapped = map.toMarkdown(mid);
-    if (mapped !== null && mapped >= offset) high = mid;
-    else low = mid + 1;
-  }
-  return low;
-}
-
-function docRanges(doc: PmNode, body: string, ranges: readonly RawRange[]): ReviewRange[] {
-  const map = buildSourceMap(doc, body);
-  const size = doc.content.size;
-  const result: ReviewRange[] = [];
-  for (const range of ranges) {
-    if (range.start < 0 || range.end <= range.start) continue;
-    result.push({
-      threadId: range.threadId,
-      from: docPosition(map, cpToUtf16(body, range.start), size),
-      to: docPosition(map, cpToUtf16(body, range.end), size),
-      outdated: range.outdated,
-    });
-  }
-  return result;
-}
-
-function flushRanges(view: EditorView, body: string, ranges: readonly RawRange[]): void {
-  setReviewRanges(view, docRanges(view.state.doc, body, ranges));
-}
-
-function captureSelection(view: EditorView, body: string, rawText: string): CapturedAnchor | null {
+/** Anchor the current selection to raw text. */
+function captureSelection(view: EditorView, source: CaptureSource): CapturedAnchor | null {
   const { selection } = view.state;
   if (selection.empty) return null;
-  const map = buildSourceMap(view.state.doc, body);
-  const startMd = map.toMarkdown(selection.from);
-  const lastMd = map.toMarkdown(selection.to - 1);
-  if (startMd === null || lastMd === null) return null;
-  const endMd = lastMd + ((body.codePointAt(lastMd) ?? 0) > 0xffff ? 2 : 1);
-  return anchorFromCanonical({
-    canonical: body,
-    raw: rawText,
-    start: utf16ToCp(body, startMd),
-    end: utf16ToCp(body, endMd),
-  });
+  return captureRange(view, selection.from, selection.to, source);
 }
 
 function syncView(sync: ReviewSync, view: EditorView): void {
@@ -142,7 +100,7 @@ function syncView(sync: ReviewSync, view: EditorView): void {
     sync.doc = view.state.doc;
     flushRanges(view, sync.body, sync.ranges);
   }
-  const anchor = captureSelection(view, sync.body, sync.rawText);
+  const anchor = captureSelection(view, sync);
   const previous = sync.anchor;
   if (
     previous?.start === anchor?.start &&
@@ -167,19 +125,32 @@ function reviewUi(options: ReviewUiOptions): ReactNode {
   const { anchor, composing, file, onAdd, onCancel } = options;
   if (anchor === null) return null;
   const composer = composing
-    ? createElement(ReviewComposer, { key: 'composer', anchor: { file, ...anchor }, onAdd, onCancel })
+    ? createElement(ReviewComposer, {
+        key: 'composer',
+        anchor: { file, ...anchor },
+        onAdd,
+        onCancel,
+      })
     : null;
   return createElement('div', { 'data-testid': 'block-review-ui' }, composer);
 }
 
 function createSync(): ReviewSync {
-  return { body: '', rawText: '', ranges: [], doc: null, anchor: null, setAnchor: () => undefined };
+  return {
+    body: '',
+    rawText: '',
+    ranges: [],
+    doc: null,
+    anchor: null,
+    setAnchor: () => undefined,
+    setComposing: () => undefined,
+  };
 }
 
 interface ReviewSyncOptions {
   split: { body: string } | null;
   rawText: string | null;
-  ranges: readonly RawRange[];
+  ranges: readonly ReviewRawRange[];
   setAnchor: (anchor: CapturedAnchor | null) => void;
   setComposing: (composing: boolean) => void;
 }
@@ -194,7 +165,21 @@ function useReviewSync(options: ReviewSyncOptions): RefObject<ReviewSync> {
     setAnchor(next);
     if (next === null) setComposing(false);
   };
+  syncRef.current.setComposing = setComposing;
   return syncRef;
+}
+
+/** Build the gutter plugin that anchors a clicked paragraph to raw text. */
+function gutterPlugin(syncRef: RefObject<ReviewSync>): Plugin {
+  return createActiveGutterPlugin({
+    onComment: (view, paragraph) => {
+      const sync = syncRef.current;
+      const anchor = captureRange(view, paragraph.from, paragraph.to, sync);
+      if (anchor === null) return;
+      sync.setAnchor(anchor);
+      sync.setComposing(true);
+    },
+  });
 }
 
 interface ReviewPluginOptions {
@@ -221,7 +206,12 @@ function useReviewPlugin({ ready, editorRef, syncRef, key }: ReviewPluginOptions
       const initial = sync.body === '' ? [] : docRanges(view.state.doc, sync.body, sync.ranges);
       view.updateState(
         view.state.reconfigure({
-          plugins: [...view.state.plugins, createReviewPlugin(initial), plugin],
+          plugins: [
+            ...view.state.plugins,
+            createReviewPlugin(initial),
+            plugin,
+            gutterPlugin(syncRef),
+          ],
         }),
       );
       if (sync.body !== '') flushRanges(view, sync.body, sync.ranges);
