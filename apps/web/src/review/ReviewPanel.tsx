@@ -12,8 +12,10 @@ import type { CSSProperties, KeyboardEvent, UIEvent } from 'react';
 import { canDecide } from '@opendraft/review';
 import type { ReviewDecision } from '@opendraft/review';
 
+import { ReviewPanelControls } from './ReviewPanelControls';
 import { ThreadCard } from './ThreadCard';
 import { reduceReviewKey } from './review-keys';
+import { matchesThreadQuery } from './thread-search';
 import { GENERAL_GROUP, buildThreadView } from './thread-view';
 import type { ThreadFilter, ViewThread } from './thread-view';
 
@@ -40,7 +42,6 @@ export interface ReviewPanelProps {
   viewportHeight?: number;
 }
 
-const FILTERS: readonly ThreadFilter[] = ['open', 'suggestions', 'comments', 'mine', 'outdated', 'resolved'];
 const DEFAULT_ROW_HEIGHT = 96;
 const DEFAULT_HEADER_HEIGHT = 32;
 const DEFAULT_VIEWPORT_HEIGHT = 600;
@@ -53,9 +54,6 @@ const ROW =
 const ROW_AUTHOR = 'text-sm font-medium text-black';
 const ROW_STATE = 'rounded-full bg-gray-100 px-2 text-xs font-medium text-gray-700';
 const ROW_EXCERPT = 'truncate text-xs text-gray-600';
-const CHIP =
-  'rounded-full border border-gray-300 bg-white px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-100';
-const CHIP_ACTIVE = 'rounded-full border border-black bg-black px-2 py-0.5 text-xs font-medium text-white';
 const PROGRESS = 'text-xs font-medium text-gray-600';
 
 /** One positioned row of the flattened list. */
@@ -178,23 +176,6 @@ function decider(threads: readonly ViewThread[], me: string, canPush: boolean) {
     return canDecide({ login: me, canPush }, { author: thread.author, kind: thread.kind }, decision);
   };
 }
-function FilterChips({ filter, onChange }: { filter: ThreadFilter; onChange: (filter: ThreadFilter) => void }) {
-  return (
-    <div className="flex flex-wrap gap-1">
-      {FILTERS.map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={filter === value}
-          className={filter === value ? CHIP_ACTIVE : CHIP}
-          onClick={() => onChange(value)}
-        >
-          {value.charAt(0).toUpperCase() + value.slice(1)}
-        </button>
-      ))}
-    </div>
-  );
-}
 function ThreadRow(props: {
   thread: ViewThread;
   focused: boolean;
@@ -268,9 +249,14 @@ export function ReviewPanel({
   viewportHeight,
 }: ReviewPanelProps) {
   const [filter, setFilter] = useState<ThreadFilter>(initialFilter);
+  const [query, setQuery] = useState('');
+  const searched = useMemo(
+    () => threads.filter((thread) => matchesThreadQuery(thread, query)),
+    [threads, query],
+  );
   const view = useMemo(
-    () => buildThreadView(threads, { filter, me, blockOrder }),
-    [threads, filter, me, blockOrder],
+    () => buildThreadView(searched, { filter, me, blockOrder }),
+    [searched, filter, me, blockOrder],
   );
   const { rows, total } = useMemo(() => buildRows(view.groups, rowHeight, headerHeight), [view, rowHeight, headerHeight]);
   const scroll = usePanelScroll(viewportHeight);
@@ -284,7 +270,12 @@ export function ReviewPanel({
   });
   return (
     <section className="flex flex-col gap-2" aria-label="Review threads">
-      <FilterChips filter={filter} onChange={setFilter} />
+      <ReviewPanelControls
+        filter={filter}
+        onFilterChange={setFilter}
+        query={query}
+        onQueryChange={setQuery}
+      />
       <p data-testid="review-progress" className={PROGRESS}>
         {view.counts.open} of {view.counts.total} open
       </p>

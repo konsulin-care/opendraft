@@ -31,6 +31,8 @@ interface ThreadSpec {
   file?: string;
   start?: number;
   state?: ThreadState;
+  comment?: string;
+  replace?: string;
 }
 
 /** Build a view thread with defaults for the fields a test does not care about. */
@@ -49,6 +51,8 @@ function thread(spec: ThreadSpec): ViewThread {
     result.start = spec.start;
     result.end = spec.start + 1;
   }
+  if (spec.comment !== undefined) result.comment = spec.comment;
+  if (spec.replace !== undefined) result.replace = spec.replace;
   return result;
 }
 
@@ -126,6 +130,27 @@ describe('ReviewPanel filters', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
     expect(renderedIds().sort()).toEqual(['comment-1', 'comment-2']);
+  });
+});
+
+describe('ReviewPanel search', () => {
+  it('narrows the list to matching threads within the active filter chip', () => {
+    const threads: ViewThread[] = [
+      thread({ id: 'comment-1', kind: 'comment', comment: 'Fix the typo' }),
+      thread({ id: 'comment-2', kind: 'comment', comment: 'Great intro' }),
+      thread({ id: 'suggestion-1', kind: 'suggestion', file: BLOCK_ORDER[0], start: 4, replace: 'Fix the typo' }),
+    ];
+    renderPanel(threads);
+    const search = screen.getByRole('searchbox', { name: 'Search comments and suggestions' });
+
+    fireEvent.change(search, { target: { value: 'TYPO' } });
+    expect(renderedIds().sort()).toEqual(['comment-1', 'suggestion-1']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
+    expect(renderedIds()).toEqual(['comment-1']);
+
+    fireEvent.change(search, { target: { value: 'great' } });
+    expect(renderedIds()).toEqual(['comment-2']);
   });
 });
 
