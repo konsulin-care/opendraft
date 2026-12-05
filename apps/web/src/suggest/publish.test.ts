@@ -11,6 +11,7 @@ import { fileDigest } from './file-diff';
 import {
   PUBLISH_BRANCH,
   PUBLISH_COMMIT_MESSAGE,
+  PUBLISH_SESSION_COMMIT_MESSAGE,
   publishProject,
 } from './publish';
 import type { PublishProjectDeps, PublishTarget } from './publish';
@@ -71,6 +72,25 @@ async function seedWorkspace(workspace: MemoryWorkspace): Promise<void> {
   await workspace.writeFile('notes.txt', 'not part of a manuscript\n');
 }
 
+/** Local draft authored under the reserved `_local` handle. */
+const DRAFT = JSON.stringify({
+  version: 1,
+  items: [
+    {
+      id: '_local-abcd',
+      file: 'article.qmd',
+      start: 0,
+      end: 7,
+      exact: '# Paper',
+      replace: '# Better Paper',
+      at: '2026-01-01T00:00:00Z',
+    },
+  ],
+  replies: [],
+  decisions: [],
+});
+const DRAFT_PATH = 'manuscripts/paper/_review/.draft.json';
+
 /** Expected GitHub source of a published public project. */
 function expectedSource(): ProjectSourceGitHub {
   return {
@@ -100,6 +120,7 @@ describe('publishProject', () => {
       visibility: 'public',
     });
     expect(deps.initRepo).toHaveBeenCalledWith('project-1', PUBLISH_BRANCH);
+    expect(deps.commitFiles).toHaveBeenCalledTimes(1);
 
     const [fs, dir, commit] = vi.mocked(deps.commitFiles).mock.calls[0];
     expect([fs, dir]).toEqual(['fs', '/repo']);
@@ -124,6 +145,53 @@ describe('publishProject', () => {
 
     expect(result).toEqual(expectedSource());
     expect(source).toHaveBeenCalledWith('project-1', expectedSource());
+  });
+});
+
+describe('publishProject review drafts', () => {
+  it('commits the promoted session file in a second commit based on the first sha', async () => {
+    const commitFiles = vi
+      .fn()
+      .mockResolvedValueOnce('first-sha')
+      .mockResolvedValueOnce('second-sha');
+    const { deps, workspace } = makeDeps({ commitFiles });
+    await seedWorkspace(workspace);
+    await workspace.writeFile(DRAFT_PATH, DRAFT);
+
+    const result = await publishProject('project-1', TARGET, deps);
+
+    expect(commitFiles).toHaveBeenCalledTimes(2);
+    const second = vi.mocked(commitFiles).mock.calls[1][2];
+    expect(second).toMatchObject({
+      branch: PUBLISH_BRANCH,
+      message: PUBLISH_SESSION_COMMIT_MESSAGE,
+    });
+    const [sessionPath, session] = [...second.files.entries()][0];
+    expect(sessionPath).toMatch(
+      /^manuscripts\/paper\/_review\/\d{8}-\d{6}-octocat\.yml$/,
+    );
+    expect(session).toContain('base: first-sha');
+    expect(session).toContain('octocat-abcd');
+    expect(session).not.toContain('_local-abcd');
+    expect(result.syncedSha).toBe('second-sha');
+  });
+
+  it('writes the session to the workspace and removes the local draft', async () => {
+    const commitFiles = vi
+      .fn()
+      .mockResolvedValueOnce('first-sha')
+      .mockResolvedValueOnce('second-sha');
+    const { deps, workspace } = makeDeps({ commitFiles });
+    await seedWorkspace(workspace);
+    await workspace.writeFile(DRAFT_PATH, DRAFT);
+
+    await publishProject('project-1', TARGET, deps);
+
+    const sessionPath = [...vi.mocked(commitFiles).mock.calls[1][2].files.keys()][0];
+    expect(await workspace.readFile(sessionPath)).toBe(
+      vi.mocked(commitFiles).mock.calls[1][2].files.get(sessionPath),
+    );
+    expect(await workspace.readFile(DRAFT_PATH)).toBeNull();
   });
 });
 

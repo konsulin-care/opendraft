@@ -1,11 +1,7 @@
 /**
- * Publish a local project as a new GitHub repository.
- *
- * The repository is created through the BFF, a persistent project repository is
- * initialized on `main`, every suggestion-scoped workspace file becomes the
- * first commit, and that commit is pushed directly to the default branch. The
- * only direct default-branch push is this initial publish; later drafts always
- * live on `od-<login>/...` branches.
+ * Publish a local project as a new GitHub repository: the first commit imports
+ * every suggestion-scoped workspace file, local review drafts are promoted in a
+ * second commit, then the branch is pushed straight to `main`.
  */
 
 import type {
@@ -13,6 +9,7 @@ import type {
   ProjectSourceGitHub,
   WorkspaceAdapter,
 } from '@opendraft/workspace';
+import { serializeSession } from '@opendraft/review';
 import type {
   BffSession,
   CreateRepoInput,
@@ -20,6 +17,8 @@ import type {
 } from '../github/bff-client';
 import { BffError } from '../github/bff-client';
 import { author } from '../reader/convert';
+import type { PromoteLocalDraftInput } from '../review/local-sessions';
+import { promoteLocalDraft } from '../review/local-sessions';
 import { fileDigest, isSuggestionPath } from './file-diff';
 
 /** Branch that receives the first commit of a published project. */
@@ -28,43 +27,37 @@ export const PUBLISH_BRANCH = 'main';
 /** Commit message of the initial manuscript import. */
 export const PUBLISH_COMMIT_MESSAGE = 'Initial OpenDraft manuscript';
 
+/** Commit message of the promoted local review sessions. */
+export const PUBLISH_SESSION_COMMIT_MESSAGE = 'docs: import local review sessions';
+
+/** Matches a manuscript's local review draft. */
+const DRAFT_PATH_RE = /^manuscripts\/([^/]+)\/_review\/\.draft\.json$/;
+
 /** Target repository chosen in the publish dialog. */
 export interface PublishTarget {
-  /** Owner login receiving the repository. */
   owner: string;
-  /** Whether the owner is the signed-in user rather than an organization. */
   ownerIsUser: boolean;
-  /** Repository name. */
   name: string;
-  /** Whether the repository is private. */
   private: boolean;
 }
 
 /** Persistent repository opened for the first commit. */
 export interface PublishRepo {
-  /** Git filesystem client. */
   fs: unknown;
-  /** Repository working directory. */
   dir: string;
 }
 
 /** Commit request handed to the injected commit operation. */
 export interface PublishCommitOptions {
-  /** Branch that receives the commit. */
   branch: string;
-  /** Repository-relative paths and their contents. */
   files: Map<string, string>;
-  /** Commit message. */
   message: string;
-  /** Commit author identity. */
   author: { name: string; email: string };
 }
 
 /** Registry operations needed by {@link publishProject}. */
 export interface PublishRegistry {
-  /** Read an existing project record. */
   get: (id: string) => Promise<ProjectRecord | undefined>;
-  /** Replace the project source after publishing. */
   setSource: (
     id: string,
     source: ProjectSourceGitHub,
@@ -73,34 +66,36 @@ export interface PublishRegistry {
 
 /** Injected dependencies of {@link publishProject}. */
 export interface PublishProjectDeps {
-  /** Project registry used to load and update the project. */
   registry: PublishRegistry;
-  /** Open the workspace of a project id. */
   getWorkspace: (id: string) => Promise<WorkspaceAdapter>;
-  /** Create the repository through the BFF. */
   createRepo: (input: CreateRepoInput) => Promise<CreateRepoResult>;
-  /** Initialize the project's persistent repository on a branch. */
   initRepo: (projectId: string, branch: string) => Promise<PublishRepo>;
-  /** Write files onto a branch and commit them. */
   commitFiles: (
     fs: unknown,
     dir: string,
     opts: PublishCommitOptions,
   ) => Promise<string>;
-  /** Push a local branch to a relay URL. */
   push: (fs: unknown, dir: string, url: string, branch: string) => Promise<void>;
-  /** Build the relay URL of the created repository. */
   relayUrl: (owner: string, repo: string) => string;
-  /** Signed-in viewer used as the commit author. */
   session: BffSession;
 }
 
-/**
- * Read the suggestion-scoped files of a workspace.
- *
- * @param workspace - Project workspace.
- * @returns Map of repository-relative path to content.
- */
+/** A local review draft found in the workspace. */
+interface LocalDraft {
+  manuscriptDir: string;
+  path: string;
+  draft: PromoteLocalDraftInput;
+}
+
+/** Context of the second, session commit. */
+interface SessionContext {
+  repo: PublishRepo;
+  workspace: WorkspaceAdapter;
+  files: Map<string, string>;
+  firstSha: string;
+  deps: PublishProjectDeps;
+}
+
 async function readScopedFiles(
   workspace: WorkspaceAdapter,
 ): Promise<Map<string, string>> {
@@ -115,14 +110,6 @@ async function readScopedFiles(
   return files;
 }
 
-/**
- * Create the repository, translating a permission failure into plain language.
- *
- * @param target - Owner and name of the new repository.
- * @param deps - Injected repository creation.
- * @returns The created repository answer.
- * @throws Error with an actionable message when the viewer cannot create repos.
- */
 async function createRepository(
   target: PublishTarget,
   deps: PublishProjectDeps,
@@ -144,14 +131,6 @@ async function createRepository(
   }
 }
 
-/**
- * Build the GitHub source of a freshly published project.
- *
- * @param target - Owner, name and visibility chosen at publish time.
- * @param syncedSha - Commit pushed to the default branch.
- * @param files - Scoped files used for the per-file digest.
- * @returns The source stored on the project record.
- */
 function buildSource(
   target: PublishTarget,
   syncedSha: string,
@@ -175,13 +154,69 @@ function buildSource(
   };
 }
 
+function parseDraft(raw: string | null): PromoteLocalDraftInput | null {
+  if (raw === null) return null;
+  try {
+    const draft = JSON.parse(raw) as PromoteLocalDraftInput;
+    return Array.isArray(draft.items) && draft.items.length > 0 ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readDrafts(workspace: WorkspaceAdapter): Promise<LocalDraft[]> {
+  const drafts: LocalDraft[] = [];
+
+  for (const path of await workspace.listAll()) {
+    const match = DRAFT_PATH_RE.exec(path);
+    if (match === null) continue;
+    const draft = parseDraft(await workspace.readFile(path));
+    if (draft === null) continue;
+    drafts.push({ manuscriptDir: `manuscripts/${match[1]}`, path, draft });
+  }
+
+  return drafts;
+}
+
+async function commitReviewSessions(ctx: SessionContext): Promise<string> {
+  const { repo, workspace, files, firstSha, deps } = ctx;
+  const drafts = await readDrafts(workspace);
+  if (drafts.length === 0) return firstSha;
+
+  const now = new Date();
+  const sessions = new Map<string, string>();
+  for (const { manuscriptDir, draft } of drafts) {
+    const promoted = promoteLocalDraft(draft, {
+      login: deps.session.login,
+      base: firstSha,
+      now,
+      manuscriptDir,
+    });
+    sessions.set(promoted.path, serializeSession(promoted.session));
+  }
+
+  const sha = await deps.commitFiles(repo.fs, repo.dir, {
+    branch: PUBLISH_BRANCH,
+    files: sessions,
+    message: PUBLISH_SESSION_COMMIT_MESSAGE,
+    author: author(deps.session),
+  });
+  for (const [path, content] of sessions) {
+    await workspace.writeFile(path, content);
+    files.set(path, content);
+  }
+  for (const { path } of drafts) await workspace.deleteFile(path);
+  return sha;
+}
+
 /**
  * Publish a local project as a new GitHub repository.
  *
  * Repository creation happens first, so a permission or naming failure leaves
  * the project untouched. The first commit contains every suggestion-scoped
- * workspace file and is pushed straight to `main`; the project source then
- * points at its own repository.
+ * workspace file, local review drafts are promoted in a second commit, and the
+ * branch is pushed straight to `main`; the project source then points at its
+ * own repository.
  *
  * @param projectId - Local project to publish.
  * @param target - Owner, name and visibility of the new repository.
@@ -200,12 +235,21 @@ export async function publishProject(
   await createRepository(target, deps);
 
   const repo = await deps.initRepo(projectId, PUBLISH_BRANCH);
-  const files = await readScopedFiles(await deps.getWorkspace(projectId));
-  const sha = await deps.commitFiles(repo.fs, repo.dir, {
+  const workspace = await deps.getWorkspace(projectId);
+  const files = await readScopedFiles(workspace);
+  const firstSha = await deps.commitFiles(repo.fs, repo.dir, {
     branch: PUBLISH_BRANCH,
     files,
     message: PUBLISH_COMMIT_MESSAGE,
     author: author(deps.session),
+  });
+
+  const syncedSha = await commitReviewSessions({
+    repo,
+    workspace,
+    files,
+    firstSha,
+    deps,
   });
   await deps.push(
     repo.fs,
@@ -213,8 +257,7 @@ export async function publishProject(
     deps.relayUrl(target.owner, target.name),
     PUBLISH_BRANCH,
   );
-
-  const source = buildSource(target, sha, files);
+  const source = buildSource(target, syncedSha, files);
   await deps.registry.setSource(projectId, source);
   return source;
 }
