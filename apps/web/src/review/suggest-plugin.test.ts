@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { EditorState } from '@milkdown/kit/prose/state';
+import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
+import type { Transaction } from '@milkdown/kit/prose/state';
 import { Schema, Slice } from '@milkdown/kit/prose/model';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import type { EditorView } from '@milkdown/kit/prose/view';
 
-import { createSuggestPlugin } from './suggest-plugin';
+import { createSuggestPlugin, suggestKey } from './suggest-plugin';
 import type { SuggestPluginOptions } from './suggest-plugin';
 
 const schema = new Schema({
@@ -19,6 +20,7 @@ const schema = new Schema({
     citation: { group: 'block', atom: true },
     math: { group: 'block', atom: true },
   },
+  marks: { strong: {} },
 });
 
 /** Build a document with one paragraph plus every custom node type. */
@@ -33,52 +35,98 @@ function buildDoc(): PmNode {
   ]);
 }
 
-/** Create plugin, state and callback spies for one test. */
-function setup(
-  isSuggesting: SuggestPluginOptions['isSuggesting'],
-  doc = buildDoc(),
-) {
-  const onEdit = vi.fn();
-  const onBlocked = vi.fn();
-  const plugin = createSuggestPlugin({ isSuggesting, onEdit, onBlocked });
-  const state = EditorState.create({ doc, plugins: [plugin] });
-  const view = { state, dispatch: vi.fn() } as unknown as EditorView;
-  return { plugin, state, view, onEdit, onBlocked };
+/** Build a one-paragraph document. */
+function oneParagraph(): PmNode {
+  return schema.nodes.doc.create(null, [
+    schema.nodes.paragraph.create(null, [schema.text('Hello world')]),
+  ]);
 }
 
-/** Arguments shared by the plugin prop helpers. */
-interface PluginCall {
-  /** Plugin built by `createSuggestPlugin`. */
+/** Build a two-paragraph document. */
+function twoParagraphs(): PmNode {
+  return schema.nodes.doc.create(null, [
+    schema.nodes.paragraph.create(null, [schema.text('Hello')]),
+    schema.nodes.paragraph.create(null, [schema.text('Second')]),
+  ]);
+}
+
+/** A mutable view whose dispatch really applies transactions to its state. */
+interface Harness {
+  /** Plugin under test. */
   plugin: ReturnType<typeof createSuggestPlugin>;
-  /** Editor view handed to the prop handler. */
+  /** Fake editor view sharing the live state. */
   view: EditorView;
+  /** Blocked-edit spy. */
+  onBlocked: ReturnType<typeof vi.fn>;
+  /** Every dispatched transaction, in order. */
+  transactions: Transaction[];
+}
+
+/** Create plugin, live state and a dispatching fake view for one test. */
+function makeView(
+  isSuggesting: SuggestPluginOptions['isSuggesting'],
+  doc: PmNode = buildDoc(),
+): Harness {
+  const onBlocked = vi.fn();
+  const plugin = createSuggestPlugin({ isSuggesting, onBlocked });
+  let state = EditorState.create({ doc, plugins: [plugin] });
+  const transactions: Transaction[] = [];
+  const view = {
+    get state() {
+      return state;
+    },
+    composing: false,
+    dispatch(tr: Transaction) {
+      transactions.push(tr);
+      state = state.apply(tr);
+    },
+    endOfTextblock(direction: string) {
+      const { $from } = state.selection;
+      if (direction === 'backward') return $from.parentOffset === 0;
+      if (direction === 'forward') return $from.parentOffset === $from.parent.content.size;
+      return false;
+    },
+  } as unknown as EditorView;
+  return { plugin, view, onBlocked, transactions };
+}
+
+/** Move the selection without changing the document. */
+function select(view: EditorView, from: number, to = from): void {
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
 }
 
 /** Call the plugin's text-input prop. */
 function typeText(
-  { plugin, view }: PluginCall,
+  { plugin, view }: Harness,
   from: number,
   to: number,
   text: string,
 ): boolean {
   const handler = plugin.props!.handleTextInput!;
-  const deflt = () => view.state.tr;
-  return handler.call(plugin, view, from, to, text, deflt) === true;
+  return handler.call(plugin, view, from, to, text, () => view.state.tr) === true;
 }
 
 /** Call the plugin's paste prop with plain text on the clipboard. */
-function pasteText({ plugin, view }: PluginCall, text: string): boolean {
-  const event = {
-    clipboardData: { getData: () => text },
-  } as unknown as ClipboardEvent;
+function pasteText({ plugin, view }: Harness, text: string): boolean {
+  const event = { clipboardData: { getData: () => text } } as unknown as ClipboardEvent;
   const handler = plugin.props!.handlePaste!;
   return handler.call(plugin, view, event, Slice.empty) === true;
 }
 
 /** Call the plugin's keydown prop for one key. */
-function pressKey({ plugin, view }: PluginCall, key: string): boolean {
+function pressKey({ plugin, view }: Harness, key: string): boolean {
   const handler = plugin.props!.handleKeyDown!;
   return handler.call(plugin, view, { key } as KeyboardEvent) === true;
+}
+
+/** Whether any inline node in the given subtree carries a strong mark. */
+function hasStrongMark(node: PmNode): boolean {
+  let found = false;
+  node.descendants((child) => {
+    if (child.marks.some((mark) => mark.type.name === 'strong')) found = true;
+    return !found;
+  });
+  return found;
 }
 
 /** Find the start position of the first node with the given type name. */
@@ -96,83 +144,91 @@ function positionOf(doc: PmNode, name: string): number {
   return found;
 }
 
-describe('createSuggestPlugin — Suggesting mode', () => {
-  it('reports one raw edit for typed text and leaves the document unchanged', () => {
-    const { plugin, state, view, onEdit } = setup(() => true);
-    const before = state.doc;
+describe('createSuggestPlugin — Suggesting typing', () => {
+  it('inserts typed characters in order, leaves the caret after them and tags each transaction', () => {
+    const harness = makeView(() => true);
+    select(harness.view, 6);
 
-    const handled = typeText({ plugin, view }, 6, 6, 'X');
+    for (const char of 'abc') {
+      const from = harness.view.state.selection.from;
+      expect(typeText(harness, from, from, char)).toBe(true);
+    }
 
-    expect(handled).toBe(true);
-    expect(onEdit).toHaveBeenCalledTimes(1);
-    expect(onEdit).toHaveBeenCalledWith({
-      from: 6,
-      to: 6,
-      text: 'X',
-      kind: 'insert',
-    });
-    expect(view.state.doc).toBe(before);
-    expect(view.state.doc.textContent).toBe(before.textContent);
+    expect(harness.view.state.doc.firstChild!.textContent).toBe('Helloabc world');
+    expect(harness.view.state.selection.from).toBe(9);
+    const changed = harness.transactions.filter((tr) => tr.docChanged);
+    expect(changed).toHaveLength(3);
+    for (const tr of changed) expect(tr.getMeta(suggestKey)).toBe(true);
+  });
+
+  it('keeps typed markdown characters literal without creating a strong mark', () => {
+    const harness = makeView(() => true);
+    select(harness.view, 6);
+
+    for (const char of '**x**') {
+      const from = harness.view.state.selection.from;
+      expect(typeText(harness, from, from, char)).toBe(true);
+    }
+
+    const paragraph = harness.view.state.doc.firstChild!;
+    expect(paragraph.textContent).toBe('Hello**x** world');
+    expect(hasStrongMark(paragraph)).toBe(false);
   });
 });
 
-describe('createSuggestPlugin — Suggesting transactions and paste', () => {
-  it('filters document-changing transactions while suggesting', () => {
-    const { plugin, state } = setup(true);
-    const tr = state.tr.insertText('X', 6, 6);
+describe('createSuggestPlugin — Suggesting keys and paste', () => {
+  it('splits a paragraph on Enter', () => {
+    const harness = makeView(() => true, oneParagraph());
+    select(harness.view, 6);
 
-    expect(plugin.spec.filterTransaction!(tr, state)).toBe(false);
+    expect(pressKey(harness, 'Enter')).toBe(true);
+    expect(harness.view.state.doc.childCount).toBe(2);
+    expect(harness.view.state.doc.firstChild!.textContent).toBe('Hello');
+    expect(harness.view.state.doc.lastChild!.textContent).toBe(' world');
   });
 
-  it('reports plain-text paste as one replacement edit', () => {
-    const { plugin, view, onEdit } = setup(true);
+  it('joins paragraphs when Backspace is pressed at a paragraph start', () => {
+    const harness = makeView(() => true, twoParagraphs());
+    const secondStart = harness.view.state.doc.child(0).nodeSize + 1;
+    select(harness.view, secondStart);
 
-    const handled = pasteText({ plugin, view }, 'pasted');
+    expect(pressKey(harness, 'Backspace')).toBe(true);
+    expect(harness.view.state.doc.childCount).toBe(1);
+    expect(harness.view.state.doc.textContent).toBe('HelloSecond');
+  });
 
-    expect(handled).toBe(true);
-    expect(onEdit).toHaveBeenCalledWith({
-      from: view.state.selection.from,
-      to: view.state.selection.to,
-      text: 'pasted',
-      kind: 'insert',
-    });
+  it('inserts normalised plain text on paste', () => {
+    const harness = makeView(() => true);
+    select(harness.view, 6);
+
+    expect(pasteText(harness, 'a\r\nb')).toBe(true);
+    expect(harness.view.state.doc.firstChild!.textContent).toBe('Helloa\nb world');
+    expect(harness.transactions.filter((tr) => tr.docChanged)[0]!.getMeta(suggestKey)).toBe(true);
   });
 });
 
-describe('createSuggestPlugin — Suggesting keys', () => {
-  it('reports Enter as a paragraph split and Backspace/Delete as deletions', () => {
-    const { plugin, view, onEdit } = setup(true);
+describe('createSuggestPlugin — filters', () => {
+  it('filters untagged changes while suggesting but lets history through', () => {
+    const harness = makeView(() => true);
+    const plain = harness.view.state.tr.insertText('X', 6, 6);
+    const history = harness.view.state.tr.insertText('X', 6, 6).setMeta('history$', {});
 
-    expect(pressKey({ plugin, view }, 'Enter')).toBe(true);
-    expect(onEdit).toHaveBeenNthCalledWith(1, {
-      from: 1,
-      to: 1,
-      text: '\n\n',
-      kind: 'insert',
-    });
-
-    expect(pressKey({ plugin, view }, 'Backspace')).toBe(false);
-    expect(pressKey({ plugin, view }, 'Delete')).toBe(true);
-    expect(onEdit).toHaveBeenLastCalledWith({
-      from: 1,
-      to: 2,
-      text: '',
-      kind: 'delete',
-    });
+    expect(harness.plugin.spec.filterTransaction!(plain, harness.view.state)).toBe(false);
+    expect(harness.plugin.spec.filterTransaction!(history, harness.view.state)).toBe(true);
   });
 });
 
 describe('createSuggestPlugin — Editing mode', () => {
   it('passes transactions through unchanged and does not report edits', () => {
-    const { plugin, state, view, onEdit, onBlocked } = setup(false);
-    const tr = state.tr.insertText('X', 6, 6);
+    const harness = makeView(false);
+    const tr = harness.view.state.tr.insertText('X', 6, 6);
 
-    expect(plugin.spec.filterTransaction!(tr, state)).toBe(true);
-    expect(typeText({ plugin, view }, 6, 6, 'X')).toBe(false);
-    expect(pressKey({ plugin, view }, 'Enter')).toBe(false);
-    expect(pasteText({ plugin, view }, 'pasted')).toBe(false);
-    expect(onEdit).not.toHaveBeenCalled();
-    expect(onBlocked).not.toHaveBeenCalled();
+    expect(harness.plugin.spec.filterTransaction!(tr, harness.view.state)).toBe(true);
+    expect(typeText(harness, 6, 6, 'X')).toBe(false);
+    expect(pressKey(harness, 'Enter')).toBe(false);
+    expect(pasteText(harness, 'pasted')).toBe(false);
+    expect(harness.transactions).toHaveLength(0);
+    expect(harness.onBlocked).not.toHaveBeenCalled();
   });
 });
 
@@ -181,21 +237,17 @@ describe('createSuggestPlugin — blocked custom nodes', () => {
 
   for (const name of blocked) {
     it(`blocks edits touching a ${name} node and changes nothing`, () => {
-      const { plugin, view, onEdit, onBlocked } = setup(true);
-      const pos = positionOf(view.state.doc, name);
-      const before = view.state.doc;
+      const harness = makeView(() => true);
+      const pos = positionOf(harness.view.state.doc, name);
+      const before = harness.view.state.doc;
 
-      const handled = typeText({ plugin, view }, pos, pos + 1, 'x');
+      const handled = typeText(harness, pos, pos + 1, 'x');
 
       expect(handled).toBe(true);
-      expect(onEdit).not.toHaveBeenCalled();
-      expect(onBlocked).toHaveBeenCalledTimes(1);
-      expect(onBlocked).toHaveBeenCalledWith({
-        from: pos,
-        to: pos + 1,
-        node: name,
-      });
-      expect(view.state.doc).toBe(before);
+      expect(harness.onBlocked).toHaveBeenCalledTimes(1);
+      expect(harness.onBlocked).toHaveBeenCalledWith({ from: pos, to: pos + 1, node: name });
+      expect(harness.view.state.doc).toBe(before);
+      expect(harness.transactions).toHaveLength(0);
     });
   }
 });
