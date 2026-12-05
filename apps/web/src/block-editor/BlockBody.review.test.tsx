@@ -6,16 +6,18 @@
  * selected quote. No standalone Comment button renders under the block.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { editorViewCtx } from '@milkdown/kit/core';
 import { TextSelection } from '@milkdown/kit/prose/state';
+import type { EditorView } from '@milkdown/kit/prose/view';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import { captureAnchor, serializeSession, toCodePoints } from '@opendraft/review';
 
 import { getActiveBlockEditor } from '../caret-mode-switch';
 import { triggerComment } from '../review/comment-command';
 import { createMemoryDraftStorage } from '../review/draft-store';
+import { setEditorMode } from '../review/editor-mode';
 import { ReviewProvider } from '../review/review-context';
 import { BlockBody } from './BlockBody';
 import { DIR, installBlockBodyHarness, uninstallBlockBodyHarness } from './block-body-harness';
@@ -49,7 +51,10 @@ const SESSION = serializeSession({
 });
 
 beforeEach(installBlockBodyHarness);
-afterEach(uninstallBlockBodyHarness);
+afterEach(() => {
+  setEditorMode('editing');
+  uninstallBlockBodyHarness();
+});
 
 /**
  * Render a block body inside a review provider seeded with the session.
@@ -124,6 +129,30 @@ function selectQuote(quote: string): void {
   });
 }
 
+/**
+ * Type one character at the end of the fixture paragraph through the editor's
+ * text-input path.
+ *
+ * @param char - Character to insert as a suggestion.
+ */
+function typeAtEnd(char: string): void {
+  const editor = getActiveBlockEditor();
+  if (editor === undefined) throw new Error('no block editor registered');
+  editor.action((ctx) => {
+    const view: EditorView = ctx.get(editorViewCtx);
+    let at = -1;
+    view.state.doc.descendants((node, pos) => {
+      const text = node.text ?? '';
+      const index = text.indexOf('Body text.');
+      if (node.isText && index >= 0 && at < 0) at = pos + index + 'Body text.'.length;
+      return true;
+    });
+    if (at < 0) throw new Error('fixture text not found');
+    view.someProp('handleTextInput', (handler) =>
+      handler(view, at, at, char, () => view.state.tr));
+  });
+}
+
 describe('BlockBody review decorations', () => {
   it('renders an anchored thread text with class od-thread', async () => {
     await mountReviewBody(true);
@@ -135,6 +164,30 @@ describe('BlockBody review decorations', () => {
       expect(marks.length).toBe(1);
       expect(marks[0]).toHaveTextContent(QUOTE);
     }, { timeout: 10000 });
+  }, 20000);
+});
+
+describe('BlockBody review suggestion decorations', () => {
+  it('renders typed Suggesting-mode text in an od-suggest-ins widget', async () => {
+    await mountReviewBody(false);
+    await waitForSurface();
+    await act(async () => setEditorMode('suggesting'));
+
+    await act(async () => typeAtEnd('X'));
+
+    await waitFor(() => {
+      const widget = document.querySelector(
+        '[data-testid="block-body-editor"] .ProseMirror .od-suggest-ins',
+      );
+      expect(widget).not.toBeNull();
+      expect(widget).toHaveTextContent('X');
+    }, { timeout: 10000 });
+
+    const editor = getActiveBlockEditor();
+    if (editor === undefined) throw new Error('no block editor registered');
+    editor.action((ctx) => {
+      expect(ctx.get(editorViewCtx).state.doc.textContent).not.toContain('X');
+    });
   }, 20000);
 });
 

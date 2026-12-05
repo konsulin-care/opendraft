@@ -8,12 +8,11 @@ import { editorViewCtx } from '@milkdown/kit/core';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import type { EditorView } from '@milkdown/kit/prose/view';
-import { toCodePoints } from '@opendraft/review';
-import type { CapturedAnchor, Thread, ThreadItem } from '@opendraft/review';
-import { splitHeading } from '@opendraft/manuscript';
+import type { CapturedAnchor } from '@opendraft/review';
 import { captureRange, createActiveGutterPlugin, docRanges, flushRanges } from './active-gutter';
 import type { CaptureSource, ReviewRawRange } from './active-gutter';
-import { createAnchorCache } from './anchor-cache';
+import { rawRanges, splitBlock, flushSuggestions, suggestionPositions, suggestionRawRanges } from './block-ranges';
+import type { SuggestionRawRange } from './block-ranges';
 import { registerCommentHandler } from './comment-command';
 import { useEditorMode } from './editor-mode';
 import type { EditorMode } from './editor-mode';
@@ -37,30 +36,13 @@ export interface UseBlockReviewOptions {
 /** Result of {@link useBlockReview}. */
 export interface UseBlockReviewResult { ui: ReactNode; }
 interface ReviewSync extends CaptureSource {
-  ranges: readonly ReviewRawRange[]; doc: PmNode | null; anchor: CapturedAnchor | null;
+  ranges: readonly ReviewRawRange[]; suggestions: readonly SuggestionRawRange[];
+  doc: PmNode | null; anchor: CapturedAnchor | null;
   setAnchor: (anchor: CapturedAnchor | null) => void;
   setComposing: (composing: boolean) => void;
 }
 function useOptionalReview() {
   try { return useReviewContext(); } catch { return null; }
-}
-function splitBlock(rawText: string) {
-  const body = splitHeading(rawText).body;
-  return { body, headingCp: toCodePoints(rawText).length - toCodePoints(body).length };
-}
-function rawRanges(threads: readonly Thread[], file: string, rawText: string): ReviewRawRange[] {
-  const files = new Map([[file, rawText]]);
-  const cache = createAnchorCache();
-  const { headingCp } = splitBlock(rawText);
-  const ranges: ReviewRawRange[] = [];
-  for (const thread of threads) {
-    if (thread.file !== file || thread.start === undefined) continue;
-    const located = cache.get(thread as ThreadItem, files);
-    if (located.start === undefined || located.end === undefined) continue;
-    ranges.push({ threadId: thread.id, start: located.start - headingCp,
-      end: located.end - headingCp, outdated: located.status !== 'in-place' });
-  }
-  return ranges;
 }
 function captureSelection(view: EditorView, source: CaptureSource): CapturedAnchor | null {
   const { selection } = view.state;
@@ -70,6 +52,7 @@ function syncView(sync: ReviewSync, view: EditorView): void {
   if (sync.doc !== view.state.doc) {
     sync.doc = view.state.doc;
     flushRanges(view, sync.body, sync.ranges);
+    flushSuggestions(view, sync.body, sync.suggestions);
   }
   const anchor = captureSelection(view, sync);
   const previous = sync.anchor;
@@ -178,17 +161,19 @@ function suggestKeysPlugin(runtimeRef: RefObject<SuggestRuntime>): Plugin {
   });
 }
 interface ReviewSyncOptions {
-  split: { body: string } | null; rawText: string | null; ranges: readonly ReviewRawRange[];
+  split: { body: string } | null; rawText: string | null;
+  ranges: readonly ReviewRawRange[]; suggestions: readonly SuggestionRawRange[];
   setAnchor: (anchor: CapturedAnchor | null) => void;
   setComposing: (composing: boolean) => void;
 }
 function useReviewSync(options: ReviewSyncOptions): RefObject<ReviewSync> {
-  const { split, rawText, ranges, setAnchor, setComposing } = options;
-  const syncRef = useRef<ReviewSync>({ body: '', rawText: '', ranges: [], doc: null, anchor: null,
-    setAnchor: () => undefined, setComposing: () => undefined });
+  const { split, rawText, ranges, suggestions, setAnchor, setComposing } = options;
+  const syncRef = useRef<ReviewSync>({ body: '', rawText: '', ranges: [], suggestions: [],
+    doc: null, anchor: null, setAnchor: () => undefined, setComposing: () => undefined });
   syncRef.current.body = split?.body ?? '';
   syncRef.current.rawText = rawText ?? '';
   syncRef.current.ranges = ranges;
+  syncRef.current.suggestions = suggestions;
   syncRef.current.setAnchor = (next) => { setAnchor(next); if (next === null) setComposing(false); };
   syncRef.current.setComposing = setComposing;
   return syncRef;
@@ -220,10 +205,13 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
       const view = ctx.get(editorViewCtx);
       sync.doc = view.state.doc;
       const initial = sync.body === '' ? [] : docRanges(view.state.doc, sync.body, sync.ranges);
+      const initialSuggestions = sync.body === ''
+        ? []
+        : suggestionPositions(view.state.doc, sync.body, sync.suggestions);
       view.updateState(view.state.reconfigure({
         plugins: [
           ...view.state.plugins,
-          createReviewPlugin(initial),
+          createReviewPlugin(initial, [], null, initialSuggestions),
           plugin,
           gutterPlugin(syncRef),
           createSuggestPlugin({
@@ -234,7 +222,10 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
           suggestKeysPlugin(suggestRef),
         ],
       }));
-      if (sync.body !== '') flushRanges(view, sync.body, sync.ranges);
+      if (sync.body !== '') {
+        flushRanges(view, sync.body, sync.ranges);
+        flushSuggestions(view, sync.body, sync.suggestions);
+      }
     });
     return () => { sync.doc = null; sync.anchor = null; syncRef.current.setAnchor(null); };
   }, [ready, editorRef, syncRef, suggestRef]);
@@ -243,7 +234,11 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
     const editor = editorRef.current;
     const sync = syncRef.current;
     if (editor === null || sync.body === '') return;
-    editor.action((ctx) => flushRanges(ctx.get(editorViewCtx), sync.body, sync.ranges));
+    editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      flushRanges(view, sync.body, sync.ranges);
+      flushSuggestions(view, sync.body, sync.suggestions);
+    });
   }, [key, ready, editorRef, syncRef]);
 }
 
@@ -257,12 +252,16 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   const [composing, setComposing] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const split = useMemo(() => (rawText === null ? null : splitBlock(rawText)), [rawText]);
+  const suggestRef = useRef<SuggestRuntime>(createSuggestRuntime());
+  const runtime = suggestRef.current;
+  const viewer = runtime.login;
   const ranges = useMemo(
     () => (rawText === null || !showComments ? [] : rawRanges(threads, file, rawText)),
     [threads, file, rawText, showComments]);
-  const syncRef = useReviewSync({ split, rawText, ranges, setAnchor, setComposing });
-  const suggestRef = useRef<SuggestRuntime>(createSuggestRuntime());
-  const runtime = suggestRef.current;
+  const suggestions = useMemo(
+    () => (rawText === null ? [] : suggestionRawRanges(threads, file, rawText, viewer)),
+    [threads, file, rawText, viewer]);
+  const syncRef = useReviewSync({ split, rawText, ranges, suggestions, setAnchor, setComposing });
   runtime.enabled = review !== null && rawText !== null && split !== null && split.body !== '';
   runtime.mode = mode;
   runtime.body = split?.body ?? '';
@@ -272,7 +271,8 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   runtime.bump = (id) => { void review?.stageDecision(id, null); };
   runtime.toggleMode = toggleMode;
   runtime.onBlocked = () => setBlocked(true);
-  const key = ranges.map((range) => `${range.threadId}:${range.start}:${range.end}`).join('|');
+  const key = ranges.map((range) => `${range.threadId}:${range.start}:${range.end}`).join('|')
+    + suggestions.map((range) => `~${range.threadId}:${range.start}:${range.end}:${range.own}`).join('|');
   useReviewPlugin({ ready, editorRef, syncRef, suggestRef, key });
   useEffect(() => {
     if (!ready) return undefined;
