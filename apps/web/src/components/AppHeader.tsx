@@ -218,7 +218,9 @@ export function AppHeader(props: AppHeaderProps) {
       subtitle={props.source ? <RepoSubtitle {...repoSubtitle(props.source)} /> : undefined}
       action={
         <div className="flex min-w-0 items-center gap-1.5">
-          {props.status?.draftLabel ? <DraftStateChip label={props.status.draftLabel} /> : null}
+          {props.status?.draftLabel ? (
+            <DraftStateChip status={props.status} saveStatus={props.saveStatus} />
+          ) : null}
           {props.action}
         </div>
       }

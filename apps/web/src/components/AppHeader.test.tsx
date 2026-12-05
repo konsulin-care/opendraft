@@ -6,6 +6,7 @@ import type { AppHeaderProps } from './AppHeader';
 import type { ProjectSource } from '@opendraft/workspace';
 import type { BffSession } from '../github/bff-client';
 import { APP_BAR_HEIGHT } from './app-bar-layout';
+import { setEditorMode, setEditorShowComments } from '../review/editor-mode';
 
 const LOCAL_SOURCE: ProjectSource = { kind: 'local' };
 
@@ -65,6 +66,8 @@ function hasAncestorClass(element: Element | null, className: string): boolean {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  setEditorMode('editing');
+  setEditorShowComments(true);
 });
 
 describe('AppHeader save status', () => {
@@ -194,12 +197,26 @@ describe('AppHeader details panel disclosure', () => {
   });
 });
 describe('AppHeader draft state chip', () => {
-  it('shows the draft chip before the action slot', () => {
+  it('shows the mode-only chip before the action slot and the draft status in its menu', () => {
     renderHeader({ action: <button type="button">Submit</button>, status: { draftLabel: 'Draft', attention: false } });
     const chip = screen.getByTestId('draft-state');
     const action = screen.getByRole('button', { name: 'Submit' });
-    expect(chip.textContent).toBe('Draft');
+    expect(chip.textContent).toBe('Editing');
     expect(chip.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(chip);
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Editing' })).toBeDefined();
+    expect(within(menu).getByRole('menuitem', { name: 'Suggesting' })).toBeDefined();
+    expect(within(menu).getByRole('switch', { name: 'Show comments' })).toBeDefined();
+    expect(within(menu).getByTestId('draft-state-status').textContent).toBe('Draft');
+  });
+  it('marks an attention draft with an amber dot', () => {
+    renderHeader({ status: { draftLabel: 'Revision needed', attention: true } });
+    expect(screen.getByTestId('draft-state-dot').className).toContain('amber');
+  });
+  it('marks a save error with a red dot', () => {
+    renderHeader({ saveStatus: 'error', status: { draftLabel: 'Draft', attention: false } });
+    expect(screen.getByTestId('draft-state-dot').className).toContain('red');
   });
   it('renders no chip without a draft label', () => {
     renderHeader({ status: { draftLabel: '', attention: false } });
