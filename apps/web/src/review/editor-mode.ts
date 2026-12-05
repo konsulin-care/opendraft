@@ -1,0 +1,157 @@
+/**
+ * Shared review mode store for the header, keyboard bar, details panel and
+ * editors.
+ *
+ * The mode is held in a tiny module-level external store so every surface
+ * subscribes to the same value through {@link useEditorMode}. The store is
+ * deliberately independent of React context: the editor, the reader and the
+ * mobile keyboard bar live in different subtrees that must agree on one mode.
+ */
+
+import { useSyncExternalStore } from 'react';
+
+/** Review mode of the current surface. */
+export type EditorMode = 'editing' | 'suggesting' | 'commenting';
+
+/** Surface that asks for its default mode. */
+export interface DefaultModeOptions {
+  /** Editor (own draft) or read-only reader. */
+  surface: 'editor' | 'reader';
+  /** Whether the current user may push to the repository. */
+  canPush: boolean;
+}
+
+/** State and actions returned by {@link useEditorMode}. */
+export interface EditorModeState {
+  /** Current mode shared by every subscriber. */
+  mode: EditorMode;
+  /** Replace the mode. */
+  setMode: (mode: EditorMode) => void;
+  /** Flip between editing and suggesting. */
+  toggleMode: () => void;
+  /** Whether review highlights and bubbles are visible. */
+  showComments: boolean;
+  /** Show or hide all review comments. */
+  setShowComments: (value: boolean) => void;
+}
+
+let currentMode: EditorMode = 'editing';
+let currentShowComments = true;
+
+const listeners = new Set<() => void>();
+
+/**
+ * Notify every subscriber that the store changed.
+ *
+ * @returns Nothing.
+ */
+function emit(): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+/**
+ * Subscribe to store changes for {@link useSyncExternalStore}.
+ *
+ * @param listener - Callback invoked after every change.
+ * @returns Unsubscribe function.
+ */
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/**
+ * Read the current mode snapshot.
+ *
+ * @returns The shared mode.
+ */
+function getMode(): EditorMode {
+  return currentMode;
+}
+
+/**
+ * Read the current show-comments snapshot.
+ *
+ * @returns Whether comments are visible.
+ */
+function getShowComments(): boolean {
+  return currentShowComments;
+}
+
+/**
+ * Pick the mode a surface starts in.
+ *
+ * The editor always edits. A reader without push access starts in suggesting
+ * mode because suggestions are the only actionable review input; a reader who
+ * can push starts in commenting mode, where suggesting is not offered.
+ *
+ * @param options - Surface and push permission of the current user.
+ * @returns The default mode for that surface.
+ */
+export function defaultMode({ surface, canPush }: DefaultModeOptions): EditorMode {
+  if (surface === 'editor') {
+    return 'editing';
+  }
+  return canPush ? 'commenting' : 'suggesting';
+}
+
+/**
+ * Replace the shared mode.
+ *
+ * @param mode - Mode every subscriber should see.
+ * @returns Nothing.
+ */
+export function setEditorMode(mode: EditorMode): void {
+  if (mode === currentMode) {
+    return;
+  }
+  currentMode = mode;
+  emit();
+}
+
+/**
+ * Flip between editing and suggesting.
+ *
+ * Commenting is read-only, so toggling from it falls back to suggesting.
+ *
+ * @returns Nothing.
+ */
+export function toggleEditorMode(): void {
+  setEditorMode(currentMode === 'editing' ? 'suggesting' : 'editing');
+}
+
+/**
+ * Show or hide review comments for every subscriber.
+ *
+ * @param value - Whether comments should be visible.
+ * @returns Nothing.
+ */
+export function setEditorShowComments(value: boolean): void {
+  if (value === currentShowComments) {
+    return;
+  }
+  currentShowComments = value;
+  emit();
+}
+
+/**
+ * Subscribe to the shared review mode and comment visibility.
+ *
+ * @returns Current mode, its setters and the show-comments switch.
+ */
+export function useEditorMode(): EditorModeState {
+  const mode = useSyncExternalStore(subscribe, getMode, getMode);
+  const showComments = useSyncExternalStore(subscribe, getShowComments, getShowComments);
+
+  return {
+    mode,
+    setMode: setEditorMode,
+    toggleMode: toggleEditorMode,
+    showComments,
+    setShowComments: setEditorShowComments,
+  };
+}
