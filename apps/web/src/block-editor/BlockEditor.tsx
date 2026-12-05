@@ -18,7 +18,7 @@ import { EmptyState } from './EmptyState';
 import type { SectionDraft } from './SectionPicker';
 import { useBlocks } from './use-blocks';
 import type { BlockEntry } from './use-blocks';
-import { useCollapseState } from './use-collapse-state';
+import { registerBlockFiles, useCollapseState } from './use-collapse-state';
 import { useReadOnly } from './read-only-context';
 import { requestFocusForShort } from '../caret-mode-switch';
 import { useCrossrefIndex } from '../crossref/use-crossref-index';
@@ -83,9 +83,15 @@ type BlockFiles = Record<string, string>;
  * @param ws - Workspace holding the manuscript.
  * @param dir - Manuscript directory, e.g. `manuscripts/demo`.
  * @param shorts - Short names currently in the assembly.
+ * @param projectKey - Project key scoping the shared collapse file registry.
  * @returns Short name → file name map; empty before the first load.
  */
-function useBlockFiles(ws: WorkspaceAdapter, dir: string, shorts: string[]): BlockFiles {
+function useBlockFiles(
+  ws: WorkspaceAdapter,
+  dir: string,
+  shorts: string[],
+  projectKey: string,
+): BlockFiles {
   const [files, setFiles] = useState<BlockFiles>({});
   const key = shorts.join('\n');
   useEffect(() => {
@@ -104,6 +110,9 @@ function useBlockFiles(ws: WorkspaceAdapter, dir: string, shorts: string[]): Blo
       stale = true;
     };
   }, [ws, dir, key]);
+  useEffect(() => {
+    registerBlockFiles(projectKey, files);
+  }, [projectKey, files]);
   return files;
 }
 
@@ -239,7 +248,7 @@ export function BlockEditor({ ws, dir, projectKey }: BlockEditorProps) {
   const readOnly = useReadOnly();
   const { loading, blocks, createBlock, deleteBlock, setTitle } = useBlocks(ws, dir);
   const shorts = blocks.map((block) => block.short);
-  const files = useBlockFiles(ws, dir, shorts);
+  const files = useBlockFiles(ws, dir, shorts, projectKey);
   const crossrefs = useCrossrefIndex(ws, dir, shorts);
   const { isCollapsed, toggle } = useCollapseState(projectKey, shorts);
   const [addingAt, setAddingAt] = useState<number | null>(null);
