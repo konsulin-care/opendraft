@@ -82,6 +82,9 @@ describe('ReviewComposer anchor levels', () => {
     expect(items[0]?.exact).toBeUndefined();
   });
 
+});
+
+describe('ReviewComposer block-level comments', () => {
   it('adds a block-level comment when the anchor has only a file', async () => {
     const { store } = await renderComposer({ file: 'blocks/_intro.qmd' });
 
@@ -93,9 +96,14 @@ describe('ReviewComposer anchor levels', () => {
     const items = store.items();
     expect(items[0]?.file).toBe('blocks/_intro.qmd');
     expect(items[0]?.start).toBeUndefined();
+    expect(items[0]?.end).toBeUndefined();
     expect(items[0]?.exact).toBeUndefined();
+    expect(items[0]?.prefix).toBeUndefined();
+    expect(items[0]?.suffix).toBeUndefined();
   });
+});
 
+describe('ReviewComposer insertion points', () => {
   it('adds an insertion point when the anchor has an empty exact text', async () => {
     const { store } = await renderComposer({
       file: 'blocks/_intro.qmd',
