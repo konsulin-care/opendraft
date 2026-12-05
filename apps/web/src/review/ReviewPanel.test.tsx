@@ -24,13 +24,8 @@ interface ThreadSpec {
 }
 function thread(spec: ThreadSpec): ViewThread {
   const result: ViewThread = {
-    id: spec.id,
-    author: spec.author ?? 'budi',
-    kind: spec.kind ?? 'comment',
-    base: BASE,
-    at: '2026-11-27T10:00:00Z',
-    state: spec.state ?? 'open',
-    replies: [],
+    id: spec.id, author: spec.author ?? 'budi', kind: spec.kind ?? 'comment', base: BASE,
+    at: '2026-11-27T10:00:00Z', state: spec.state ?? 'open', replies: [],
   };
   if (spec.file !== undefined) result.file = spec.file;
   if (spec.start !== undefined) {
@@ -66,46 +61,33 @@ function measuredHeight(element: HTMLElement): number {
       return 0;
   }
 }
-const ORIGINAL = {
-  rect: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect'),
-  offset: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight'),
-  client: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight'),
-  scrollHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight'),
-  scrollTo: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo'),
-};
+type PropName = 'getBoundingClientRect' | 'offsetHeight' | 'clientHeight' | 'scrollHeight' | 'scrollTo';
+const PROPS: PropName[] = ['getBoundingClientRect', 'offsetHeight', 'clientHeight', 'scrollHeight', 'scrollTo']; // all stubbed props
+const ORIGINAL = new Map(PROPS.map((name) => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)]));
+function defineProp(name: PropName, descriptor: PropertyDescriptor): void {
+  Object.defineProperty(HTMLElement.prototype, name, { configurable: true, ...descriptor });
+}
 function stubMeasurements(): void {
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-    configurable: true,
-    get(this: HTMLElement) {
-      return measuredHeight(this);
-    },
-  });
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-    configurable: true,
+  defineProp('offsetHeight', { get(this: HTMLElement) { return measuredHeight(this); } });
+  defineProp('clientHeight', {
     get(this: HTMLElement) {
       return this.getAttribute('data-testid') === 'review-list' ? VIEWPORT_HEIGHT : 0;
     },
   });
-  Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
-    configurable: true,
+  defineProp('getBoundingClientRect', {
     value(this: HTMLElement): DOMRect {
       const height = measuredHeight(this);
-      return {
-        width: 320, height, top: 0, left: 0, right: 320, bottom: height, x: 0, y: 0,
-        toJSON: () => ({}),
-      } as DOMRect;
+      return { width: 320, height, top: 0, left: 0, right: 320, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
     },
   });
-  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
-    configurable: true,
+  defineProp('scrollHeight', {
     get(this: HTMLElement) {
       if (this.getAttribute('data-testid') !== 'review-list') return 0;
       const sizer = this.firstElementChild as HTMLElement | null;
       return Number.parseInt(sizer?.style.height ?? '0', 10);
     },
   });
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
-    configurable: true,
+  defineProp('scrollTo', {
     value(this: HTMLElement, options?: ScrollToOptions | number): void {
       if (typeof options === 'object' && options !== null && options.top !== undefined) {
         this.scrollTop = options.top;
@@ -115,18 +97,12 @@ function stubMeasurements(): void {
   });
 }
 function restoreMeasurements(): void {
-  if (ORIGINAL.rect) Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', ORIGINAL.rect);
-  if (ORIGINAL.offset) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', ORIGINAL.offset);
-  if (ORIGINAL.client) Object.defineProperty(HTMLElement.prototype, 'clientHeight', ORIGINAL.client);
-  if (ORIGINAL.scrollHeight) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', ORIGINAL.scrollHeight);
-  if (ORIGINAL.scrollTo) Object.defineProperty(HTMLElement.prototype, 'scrollTo', ORIGINAL.scrollTo);
+  for (const [name, descriptor] of ORIGINAL) {
+    if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+  }
 }
-beforeEach(() => {
-  stubMeasurements();
-});
-afterEach(() => {
-  restoreMeasurements();
-});
+beforeEach(stubMeasurements);
+afterEach(restoreMeasurements);
 function renderPanel(threads: readonly ViewThread[]) {
   const view = render(
     <ReviewPanel
@@ -148,12 +124,10 @@ function renderedIds(): string[] {
     (row) => row.getAttribute('data-thread-id') ?? '',
   );
 }
-
 function translateY(element: HTMLElement): number {
   const match = /translateY\((-?[\d.]+)px\)/.exec(element.style.transform);
   return match === null ? Number.NaN : Number(match[1]);
 }
-
 describe('ReviewPanel windowing', () => {
   it('renders fewer than 60 rows for 300 threads and later rows after scrolling', () => {
     const { scroller } = renderPanel(manyThreads(300));
@@ -162,13 +136,11 @@ describe('ReviewPanel windowing', () => {
     expect(first).toContain('t-0');
     expect(first).not.toContain('t-299');
     scrollTo(scroller, 300 * COMPACT_HEIGHT + 3 * HEADER_HEIGHT - VIEWPORT_HEIGHT);
-
     const later = renderedIds();
     expect(later.length).toBeLessThan(60);
     expect(later).toContain('t-299');
     expect(later).not.toContain('t-0');
   });
-
   it('positions a compact row below a measured focused card', async () => {
     render(
       <ReviewPanel
@@ -185,12 +157,10 @@ describe('ReviewPanel windowing', () => {
     );
     const card = document.querySelector('[data-thread-id="focused"]')?.parentElement as HTMLElement;
     const compact = document.querySelector('[data-thread-id="next"]')?.parentElement as HTMLElement;
-    expect(card).not.toBeNull();
-    expect(compact).not.toBeNull();
+    expect(card).not.toBeNull(); expect(compact).not.toBeNull();
     await waitFor(() => expect(translateY(compact) - translateY(card)).toBe(CARD_HEIGHT));
   });
 });
-
 describe('ReviewPanel compact rows', () => {
   it('shows the summarizeThread text of compact thread rows', () => {
     renderPanel([
@@ -203,7 +173,6 @@ describe('ReviewPanel compact rows', () => {
     expect(document.querySelector('[data-thread-id="comment"]')).toHaveTextContent('Fix the typo');
   });
 });
-
 describe('ReviewPanel filters', () => {
   it('lists only the threads of the pressed filter chip', () => {
     const threads: ViewThread[] = [
@@ -213,15 +182,12 @@ describe('ReviewPanel filters', () => {
     ];
     renderPanel(threads);
     expect(renderedIds().sort()).toEqual(['comment-1', 'comment-2', 'suggestion-1']);
-
     fireEvent.click(screen.getByRole('button', { name: 'Suggestions' }));
     expect(renderedIds()).toEqual(['suggestion-1']);
-
     fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
     expect(renderedIds().sort()).toEqual(['comment-1', 'comment-2']);
   });
 });
-
 describe('ReviewPanel search', () => {
   it('narrows the list to matching threads within the active filter chip', () => {
     const threads: ViewThread[] = [
@@ -231,7 +197,6 @@ describe('ReviewPanel search', () => {
     ];
     renderPanel(threads);
     const search = screen.getByRole('searchbox', { name: 'Search comments and suggestions' });
-
     fireEvent.change(search, { target: { value: 'TYPO' } });
     expect(renderedIds().sort()).toEqual(['comment-1', 'suggestion-1']);
     fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
@@ -240,7 +205,6 @@ describe('ReviewPanel search', () => {
     expect(renderedIds()).toEqual(['comment-2']);
   });
 });
-
 describe('ReviewPanel focus', () => {
   it('renders the row of a deeply focused thread with aria-current', async () => {
     render(
@@ -258,7 +222,6 @@ describe('ReviewPanel focus', () => {
     expect(row).toHaveAttribute('aria-current', 'true');
   });
 });
-
 describe('ReviewPanel selection', () => {
   it('calls onSelect with the thread id when its card is clicked', () => {
     const selected: string[] = [];
@@ -277,13 +240,9 @@ describe('ReviewPanel selection', () => {
     expect(selected).toEqual(['t-0']);
   });
 });
-
 describe('ReviewPanel layout', () => {
   it('makes the review list the only scroller without inline height or border', () => {
-    const { scroller } = renderPanel([
-      thread({ id: 'layout', file: BLOCK_ORDER[0], start: 0 }),
-    ]);
-
+    const { scroller } = renderPanel([thread({ id: 'layout', file: BLOCK_ORDER[0], start: 0 })]);
     expect(scroller.style.height).toBe('');
     expect(scroller).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto');
     expect(scroller.className).not.toMatch(/\bborder(-|\b)/);
@@ -296,5 +255,45 @@ describe('ReviewPanel progress', () => {
     );
     renderPanel(threads);
     expect(screen.getByTestId('review-progress')).toHaveTextContent('37 of 142 open');
+  });
+});
+describe('ReviewPanel group collapse', () => {
+  const grouped: ViewThread[] = [
+    thread({ id: 'intro-1', file: BLOCK_ORDER[0], start: 0 }),
+    thread({ id: 'intro-2', file: BLOCK_ORDER[0], start: 1 }),
+    thread({ id: 'middle-1', file: BLOCK_ORDER[1], start: 2 }),
+  ];
+  it('renders collapsible headers with the stripped label and open count', () => {
+    renderPanel(grouped); const headers = screen.getAllByTestId('thread-group-header');
+    expect(headers[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(headers[0]).toHaveTextContent('intro');
+    expect(headers[0]).toHaveTextContent('2');
+    expect(headers[1]).toHaveTextContent('middle');
+    fireEvent.click(headers[0]!);
+    expect(headers[0]).toHaveAttribute('aria-expanded', 'false');
+    expect(renderedIds()).toEqual(['middle-1']);
+    fireEvent.click(headers[0]!);
+    expect(headers[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(renderedIds().sort()).toEqual(['intro-1', 'intro-2', 'middle-1']);
+  });
+  it('keeps the progress counts unchanged when a group collapses', () => {
+    renderPanel(grouped); const progress = screen.getByTestId('review-progress').textContent;
+    fireEvent.click(screen.getAllByTestId('thread-group-header')[0]!);
+    expect(screen.getByTestId('review-progress').textContent).toBe(progress);
+  });
+  it('moves keyboard focus past the threads of a collapsed group', () => {
+    renderPanel([
+      thread({ id: 'intro-1', file: BLOCK_ORDER[0], start: 0 }),
+      thread({ id: 'intro-2', file: BLOCK_ORDER[0], start: 1 }),
+      thread({ id: 'middle-1', file: BLOCK_ORDER[1], start: 2 }),
+      thread({ id: 'end-1', file: BLOCK_ORDER[2], start: 3 }),
+    ]);
+    fireEvent.click(document.querySelector('[data-thread-id="intro-2"] [data-testid="thread-compact"]')!);
+    expect(document.querySelector('[data-thread-id="intro-2"]')).toHaveAttribute('aria-current', 'true');
+    const middle = screen.getAllByTestId('thread-group-header')[1]!;
+    fireEvent.click(middle);
+    const scroller = screen.getByTestId('review-list'); fireEvent.keyDown(scroller, { key: 'j' });
+    expect(document.querySelector('[data-thread-id="end-1"]')).toHaveAttribute('aria-current', 'true');
+    expect(document.querySelector('[data-thread-id="middle-1"]')).toBeNull();
   });
 });

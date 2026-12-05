@@ -7,25 +7,15 @@
  * the following rows down instead of overlapping them.
  */
 
-import { useMemo, useRef, useState } from 'react';
-import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
+import { ChevronRight } from 'lucide-react';
 import type { ReviewDecision } from '@opendraft/review';
 
 import { ReviewPanelControls } from './ReviewPanelControls';
 import { ThreadCard } from './ThreadCard';
-import { matchesThreadQuery } from './thread-search';
 import { summarizeThread } from './thread-summary';
-import { buildThreadView } from './thread-view';
-import type { ThreadFilter, ViewThread } from './thread-view';
-import {
-  buildPanelRows,
-  decider,
-  estimateRowSize,
-  rowIndexOfThread,
-  rowKey,
-  usePanelFocus,
-} from './review-panel-rows';
+import { usePanelModel } from './review-panel-rows';
 import type { PanelRow } from './review-panel-rows';
+import type { ThreadFilter, ViewThread } from './thread-view';
 
 /** Props of {@link ReviewPanel}. */
 export interface ReviewPanelProps {
@@ -47,10 +37,13 @@ export interface ReviewPanelProps {
   viewportHeight?: number;
 }
 
-const DEFAULT_VIEWPORT_HEIGHT = 600;
-const OVERSCAN = 8;
-const LIST = 'min-h-0 flex-1 overflow-y-auto bg-white';
-const HEADER = 'truncate text-xs font-semibold uppercase tracking-wide text-gray-500';
+const LIST = 'relative min-h-0 flex-1 overflow-y-auto bg-white';
+const HEADER =
+  'flex w-full items-center gap-1 bg-white px-1 py-1 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 hover:text-gray-800';
+const HEADER_LABEL = 'truncate';
+const HEADER_COUNT = 'rounded-full bg-gray-100 px-2 text-xs font-medium text-gray-700';
+const HEADER_CHEVRON = 'shrink-0 transition-transform';
+const PINNED = 'absolute left-0 right-0 top-0 z-10 border-b border-gray-100 bg-white';
 const ROW =
   'flex w-full items-baseline gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-left hover:bg-gray-50';
 const ROW_AUTHOR = 'text-sm font-medium text-black';
@@ -59,86 +52,34 @@ const ROW_EXCERPT = 'truncate text-xs text-gray-600';
 const PROGRESS = 'text-xs font-medium text-gray-600';
 const ITEM_STYLE = { position: 'absolute', top: 0, left: 0, right: 0 } as const;
 
-/** Options of {@link usePanelModel}. */
-interface ModelOptions {
-  threads: readonly ViewThread[];
-  me: string;
-  canPush: boolean;
-  blockOrder: readonly string[];
-  initialFilter: ThreadFilter;
-  focusedThreadId?: string | null;
-  onDecide?: (threadId: string, decision: ReviewDecision) => void;
-  viewportHeight?: number;
-}
-
-/** Options of {@link usePanelVirtualizer}. */
-interface VirtualOptions {
-  rows: readonly PanelRow[];
-  viewportHeight?: number;
-}
-
-/** Create the row virtualizer and its scroll element ref. */
-function usePanelVirtualizer(opts: VirtualOptions) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const v = useVirtualizer({
-    count: opts.rows.length,
-    getScrollElement: () => ref.current,
-    estimateSize: (index) => estimateRowSize(opts.rows[index]),
-    getItemKey: (index) => rowKey(opts.rows[index], index),
-    // jsdom reports a zero-height scroller; keep the configured viewport so
-    // rows still render there instead of collapsing the window to nothing.
-    observeElementRect: (instance, cb) => {
-      let first = true;
-      return observeElementRect(instance, (rect) => {
-        if (first && rect.height === 0) {
-          first = false;
-          cb({ width: rect.width > 0 ? rect.width : 320, height: opts.viewportHeight ?? DEFAULT_VIEWPORT_HEIGHT });
-          return;
-        }
-        first = false;
-        cb(rect);
-      });
-    },
-    measureElement: (element) => {
-      const measured = (element as HTMLElement).offsetHeight;
-      if (measured > 0) return measured;
-      return estimateRowSize(opts.rows[Number(element.getAttribute('data-index'))]);
-    },
-    overscan: OVERSCAN,
-    initialRect: { width: 320, height: opts.viewportHeight ?? DEFAULT_VIEWPORT_HEIGHT },
-  });
-  return { v, ref };
-}
-
-/** State, filtering, virtualization and focus of the review panel. */
-function usePanelModel(opts: ModelOptions) {
-  const [filter, setFilter] = useState<ThreadFilter>(opts.initialFilter);
-  const [query, setQuery] = useState('');
-  const searched = useMemo(
-    () => opts.threads.filter((thread) => matchesThreadQuery(thread, query)),
-    [opts.threads, query],
+/**
+ * Render a collapsible group header button.
+ *
+ * @param props - Header row and the collapse toggle.
+ * @returns The group header button with its label and open count.
+ */
+function GroupHeader(props: { row: PanelRow; onToggle: (groupKey: string) => void }) {
+  const { row, onToggle } = props;
+  const collapsed = row.collapsed === true;
+  return (
+    <button
+      type="button"
+      data-testid="thread-group-header"
+      aria-expanded={!collapsed}
+      className={HEADER}
+      onClick={() => {
+        if (row.groupKey !== undefined) onToggle(row.groupKey);
+      }}
+    >
+      <ChevronRight
+        aria-hidden="true"
+        size={14}
+        className={`${HEADER_CHEVRON} ${collapsed ? '' : 'rotate-90'}`}
+      />
+      <span data-testid="thread-group-label" className={HEADER_LABEL}>{row.label}</span>
+      <span data-testid="thread-group-count" className={HEADER_COUNT}>{row.openCount ?? 0}</span>
+    </button>
   );
-  const view = useMemo(
-    () => buildThreadView(searched, { filter, me: opts.me, blockOrder: opts.blockOrder }),
-    [searched, filter, opts.me, opts.blockOrder],
-  );
-  const rows = useMemo(() => buildPanelRows(view.groups), [view]);
-  const visibleIds = useMemo(
-    () => view.groups.flatMap((group) => group.threads.map((thread) => thread.id)),
-    [view],
-  );
-  const { v, ref } = usePanelVirtualizer({ rows, viewportHeight: opts.viewportHeight });
-  const focus = usePanelFocus({
-    visibleIds,
-    focusedThreadId: opts.focusedThreadId,
-    canDecideOn: decider(opts.threads, opts.me, opts.canPush),
-    onDecide: opts.onDecide,
-    scrollToThread: (threadId) => {
-      const index = rowIndexOfThread(rows, threadId);
-      if (index >= 0) v.scrollToIndex(index, { align: 'auto' });
-    },
-  });
-  return { filter, setFilter, query, setQuery, view, rows, v, focus, ref };
 }
 
 /**
@@ -172,10 +113,11 @@ function PanelItem(props: {
   onSelect?: (threadId: string) => void;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
   onFocus: (threadId: string) => void;
+  onToggle: (groupKey: string) => void;
 }) {
-  const { row, focused, me, canPush, onSelect, onDecide, onFocus } = props;
+  const { row, focused, me, canPush, onSelect, onDecide, onFocus, onToggle } = props;
   if (row.kind === 'header') {
-    return <h3 data-testid="thread-group-header" className={HEADER}>{row.label}</h3>;
+    return <GroupHeader row={row} onToggle={onToggle} />;
   }
   if (row.thread === undefined) return null;
   const thread = row.thread;
@@ -206,12 +148,29 @@ interface ListProps {
 }
 
 /**
+ * Find the group header to pin above the visible rows.
+ *
+ * @param model - Panel model with rows, virtualizer and scroll offset.
+ * @returns The header row of the group in view, or undefined when none.
+ */
+function pinnedHeader(model: ReturnType<typeof usePanelModel>): PanelRow | undefined {
+  const items = model.v.getVirtualItems();
+  const first = items.find((item) => item.end > (model.v.scrollOffset ?? 0)) ?? items[0];
+  if (first === undefined) return undefined;
+  let index = first.index;
+  while (index >= 0 && model.rows[index]?.kind !== 'header') index -= 1;
+  if (index < 0 || model.rows[index]?.kind === model.rows[first.index]?.kind) return undefined;
+  return model.rows[index];
+}
+
+/**
  * Render the scroll container and its virtualized rows.
  *
  * @param props - Panel model, viewer and callbacks.
  * @returns The virtualized thread list.
  */
 function PanelList({ model, me, canPush, onSelect, onDecide }: ListProps) {
+  const pinned = pinnedHeader(model);
   return (
     <div
       ref={model.ref}
@@ -241,11 +200,21 @@ function PanelList({ model, me, canPush, onSelect, onDecide }: ListProps) {
                 onSelect={onSelect}
                 onDecide={onDecide}
                 onFocus={model.focus.setFocusId}
+                onToggle={model.toggleGroup}
               />
             </div>
           );
         })}
       </div>
+      {pinned === undefined ? null : (
+        <div
+          data-testid="thread-group-pinned"
+          className={PINNED}
+          style={{ top: model.v.scrollOffset ?? 0 }}
+        >
+          <GroupHeader row={pinned} onToggle={model.toggleGroup} />
+        </div>
+      )}
     </div>
   );
 }

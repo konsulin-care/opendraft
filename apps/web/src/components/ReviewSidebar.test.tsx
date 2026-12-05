@@ -167,7 +167,7 @@ async function orderWorkspace(): Promise<MemoryWorkspace> {
 
 /** Labels of the rendered thread group headers, in document order. */
 function groupLabels(): string[] {
-  return [...document.querySelectorAll('[data-testid="thread-group-header"]')].map(
+  return [...document.querySelectorAll('[data-testid="thread-group-label"]')].map(
     (node) => node.textContent ?? '',
   );
 }
@@ -191,9 +191,7 @@ describe('ReviewSidebar thread grouping', () => {
       </ReviewSidebar>,
     );
 
-    await waitFor(() =>
-      expect(groupLabels()).toEqual(['blocks/_zeta.qmd', 'blocks/_alpha.qmd']),
-    );
+    await waitFor(() => expect(groupLabels()).toEqual(['zeta', 'alpha']));
   });
 });
 
