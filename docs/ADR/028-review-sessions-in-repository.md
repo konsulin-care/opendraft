@@ -67,11 +67,42 @@ Anchor levels:
 All offsets are Unicode **code points** (W3C TextQuoteSelector semantics),
 measured in the raw `.qmd` text of `file` at `base`.
 
+### Identity and storage
+
+Authors are identified by their login. Anonymous authors use the reserved handle
+`_local`; the underscore is invalid in GitHub logins, so a local handle can never
+collide with a real account. Per project kind:
+
+| Project | Author | `canPush` | `base` |
+| --- | --- | --- | --- |
+| Local workspace | `_local` | always true | 40 zeros (zero-sha) |
+| GitHub draft | `session.login` | upstream `permissions.push` | `source.syncedSha` |
+
+Review drafts are scoped by repository or project, keyed
+`review-draft:<scope>:<manuscriptDir>`. Local projects keep the draft inside the
+workspace at `<manuscriptDir>/_review/.draft.json`, which is never committed and
+never leaves the machine; GitHub projects keep it in browser `localStorage`.
+
+On the first publish of a local draft the session is **promoted**: every
+`_local-` item id becomes a `<login>-` id, the session base becomes the first
+commit sha (the zero-sha base is replaced), and the session file is committed in
+a second commit next to the text commit. Promotion happens exactly once; a draft
+that is already published is never re-based.
+
 ### Lifecycle
 
 A **session** moves from `draft` (local, mutable) to `sent` on Save. The session
 then closes; the next action starts a new file. Once sent, the file lives on
 `main`.
+
+In the editor the author owns the draft, so there is no ReviewSaveBar: the
+existing single header action (Save to GitHub / Submit / Send update) flushes the
+review draft into `_review/<YYYYMMDD-HHmmss>-<login>.yml` in the workspace, so
+sessions travel on the draft branch itself. Accepting a suggestion in the editor
+applies immediately as a raw text splice without Milkdown serialization; the
+block editor reloads and does not autosave. Because the text change and the
+acceptance land in the same commit, such an acceptance omits `commit` (the
+effective commit is the one the session file ships in).
 
 Thread state is derived, never stored per thread: fold all items of all
 sessions ordered by `at`, then session filename, then item index.
@@ -124,6 +155,30 @@ Routing: a session travels with the text change it describes.
   to a review-only branch `od-<login>/review-<YYYYMMDD-HHmmss>` plus a PR.
 - Owners get **Save & publish**, which saves and then merges their own PR.
 
+### Saving from the reader
+
+Reader saves differ from editor saves because the reader has no working copy.
+The reader keeps its ReviewSaveBar and saves through a **temporary shallow clone**
+of the default branch, created through the relay (GitHub OAuth token, no local
+checkout), which is removed after the push. Sign-in gates:
+
+- Anonymous readers see **Sign in to save**. The draft survives the login round
+trip: it is kept in `localStorage` under the same scope key until the user
+returns signed in.
+- Signed-in readers with push access commit to the default branch. When the push
+is rejected because `main` is protected, the save goes to the upstream review
+branch `od-<login>/review-<YYYYMMDD-HHmmss>` plus a PR.
+- Signed-in readers without push access **fork** the repository, push
+  `od-<login>/review-<ts>` to the fork and open a PR from the fork.
+- If the same reviewer already has an open review PR for the manuscript, that PR
+  is **reused**: the branch is force-updated and a new PR is not opened.
+
+Reader proposals use the same plumbing: signed-in readers see
+"Open proposals (n)" in the reader details panel; `?review=<n>` opens the
+proposal head, overlays `_review/*.yml` from the default branch and uses the head
+sha as the session base. The BFF adds the merge-base `baseSha` to proposals so
+the reader can render a diff.
+
 Every session file is validated on read (invalid files are skipped and
 reported) and before commit: schema, semantic checks, append-only, and that the
 committer owns the file.
@@ -159,6 +214,70 @@ decision and "changed in `<short sha>`". The default selection is all sessions
 since the user's last export (remembered locally per repo + manuscript); the
 user can change the selection.
 
+### Suggesting: raw-text only
+
+Suggestions are computed against raw `.qmd` text, never against a serialized
+Milkdown document. Typed markdown characters (`*`, `_`, `#`, backticks,
+brackets) stay literal: the inserted text is recorded exactly as typed and is
+**never escaped or re-serialized**. Mapping between editor positions and raw
+offsets uses `apps/web/src/review/source-map.ts`.
+
+A **shadow document** (a second ProseMirror document holding the suggested text)
+was considered and is **rejected**: it duplicates the document model, diverges
+from the file on disk, requires serialization to produce `replace`, and cannot
+represent edits that cross custom node views. The raw-text splice is the only
+writer; Milkdown is never asked to serialize review data.
+
+**Suggesting v1 scope:**
+
+- inline typing, delete, replace selection, paste of plain text;
+- paragraph split (inserts `\n\n`) and paragraph join (deletes the separator);
+- cross-paragraph edits inside one block file.
+
+Edits that touch a custom node view (code block, image, table, citation, math)
+or cross block-file boundaries are **refused** with a hint to use a comment
+instead of a suggestion. Contiguous edits coalesce into one item. `Mod+Z` in
+Suggesting mode undoes through the draft-store history, `Mod+Alt+S` toggles the
+mode.
+
+### Diff views
+
+`@milkdown/plugin-diff` (from `@milkdown/kit` 7.23) renders read-only block
+diffs with its accept and reject controls hidden. It is used in two places:
+proposal heads against their merge base in the reader, and "Show my changes"
+(draft action menu, plus a preview step before Submit / Send update) against
+`forkBase`, a new sha recorded on the draft when the draft starts.
+
+### UI model: non-obstructive, one header action
+
+There is no separate review mode screen. Comments are entered from three
+places:
+
+- a **Comment** item (lucide `MessageSquarePlus`) in the Crepe selection
+toolbar;
+- a **gutter comment button** beside the active caret line, anchoring to the
+  whole paragraph;
+- a **section Comment button** in the block header, anchoring to the file only.
+
+Count bubbles stay per paragraph. Highlights are a faint warm tint; the focused
+thread is stronger, outdated threads get a dashed underline, insertion points
+get a caret marker, and overlaps darken up to a cap. Disclosure is progressive
+rather than modal: quiet highlights and bubbles by default, clicking a highlight
+or bubble opens one ThreadPopover (card beside the text on wide screens, a
+half-height bottom sheet on narrow screens), a "Comments (n)" chip opens the
+full panel and a "Show comments" switch hides everything.
+
+The mode (Editing / Suggesting) lives in one shared store. On desktop the header
+draft chip becomes a **mode-only chip** (`PencilLine` for Editing,
+`MessageSquareDiff` for Suggesting) whose menu holds Editing, Suggesting, Show
+comments and the read-only draft status; an amber dot marks attention states
+(revision needed, out of date) and a red dot a save error. On mobile the
+KeyboardBar is reduced to exactly Mode (one-tap toggle), Undo, Redo and Comment;
+the details panel carries the Mode and Show comments switches; a bottom
+"Suggesting · Tap to stop" tag, a green caret and a green column edge signal
+Suggesting. The reader shows the same chip, defaulting to Suggesting without
+push access and to Commenting otherwise.
+
 ## Consequences
 
 - Review data is versioned, offline-readable and preserved with the manuscript,
@@ -170,3 +289,10 @@ user can change the selection.
   be surfaced in the UI.
 - Merge-only PRs preserve the commit graph the anchor model depends on.
 - Session files grow append-only; export and folding provide the read model.
+- Anonymous authors work without an account through `_local` and are promoted to
+their login on first publish, so local-first editing never blocks review.
+- The raw-text-only rule keeps suggestions faithful to the file on disk and
+makes typed markdown literal, at the cost of refusing edits that touch custom
+node views.
+- Reader saves require a network round trip through a temporary clone; the reuse
+of an open review PR keeps that cost to one branch update per reviewer.
