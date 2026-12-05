@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * ReviewComposer tests: adding a comment thread from a captured anchor, adding
- * a suggestion when a replacement is entered, block/manuscript level comments
- * without a text anchor, and the disabled Add button while both fields are empty.
+ * ReviewComposer tests: adding a comment thread from a captured anchor,
+ * block/manuscript level comments without a text anchor, the single comment
+ * field, the disabled Add button while the comment is blank, and the clamped
+ * quote preview with its Show more/Show less toggle.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -124,26 +125,18 @@ describe('ReviewComposer insertion points', () => {
   });
 });
 
-describe('ReviewComposer suggestions', () => {
-  it('adds a suggestion with replace when a replacement is entered', async () => {
-    const { store } = await renderComposer(ANCHOR);
+describe('ReviewComposer fields', () => {
+  it('renders one comment textarea and no replacement field', async () => {
+    await renderComposer(ANCHOR);
 
-    fireEvent.change(screen.getByTestId('composer-comment'), {
-      target: { value: 'Stronger word.' },
-    });
-    fireEvent.change(screen.getByTestId('composer-replace'), {
-      target: { value: 'excerpt' },
-    });
-    fireEvent.click(screen.getByTestId('composer-add'));
-
-    const items = store.items();
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ exact: 'quote', replace: 'excerpt' });
+    expect(screen.getByTestId('composer-comment')).toBeInTheDocument();
+    expect(screen.queryByTestId('composer-replace')).not.toBeInTheDocument();
+    expect(screen.queryByText(/suggest replacement/i)).not.toBeInTheDocument();
   });
 });
 
 describe('ReviewComposer Add availability', () => {
-  it('disables Add while both comment and replacement are empty', async () => {
+  it('disables Add until the comment is non-blank', async () => {
     await renderComposer(ANCHOR);
     const add = screen.getByTestId('composer-add');
 
@@ -154,5 +147,30 @@ describe('ReviewComposer Add availability', () => {
 
     fireEvent.change(screen.getByTestId('composer-comment'), { target: { value: 'Noted.' } });
     expect(add).toBeEnabled();
+  });
+});
+
+describe('ReviewComposer quote clamping', () => {
+  const LONG_QUOTE = ['one', 'two', 'three', 'four', 'five'].join('\n');
+
+  it('clamps a long quote and expands it with the Show more toggle', async () => {
+    await renderComposer({ ...ANCHOR, exact: LONG_QUOTE });
+    const quote = screen.getByTestId('composer-quote');
+
+    expect(quote).toHaveClass('line-clamp-3');
+    expect(quote).toHaveTextContent('five');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(quote).not.toHaveClass('line-clamp-3');
+    expect(quote).toHaveTextContent('five');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(quote).toHaveClass('line-clamp-3');
+  });
+
+  it('does not add a toggle for a short quote', async () => {
+    await renderComposer(ANCHOR);
+
+    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
   });
 });
