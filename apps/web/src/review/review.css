@@ -99,16 +99,11 @@
   font-weight: 600;
 }
 
-/* Suggesting mode: green text caret and a green edge on the reading column. */
+/* Suggesting mode: green text caret is the in-editor mode signal. */
 .od-suggesting,
 .od-suggesting .ProseMirror,
 .od-suggesting [contenteditable='true'] {
   caret-color: var(--od-suggesting);
-}
-
-.od-suggesting .reading-column {
-  border-left: 3px solid var(--od-suggesting-edge);
-  padding-left: 0.75rem;
 }
 
 /*
