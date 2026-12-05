@@ -4,7 +4,7 @@
  * `_review` session files render in the review panel, and an anonymous reader
  * gets the thread list without decision or save controls.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
@@ -12,6 +12,7 @@ import { serializeSession } from '@opendraft/review';
 import type { DraftStorage } from '../review/draft-store';
 import type { ReviewSaveDeps } from '../review/save-review';
 import { loginUrl } from '../github/bff-client';
+import { setEditorShowComments } from '../review/editor-mode';
 import { ManuscriptView } from './ManuscriptView';
 import type { ManuscriptViewProps } from './ManuscriptView';
 
@@ -148,9 +149,60 @@ function makeSaveDeps(): {
   };
 }
 
+/** Open the review thread list through its comments chip. */
+async function openReviewPanel(): Promise<void> {
+  fireEvent.click(await screen.findByTestId('comments-chip'));
+}
+
+afterEach(() => setEditorShowComments(true));
+
+describe('ManuscriptView review panel visibility', () => {
+  it('hides the review panel until the comments chip opens it', async () => {
+    await renderReviewed();
+
+    const chip = await screen.findByTestId('comments-chip');
+    expect(chip).toHaveTextContent('Comments (1)');
+    expect(screen.queryByTestId('review-sidebar')).toBeNull();
+
+    fireEvent.click(chip);
+
+    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+    expect(await screen.findByTestId('thread-row')).toHaveAttribute('data-thread-id', 'sari-7k2f');
+  });
+
+  it('opens ThreadPopover for the thread of a clicked highlight', async () => {
+    await renderReviewed();
+
+    const host = await screen.findByTestId('manuscript-view');
+    const mark = document.createElement('span');
+    mark.className = 'od-thread';
+    mark.setAttribute('data-thread-id', 'sari-7k2f');
+    host.appendChild(mark);
+
+    fireEvent.click(mark);
+
+    const popover = await screen.findByTestId('thread-popover', undefined, { timeout: 10000 });
+    expect(popover).toHaveTextContent('Consider tightening this sentence.');
+  });
+
+  it('renders no highlights, count bubbles or comments chip when comments are hidden', async () => {
+    const onReviewUnsavedChange = vi.fn();
+    setEditorShowComments(false);
+    await renderReviewed('budi', { reviewStorage: DRAFT_STORAGE, onReviewUnsavedChange });
+
+    await waitFor(() => expect(onReviewUnsavedChange).toHaveBeenCalledWith(1));
+
+    expect(screen.queryByTestId('comments-chip')).toBeNull();
+    expect(document.querySelector('.od-thread')).toBeNull();
+    expect(document.querySelector('.od-thread-count')).toBeNull();
+  });
+
+});
+
 describe('ManuscriptView review threads', () => {
   it('lists threads from the manuscript _review session files', async () => {
     await renderReviewed();
+    await openReviewPanel();
 
     const row = await screen.findByTestId('thread-row');
     expect(row).toHaveAttribute('data-thread-id', 'sari-7k2f');
@@ -159,6 +211,7 @@ describe('ManuscriptView review threads', () => {
 
   it('renders an anonymous reader threads without Accept, Reply or Save controls', async () => {
     await renderReviewed('');
+    await openReviewPanel();
 
     const row = await screen.findByTestId('thread-row');
     fireEvent.click(within(row).getByTestId('thread-compact'));
@@ -173,6 +226,7 @@ describe('ManuscriptView review threads', () => {
 
   it('renders no save bar for a signed-in editor when reviewSaveBar is false', async () => {
     await renderReviewed('budi', { reviewSaveBar: false });
+    await openReviewPanel();
 
     expect(await screen.findByTestId('thread-row')).toBeInTheDocument();
     expect(screen.queryByTestId('review-save-bar')).toBeNull();
@@ -199,6 +253,7 @@ describe('ManuscriptView review saving', () => {
       reviewBase: BASE,
     });
 
+    fireEvent.click(await screen.findByTestId('comments-chip'));
     fireEvent.click(await screen.findByTestId('save-bar-save'));
 
     await waitFor(() => expect(commit).toHaveBeenCalled());
@@ -211,6 +266,7 @@ describe('ManuscriptView review saving', () => {
     window.history.replaceState({}, '', '/konsulin-care/citizen-science?manuscript=intro');
     await renderReviewed('', { reviewStorage: DRAFT_STORAGE });
 
+    await openReviewPanel();
     const link = await screen.findByTestId('save-bar-sign-in');
     expect(link).toHaveTextContent('Sign in to save');
     expect(link).toHaveAttribute(
@@ -222,6 +278,7 @@ describe('ManuscriptView review saving', () => {
 
   it('shows no save controls to an anonymous reader without unsaved work', async () => {
     await renderReviewed('');
+    await openReviewPanel();
 
     expect(await screen.findByTestId('thread-row')).toBeInTheDocument();
     expect(screen.queryByTestId('review-save-bar')).toBeNull();

@@ -24,6 +24,7 @@ import {
 import type { CaptureSource, ReviewRawRange } from './active-gutter';
 import { createAnchorCache } from './anchor-cache';
 import { registerCommentHandler } from './comment-command';
+import { useEditorMode } from './editor-mode';
 import { useReviewContext } from './review-context';
 import { ReviewComposer } from './ReviewComposer';
 import { createReviewPlugin } from './review-decorations';
@@ -243,13 +244,14 @@ type ReviewState = ReturnType<typeof useReviewContext>;
 export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewResult {
   const { editorRef, ready, file, rawText } = options;
   const review: ReviewState | null = useOptionalReview();
+  const { showComments } = useEditorMode();
   const threads = review?.threads ?? [];
   const [anchor, setAnchor] = useState<CapturedAnchor | null>(null);
   const [composing, setComposing] = useState(false);
   const split = useMemo(() => (rawText === null ? null : splitBlock(rawText)), [rawText]);
   const ranges = useMemo(
-    () => (rawText === null ? [] : rawRanges(threads, file, rawText)),
-    [threads, file, rawText],
+    () => (rawText === null || !showComments ? [] : rawRanges(threads, file, rawText)),
+    [threads, file, rawText, showComments],
   );
   const syncRef = useReviewSync({ split, rawText, ranges, setAnchor, setComposing });
   const key = ranges.map((range) => `${range.threadId}:${range.start}:${range.end}`).join('|');
@@ -266,7 +268,7 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
     });
   }, [ready, editorRef, syncRef]);
   const ui =
-    review === null
+    review === null || !showComments
       ? null
       : reviewUi({
           anchor,
