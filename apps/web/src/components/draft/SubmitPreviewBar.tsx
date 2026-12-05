@@ -53,9 +53,9 @@ const BAR =
 const LABEL = 'text-sm font-medium text-gray-900';
 const ACTIONS = 'flex items-center gap-2';
 const BACK_BUTTON =
-  'min-h-9 rounded-md px-3 text-sm text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400';
+  'min-h-9 rounded-md px-3 text-sm text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400';
 const CONFIRM_BUTTON =
-  'min-h-9 rounded-md bg-black px-3 text-sm font-medium text-white hover:bg-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700';
+  'min-h-9 rounded-md bg-black px-3 text-sm font-medium text-white hover:bg-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-700';
 
 /**
  * Hold the change-preview step shared by Submit and Send update.

@@ -44,7 +44,7 @@ function ModeButton() {
       title={suggesting ? 'Switch to editing' : 'Switch to suggesting'}
       aria-pressed={suggesting}
       className={`${BUTTON_CLASS} ${
-        suggesting ? 'bg-green-50 text-green-600' : 'text-gray-600 hover:bg-gray-100'
+        suggesting ? 'bg-gray-100 text-green-700' : 'text-gray-600 hover:bg-gray-100'
       }`}
       onMouseDown={(event) => event.preventDefault()}
       onPointerDown={(event) => event.preventDefault()}

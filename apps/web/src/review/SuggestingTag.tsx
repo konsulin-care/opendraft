@@ -10,7 +10,7 @@ import { useEditorMode } from './editor-mode';
 
 /** Classes for the fixed bottom-left tag. */
 const TAG =
-  'fixed bottom-4 left-4 z-20 rounded-full border border-green-600 bg-green-50 px-3 py-1 text-sm font-medium text-green-800 shadow-sm hover:bg-green-100';
+  'fixed bottom-4 left-4 z-20 rounded-full border border-green-700 bg-white px-3 py-1 text-sm font-medium text-green-700 shadow-sm hover:bg-gray-100';
 
 /**
  * Render the `Suggesting · Tap to stop` tag while Suggesting mode is active.

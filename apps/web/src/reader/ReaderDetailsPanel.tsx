@@ -194,7 +194,7 @@ function ModeSwitch() {
           aria-pressed={mode === option.mode}
           onClick={() => setMode(option.mode)}
           className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-            mode === option.mode ? 'bg-green-600 text-white' : 'text-gray-600'
+            mode === option.mode ? 'bg-green-700 text-white' : 'text-gray-600'
           }`}
         >
           {option.label}

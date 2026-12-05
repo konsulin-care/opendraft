@@ -62,7 +62,7 @@ function ModeSwitch() {
           aria-pressed={mode === option.mode}
           onClick={() => setMode(option.mode)}
           className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-            mode === option.mode ? 'bg-green-600 text-white' : 'text-gray-600'
+            mode === option.mode ? 'bg-green-700 text-white' : 'text-gray-600'
           }`}
         >
           {option.label}
@@ -91,7 +91,7 @@ function ShowCommentsSwitch() {
       <span
         aria-hidden="true"
         className={`flex h-3.5 w-6 shrink-0 items-center rounded-full p-0.5 ${
-          showComments ? 'justify-end bg-green-600' : 'justify-start bg-gray-300'
+          showComments ? 'justify-end bg-green-700' : 'justify-start bg-gray-300'
         }`}
       >
         <span className="h-2.5 w-2.5 rounded-full bg-white" />

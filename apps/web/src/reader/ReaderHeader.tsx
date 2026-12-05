@@ -110,7 +110,7 @@ function ReaderModeChip() {
         onClick={() => setOpen((value) => !value)}
         className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-xs font-medium ${
           mode === 'suggesting'
-            ? 'border-green-300 bg-green-50 text-green-700'
+            ? 'border-green-700 bg-gray-100 text-green-700'
             : 'border-gray-300 bg-gray-100 text-gray-700'
         }`}
       >

@@ -111,7 +111,7 @@ function ChipButton(props: ChipButtonProps) {
       onClick={props.onToggle}
       className={`${CHIP} ${
         props.suggesting
-          ? 'border-green-300 bg-green-50 text-green-700'
+          ? 'border-green-700 bg-gray-100 text-green-700'
           : 'border-gray-300 bg-gray-100 text-gray-700'
       }`}
     >
@@ -122,7 +122,7 @@ function ChipButton(props: ChipButtonProps) {
           data-testid="draft-state-dot"
           aria-hidden="true"
           className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-            props.error ? 'bg-red-500' : 'bg-amber-500'
+            props.error ? 'bg-red-600' : 'bg-amber-500'
           }`}
         />
       )}
@@ -151,7 +151,7 @@ function ModeItem({ item, current, onSelect }: ModeItemProps) {
   return (
     <button type="button" role="menuitem" onClick={() => onSelect(item)} className={MENU_ITEM}>
       <Check
-        className={`h-3.5 w-3.5 shrink-0 ${item === current ? 'text-green-600' : 'invisible'}`}
+        className={`h-3.5 w-3.5 shrink-0 ${item === current ? 'text-green-700' : 'invisible'}`}
         aria-hidden="true"
       />
       {modeLabel(item)}
@@ -185,7 +185,7 @@ function CommentsSwitch({ checked, onToggle }: CommentsSwitchProps) {
       <span
         aria-hidden="true"
         className={`flex h-3.5 w-6 shrink-0 items-center rounded-full p-0.5 ${
-          checked ? 'justify-end bg-green-600' : 'justify-start bg-gray-300'
+          checked ? 'justify-end bg-green-700' : 'justify-start bg-gray-300'
         }`}
       >
         <span className="h-2.5 w-2.5 rounded-full bg-white" />

@@ -96,7 +96,7 @@ describe('KeyboardBar mode button', () => {
 
     fireEvent.click(mode);
     expect(mode).toHaveAttribute('aria-pressed', 'true');
-    expect(mode).toHaveClass('text-green-600');
+    expect(mode).toHaveClass('text-green-700');
 
     fireEvent.click(mode);
     expect(mode).toHaveAttribute('aria-pressed', 'false');
