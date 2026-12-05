@@ -10,7 +10,10 @@ import { normalizeManuscriptId } from '@opendraft/manuscript';
 import { ProjectRegistry } from '@opendraft/workspace';
 import type { BffSession, RepoPermissions, SessionState } from '../github/bff-client';
 import { createPullRequest, forkRepo, getRepoPermissions, getSession as fetchSession, getSessionState, logout as signOut } from '../github/bff-client';
+import { listProposals } from '../github/bff-review';
+import type { Proposal } from '../github/bff-review';
 import { ReaderHeader } from './ReaderHeader';
+import { ReaderProposalsProvider, useReaderProposals } from './ReaderDetailsPanel';
 import { loadPublicSnapshot, resolveCommit } from './github-public';
 import { cloneViaRelay, loadRepo as loadReaderRepo } from './load-repo';
 import type { LoadedRepo, OnLoadPhase } from './load-repo';
@@ -46,6 +49,7 @@ export interface ReaderPageDeps {
   getAccess?: (owner: string, repo: string) => Promise<RepoPermissions>;
   start?: (input: StartSuggestionInput) => Promise<StartSuggestionResult>;
   navigate?: (path: string) => void;
+  listProposals?: (owner: string, repo: string) => Promise<Proposal[]>;
 }
 
 type ReaderPageBaseDeps = Omit<ReaderPageDeps, 'register'>;
@@ -101,6 +105,7 @@ const defaultDeps: ReaderPageBaseDeps = {
     await purgePrivateProjects(new ProjectRegistry());
   },
   convert: convertWithGit,
+  listProposals: (owner, repo) => listProposals(owner, repo),
 };
 function useReaderHandlers(
   route: ReaderRoute,
@@ -184,6 +189,7 @@ interface ReaderLayoutProps {
   discoveryError: unknown;
   canWrite: boolean;
   convert: ConvertActionState;
+  proposals: readonly Proposal[] | null;
 }
 
 /** Render the page shell: header, content and optional conversion dialog. */
@@ -191,7 +197,8 @@ function ReaderLayout(props: ReaderLayoutProps) {
   const { route, state, current, manuscripts, navigateTo, headerAction } = props;
   const { contentRoute, handlers, discovery, discoveryError, canWrite, convert } = props;
   return (
-    <div className="flex min-h-dvh flex-col">
+    <ReaderProposalsProvider proposals={props.proposals}>
+      <div className="flex min-h-dvh flex-col">
       <ReaderHeader
         session={state.session}
         returnTo={readerPath(route)}
@@ -212,7 +219,8 @@ function ReaderLayout(props: ReaderLayoutProps) {
         <ConvertDialog discovery={discovery} defaultId={normalizeManuscriptId(route.repo)}
           convert={handlers.handleConvert} onClose={convert.closeDialog} />
       ) : null}
-    </div>
+      </div>
+    </ReaderProposalsProvider>
   );
 }
 
@@ -232,6 +240,12 @@ function useReaderPageModel(route: ReaderRoute, deps: ReaderPageDeps | undefined
     getAccess: baseDeps.getAccess, start: baseDeps.start, navigate: baseDeps.navigate,
   });
   const convert = useConvertAction(route, state.session, state.loginEnabled);
+  const proposals = useReaderProposals(
+    route,
+    state.session,
+    state.repo?.isOpenDraft === true,
+    baseDeps.listProposals ?? listProposals,
+  );
   const { discovery, error: discoveryError } = useDiscovery(state.repo);
   useEditIntentAutoStart(state.repo?.isOpenDraft === true, state.session, suggest.trigger);
   const headerAction = buildHeaderAction({
@@ -239,7 +253,7 @@ function useReaderPageModel(route: ReaderRoute, deps: ReaderPageDeps | undefined
   });
   return {
     state, handlers, manuscripts, current, contentRoute, navigateTo, headerAction,
-    discovery, discoveryError, canWrite: access.access?.push === true, convert,
+    discovery, discoveryError, canWrite: access.access?.push === true, convert, proposals,
   };
 }
 
@@ -252,7 +266,7 @@ export function ReaderPage({ route, deps, action }: ReaderPageProps) {
       headerAction={model.headerAction} contentRoute={model.contentRoute}
       handlers={model.handlers} discovery={model.discovery}
       discoveryError={model.discoveryError} canWrite={model.canWrite}
-      convert={model.convert} />
+      convert={model.convert} proposals={model.proposals} />
   );
 }
 

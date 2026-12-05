@@ -8,13 +8,19 @@
  * the inline switcher is hidden.
  */
 
-import { useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ManuscriptDetailRow } from '../components/header/ManuscriptDetailRow';
 import { ManuscriptPicker } from '../components/header/ManuscriptPicker';
 import type { ManuscriptSwitcherOption } from '../components/header/ManuscriptSwitcher';
 import { RepoSubtitle } from '../components/header/RepoSubtitle';
 import { DetailList, DetailRow } from '../components/header/detail-list';
 import { Surface } from '../components/surface/Surface';
+import { listProposals } from '../github/bff-review';
+import type { Proposal } from '../github/bff-review';
+import type { BffSession } from '../github/bff-client';
+import { ProposalList } from '../review/ProposalList';
+import type { ReaderRoute } from './route';
 
 /** Props for {@link ReaderDetailsPanel}. */
 export interface ReaderDetailsPanelProps {
@@ -36,6 +42,123 @@ export interface ReaderDetailsPanelProps {
 
 /** Heading used when no manuscript is selected. */
 const ALL_MANUSCRIPTS = 'All manuscripts';
+
+/** Open proposals of the viewed repository, or null for an anonymous reader. */
+const ProposalsContext = createContext<readonly Proposal[] | null>(null);
+
+/** Props for {@link ReaderProposalsProvider}. */
+export interface ReaderProposalsProviderProps {
+  /** Open proposals loaded for the reader, or null when none were loaded. */
+  proposals: readonly Proposal[] | null;
+  /** Subtree that may render the proposals section. */
+  children: ReactNode;
+}
+
+/**
+ * Provide the open proposals of the viewed repository to the details panel.
+ *
+ * @param props - See {@link ReaderProposalsProviderProps}.
+ * @returns The provider wrapping its children.
+ */
+export function ReaderProposalsProvider({ proposals, children }: ReaderProposalsProviderProps) {
+  return <ProposalsContext.Provider value={proposals}>{children}</ProposalsContext.Provider>;
+}
+
+/**
+ * Read the open proposals provided by the reader page.
+ *
+ * @returns The open proposals, or null when the reader is anonymous or still loading.
+ */
+export function useOpenProposals(): readonly Proposal[] | null {
+  return useContext(ProposalsContext);
+}
+
+/** Props for {@link ProposalsSection}. */
+interface ProposalsSectionProps {
+  /** Published repository slug (`owner/repo`). */
+  repo: string;
+  /** Open proposals, as loaded by the reader page. */
+  proposals: readonly Proposal[];
+}
+
+/**
+ * List the open proposals of the repository with a count in the heading.
+ *
+ * @param props - See {@link ProposalsSectionProps}.
+ * @returns The proposals section.
+ */
+function ProposalsSection({ repo, proposals }: ProposalsSectionProps) {
+  const [owner = '', name = ''] = repo.split('/');
+  return (
+    <section aria-label="Open proposals" className="flex flex-col gap-2 px-3 pb-2 md:pr-10">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+        {`Open proposals (${proposals.length})`}
+      </h3>
+      <ProposalList owner={owner} repo={name} proposals={proposals} />
+    </section>
+  );
+}
+
+/** Props for {@link PanelPicker}. */
+interface PanelPickerProps {
+  /** Whether the picker is open. */
+  open: boolean;
+  /** Manuscripts offered by the picker. */
+  manuscripts: readonly ManuscriptSwitcherOption[];
+  /** Id of the manuscript currently open. */
+  selectedId?: string;
+  /** Called with the picked manuscript id. */
+  onSelect: (id: string) => void;
+  /** Called when the picker closes without a pick. */
+  onClose: () => void;
+  /** When given, adds an "All manuscripts" entry to the picker. */
+  onSelectAll?: () => void;
+}
+
+/** Render the manuscript picker while it is open. */
+function PanelPicker({ open, manuscripts, selectedId, onSelect, onClose, onSelectAll }: PanelPickerProps) {
+  if (!open) return null;
+  return (
+    <ManuscriptPicker
+      manuscripts={manuscripts}
+      currentId={selectedId}
+      onPick={(picked) => { onClose(); onSelect(picked); }}
+      onClose={onClose}
+      onSelectAll={onSelectAll}
+    />
+  );
+}
+
+/**
+ * Load the open proposals of a repository for a signed-in reader.
+ *
+ * Anonymous readers and non-OpenDraft repositories never list proposals, and a
+ * failed listing leaves the section hidden instead of failing the page.
+ *
+ * @param route - Repository owner and name of the reader route.
+ * @param session - Signed-in session, or null for an anonymous reader.
+ * @param isOpenDraft - Whether the loaded repository is an OpenDraft project.
+ * @param load - Proposal listing implementation, injectable for tests.
+ * @returns The open proposals, or null when none were loaded.
+ */
+export function useReaderProposals(
+  route: ReaderRoute,
+  session: BffSession | null,
+  isOpenDraft: boolean,
+  load: (owner: string, repo: string) => Promise<Proposal[]> = listProposals,
+): readonly Proposal[] | null {
+  const [proposals, setProposals] = useState<readonly Proposal[] | null>(null);
+  useEffect(() => {
+    setProposals(null);
+    if (session === null || !isOpenDraft) return;
+    let cancelled = false;
+    void load(route.owner, route.repo)
+      .then((loaded) => { if (!cancelled) setProposals(loaded); })
+      .catch(() => { if (!cancelled) setProposals(null); });
+    return () => { cancelled = true; };
+  }, [route.owner, route.repo, session, isOpenDraft, load]);
+  return proposals;
+}
 
 /**
  * Resolve the title of the selected manuscript.
@@ -81,6 +204,8 @@ export function ReaderDetailsPanel({
   onSelectAll,
 }: ReaderDetailsPanelProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  const proposals = useOpenProposals();
+  const [owner = '', name = ''] = repo.split('/');
 
   return (
     <>
@@ -102,19 +227,18 @@ export function ReaderDetailsPanel({
             onOpenPicker={() => setPickerOpen(true)}
           />
         </DetailList>
+        {proposals !== null && owner !== '' && name !== '' ? (
+          <ProposalsSection repo={repo} proposals={proposals} />
+        ) : null}
       </Surface>
-      {pickerOpen && (
-        <ManuscriptPicker
-          manuscripts={manuscripts}
-          currentId={selectedId}
-          onPick={(picked) => {
-            setPickerOpen(false);
-            onSelect(picked);
-          }}
-          onClose={() => setPickerOpen(false)}
-          onSelectAll={onSelectAll}
-        />
-      )}
+      <PanelPicker
+        open={pickerOpen}
+        manuscripts={manuscripts}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        onClose={() => setPickerOpen(false)}
+        onSelectAll={onSelectAll}
+      />
     </>
   );
 }
