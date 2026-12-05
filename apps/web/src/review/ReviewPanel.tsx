@@ -1,23 +1,31 @@
 /**
- * Windowed review-thread list of the reader sidebar.
+ * Virtualized review-thread list of the reader sidebar.
  *
- * Only the rows inside the scroll viewport plus a small overscan render: each
- * row kind has a fixed height estimate and the slice is derived from the scroll
- * offset. The focused thread renders as a full `ThreadCard`, the others as
- * compact rows; keys go through `reduceReviewKey`.
+ * A header row precedes each block group; thread rows collapse to a compact
+ * summary and expand into a full `ThreadCard` when focused. `@tanstack/react-virtual`
+ * owns the windowing and measures every mounted row, so an expanded card pushes
+ * the following rows down instead of overlapping them.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, UIEvent } from 'react';
-import { canDecide } from '@opendraft/review';
+import { useMemo, useRef, useState } from 'react';
+import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import type { ReviewDecision } from '@opendraft/review';
 
 import { ReviewPanelControls } from './ReviewPanelControls';
 import { ThreadCard } from './ThreadCard';
-import { reduceReviewKey } from './review-keys';
 import { matchesThreadQuery } from './thread-search';
-import { GENERAL_GROUP, buildThreadView } from './thread-view';
+import { summarizeThread } from './thread-summary';
+import { buildThreadView } from './thread-view';
 import type { ThreadFilter, ViewThread } from './thread-view';
+import {
+  buildPanelRows,
+  decider,
+  estimateRowSize,
+  rowIndexOfThread,
+  rowKey,
+  usePanelFocus,
+} from './review-panel-rows';
+import type { PanelRow } from './review-panel-rows';
 
 /** Props of {@link ReviewPanel}. */
 export interface ReviewPanelProps {
@@ -35,18 +43,12 @@ export interface ReviewPanelProps {
   /** Called when a thread row is clicked. */
   onSelect?: (threadId: string) => void;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
-  rowHeight?: number;
-  headerHeight?: number;
-  overscan?: number;
   /** Viewport height in pixels; measured from the scroller when omitted. */
   viewportHeight?: number;
 }
 
-const DEFAULT_ROW_HEIGHT = 96;
-const DEFAULT_HEADER_HEIGHT = 32;
 const DEFAULT_VIEWPORT_HEIGHT = 600;
-const DEFAULT_OVERSCAN = 240;
-const GENERAL_LABEL = 'General';
+const OVERSCAN = 8;
 const LIST = 'overflow-y-auto rounded-md border border-gray-200 bg-white';
 const HEADER = 'truncate text-xs font-semibold uppercase tracking-wide text-gray-500';
 const ROW =
@@ -55,180 +57,193 @@ const ROW_AUTHOR = 'text-sm font-medium text-black';
 const ROW_STATE = 'rounded-full bg-gray-100 px-2 text-xs font-medium text-gray-700';
 const ROW_EXCERPT = 'truncate text-xs text-gray-600';
 const PROGRESS = 'text-xs font-medium text-gray-600';
+const ITEM_STYLE = { position: 'absolute', top: 0, left: 0, right: 0 } as const;
 
-/** One positioned row of the flattened list. */
-interface PanelRow {
-  key: string;
-  kind: 'header' | 'thread';
-  top: number;
-  height: number;
-  thread?: ViewThread;
-  label?: string;
-}
-
-/** Options of {@link PanelScroller}. */
-interface ScrollerProps {
-  rows: readonly PanelRow[];
-  total: number;
-  slice: { start: number; end: number };
-  scroll: ReturnType<typeof usePanelScroll>;
-  focus: ReturnType<typeof usePanelFocus>;
+/** Options of {@link usePanelModel}. */
+interface ModelOptions {
+  threads: readonly ViewThread[];
   me: string;
   canPush: boolean;
-  onSelect?: (threadId: string) => void;
-  onDecide?: (threadId: string, decision: ReviewDecision) => void;
-}
-function buildRows(
-  groups: { key: string; threads: readonly ViewThread[] }[],
-  rowHeight: number,
-  headerHeight: number,
-): { rows: PanelRow[]; total: number } {
-  const rows: PanelRow[] = [];
-  let top = 0;
-  for (const group of groups) {
-    if (group.threads.length === 0) continue;
-    const label = group.key === GENERAL_GROUP ? GENERAL_LABEL : group.key;
-    rows.push({ key: `header:${group.key}`, kind: 'header', top, height: headerHeight, label });
-    top += headerHeight;
-    for (const thread of group.threads) {
-      rows.push({ key: `thread:${thread.id}`, kind: 'thread', top, height: rowHeight, thread });
-      top += rowHeight;
-    }
-  }
-  return { rows, total: top };
-}
-function computeWindow(
-  rows: readonly PanelRow[],
-  top: number,
-  height: number,
-  overscan: number,
-): { start: number; end: number } {
-  const from = Math.max(0, top - overscan);
-  const to = top + height + overscan;
-  const found = rows.findIndex((row) => row.top + row.height >= from);
-  const start = found === -1 ? rows.length : found;
-  const end = rows.findIndex((row, index) => index >= start && row.top >= to);
-  return { start, end: end === -1 ? rows.length : end };
-}
-function styleOf(row: PanelRow): CSSProperties {
-  return { position: 'absolute', top: row.top, left: 0, right: 0, height: row.height };
-}
-function usePanelScroll(viewportHeight?: number) {
-  const [top, setTop] = useState(0);
-  const [measured, setMeasured] = useState(0);
-  const ref = useRef<HTMLDivElement | null>(null);
-  const height = viewportHeight ?? (measured > 0 ? measured : DEFAULT_VIEWPORT_HEIGHT);
-  const handleScroll = (event: UIEvent<HTMLDivElement>): void => {
-    setTop(event.currentTarget.scrollTop);
-    if (measured !== event.currentTarget.clientHeight) setMeasured(event.currentTarget.clientHeight);
-  };
-  const toRow = (rows: readonly PanelRow[], threadId: string): void => {
-    const row = rows.find((entry) => entry.thread?.id === threadId);
-    if (row === undefined) return;
-    const target = Math.max(0, row.top - height / 3);
-    if (row.top < top || row.top + row.height > top + height) {
-      setTop(target);
-      if (ref.current !== null) ref.current.scrollTop = target;
-    }
-  };
-  return { top, height, ref, handleScroll, toRow };
-}
-function usePanelFocus(ctx: {
-  visibleIds: readonly string[];
+  blockOrder: readonly string[];
+  initialFilter: ThreadFilter;
   focusedThreadId?: string | null;
-  canDecideOn: (threadId: string, decision: ReviewDecision) => boolean;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
-  scrollToThread: (threadId: string) => void;
-}) {
-  const [focusId, setFocusId] = useState<string | null>(null);
-  const scrollRef = useRef(ctx.scrollToThread);
-  scrollRef.current = ctx.scrollToThread;
-  const activeId = ctx.focusedThreadId ?? focusId;
-
-  useEffect(() => {
-    if (ctx.focusedThreadId != null) scrollRef.current(ctx.focusedThreadId);
-  }, [ctx.focusedThreadId]);
-
-  const handleKey = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const target = event.target;
-    const isTyping =
-      target instanceof HTMLElement &&
-      (target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(target.tagName));
-    const result = reduceReviewKey({ focusId: activeId, visibleIds: ctx.visibleIds }, event.key, {
-      isTyping,
-      canDecide: ctx.canDecideOn,
-    });
-    if (result.focusId !== activeId) {
-      event.preventDefault();
-      setFocusId(result.focusId);
-      if (result.focusId !== null) ctx.scrollToThread(result.focusId);
-    }
-    if (result.action?.type === 'stage' && result.focusId !== null) {
-      ctx.onDecide?.(result.focusId, result.action.decision);
-    }
-  };
-  return { focusId: activeId, setFocusId, handleKey };
+  viewportHeight?: number;
 }
-function decider(threads: readonly ViewThread[], me: string, canPush: boolean) {
-  return (threadId: string, decision: ReviewDecision): boolean => {
-    const thread = threads.find((entry) => entry.id === threadId);
-    if (thread === undefined) return false;
-    return canDecide({ login: me, canPush }, { author: thread.author, kind: thread.kind }, decision);
-  };
+
+/** Options of {@link usePanelVirtualizer}. */
+interface VirtualOptions {
+  rows: readonly PanelRow[];
+  viewportHeight?: number;
 }
-function ThreadRow(props: {
-  thread: ViewThread;
-  focused: boolean;
-  me: string;
-  canPush: boolean;
-  onDecide?: (threadId: string, decision: ReviewDecision) => void;
-  onFocus: (threadId: string) => void;
-}) {
-  const { thread, focused, me, canPush, onDecide, onFocus } = props;
-  if (focused) return <ThreadCard thread={thread} viewer={me} canPush={canPush} onDecide={onDecide} />;
+
+/** Create the row virtualizer and its scroll element ref. */
+function usePanelVirtualizer(opts: VirtualOptions) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const v = useVirtualizer({
+    count: opts.rows.length,
+    getScrollElement: () => ref.current,
+    estimateSize: (index) => estimateRowSize(opts.rows[index]),
+    getItemKey: (index) => rowKey(opts.rows[index], index),
+    // jsdom reports a zero-height scroller; keep the configured viewport so
+    // rows still render there instead of collapsing the window to nothing.
+    observeElementRect: (instance, cb) => {
+      let first = true;
+      return observeElementRect(instance, (rect) => {
+        if (first && rect.height === 0) {
+          first = false;
+          cb({ width: rect.width > 0 ? rect.width : 320, height: opts.viewportHeight ?? DEFAULT_VIEWPORT_HEIGHT });
+          return;
+        }
+        first = false;
+        cb(rect);
+      });
+    },
+    measureElement: (element) => {
+      const measured = (element as HTMLElement).offsetHeight;
+      if (measured > 0) return measured;
+      return estimateRowSize(opts.rows[Number(element.getAttribute('data-index'))]);
+    },
+    overscan: OVERSCAN,
+    initialRect: { width: 320, height: opts.viewportHeight ?? DEFAULT_VIEWPORT_HEIGHT },
+  });
+  return { v, ref };
+}
+
+/** State, filtering, virtualization and focus of the review panel. */
+function usePanelModel(opts: ModelOptions) {
+  const [filter, setFilter] = useState<ThreadFilter>(opts.initialFilter);
+  const [query, setQuery] = useState('');
+  const searched = useMemo(
+    () => opts.threads.filter((thread) => matchesThreadQuery(thread, query)),
+    [opts.threads, query],
+  );
+  const view = useMemo(
+    () => buildThreadView(searched, { filter, me: opts.me, blockOrder: opts.blockOrder }),
+    [searched, filter, opts.me, opts.blockOrder],
+  );
+  const rows = useMemo(() => buildPanelRows(view.groups), [view]);
+  const visibleIds = useMemo(
+    () => view.groups.flatMap((group) => group.threads.map((thread) => thread.id)),
+    [view],
+  );
+  const { v, ref } = usePanelVirtualizer({ rows, viewportHeight: opts.viewportHeight });
+  const focus = usePanelFocus({
+    visibleIds,
+    focusedThreadId: opts.focusedThreadId,
+    canDecideOn: decider(opts.threads, opts.me, opts.canPush),
+    onDecide: opts.onDecide,
+    scrollToThread: (threadId) => {
+      const index = rowIndexOfThread(rows, threadId);
+      if (index >= 0) v.scrollToIndex(index, { align: 'auto' });
+    },
+  });
+  return { filter, setFilter, query, setQuery, view, rows, v, focus, ref };
+}
+
+/**
+ * Render a compact thread summary button.
+ *
+ * @param props - Thread and focus callback.
+ * @returns The compact row button.
+ */
+function CompactRow(props: { thread: ViewThread; onFocus: (threadId: string) => void }) {
+  const { thread, onFocus } = props;
   return (
     <button type="button" data-testid="thread-compact" className={ROW} onClick={() => onFocus(thread.id)}>
       <span className={ROW_AUTHOR}>{thread.author}</span>
       <span className={ROW_STATE}>{thread.state}</span>
-      <span className={ROW_EXCERPT}>{thread.comment ?? thread.exact ?? ''}</span>
+      <span className={ROW_EXCERPT}>{summarizeThread(thread)}</span>
     </button>
   );
 }
-function PanelScroller({ rows, total, slice, scroll, focus, me, canPush, onSelect, onDecide }: ScrollerProps) {
-  const rowProps = { me, canPush, onDecide, onFocus: focus.setFocusId };
+
+/**
+ * Render one virtualized row, either a header or a thread.
+ *
+ * @param props - Row, focus state, viewer and callbacks.
+ * @returns The row content, without positioning.
+ */
+function PanelItem(props: {
+  row: PanelRow;
+  focused: boolean;
+  me: string;
+  canPush: boolean;
+  onSelect?: (threadId: string) => void;
+  onDecide?: (threadId: string, decision: ReviewDecision) => void;
+  onFocus: (threadId: string) => void;
+}) {
+  const { row, focused, me, canPush, onSelect, onDecide, onFocus } = props;
+  if (row.kind === 'header') {
+    return <h3 data-testid="thread-group-header" className={HEADER}>{row.label}</h3>;
+  }
+  if (row.thread === undefined) return null;
+  const thread = row.thread;
   return (
     <div
-      ref={scroll.ref}
+      data-testid="thread-row"
+      data-thread-id={thread.id}
+      aria-current={focused ? 'true' : undefined}
+      className="flex flex-col"
+      onClick={() => onSelect?.(thread.id)}
+    >
+      {focused ? (
+        <ThreadCard thread={thread} viewer={me} canPush={canPush} onDecide={onDecide} />
+      ) : (
+        <CompactRow thread={thread} onFocus={onFocus} />
+      )}
+    </div>
+  );
+}
+
+/** Props of {@link PanelList}. */
+interface ListProps {
+  model: ReturnType<typeof usePanelModel>;
+  me: string;
+  canPush: boolean;
+  viewportHeight?: number;
+  onSelect?: (threadId: string) => void;
+  onDecide?: (threadId: string, decision: ReviewDecision) => void;
+}
+
+/**
+ * Render the scroll container and its virtualized rows.
+ *
+ * @param props - Panel model, viewer and callbacks.
+ * @returns The virtualized thread list.
+ */
+function PanelList({ model, me, canPush, viewportHeight, onSelect, onDecide }: ListProps) {
+  return (
+    <div
+      ref={model.ref}
       data-testid="review-list"
       tabIndex={0}
       role="group"
       aria-label="Thread list"
       className={LIST}
-      style={{ height: scroll.height }}
-      onScroll={scroll.handleScroll}
-      onKeyDown={focus.handleKey}
+      style={{ height: viewportHeight ?? DEFAULT_VIEWPORT_HEIGHT }}
+      onKeyDown={model.focus.handleKey}
     >
-      <div style={{ height: total, position: 'relative' }}>
-        {rows.slice(slice.start, slice.end).map((row) => {
-          if (row.kind === 'header') {
-            return (
-              <h3 key={row.key} data-testid="thread-group-header" style={styleOf(row)} className={HEADER}>
-                {row.label}
-              </h3>
-            );
-          }
-          if (row.thread === undefined) return null;
-          const focused = row.thread.id === focus.focusId;
+      <div style={{ height: model.v.getTotalSize(), position: 'relative' }}>
+        {model.v.getVirtualItems().map((item) => {
+          const row = model.rows[item.index];
+          if (row === undefined) return null;
           return (
             <div
-              key={row.key}
-              data-testid="thread-row"
-              data-thread-id={row.thread.id}
-              aria-current={focused ? 'true' : undefined}
-              style={styleOf(row)}
-              onClick={() => onSelect?.(row.thread!.id)}
+              key={item.key}
+              data-index={item.index}
+              ref={model.v.measureElement}
+              style={{ ...ITEM_STYLE, transform: `translateY(${item.start}px)` }}
             >
-              <ThreadRow thread={row.thread} focused={focused} {...rowProps} />
+              <PanelItem
+                row={row}
+                focused={row.thread?.id === model.focus.focusId}
+                me={me}
+                canPush={canPush}
+                onSelect={onSelect}
+                onDecide={onDecide}
+                onFocus={model.focus.setFocusId}
+              />
             </div>
           );
         })}
@@ -238,48 +253,37 @@ function PanelScroller({ rows, total, slice, scroll, focus, me, canPush, onSelec
 }
 
 /**
- * Render the filtered, grouped and windowed review list.
+ * Render the filtered, grouped and virtualized review list.
  *
  * @param props - See {@link ReviewPanelProps}.
- * @returns The filter chips, the progress line and the windowed thread list.
+ * @returns The filter chips, the progress line and the virtualized thread list.
  */
 export function ReviewPanel({
   threads, me, canPush, blockOrder, filter: initialFilter = 'open', focusedThreadId, onSelect, onDecide,
-  rowHeight = DEFAULT_ROW_HEIGHT, headerHeight = DEFAULT_HEADER_HEIGHT, overscan = DEFAULT_OVERSCAN,
   viewportHeight,
 }: ReviewPanelProps) {
-  const [filter, setFilter] = useState<ThreadFilter>(initialFilter);
-  const [query, setQuery] = useState('');
-  const searched = useMemo(
-    () => threads.filter((thread) => matchesThreadQuery(thread, query)),
-    [threads, query],
-  );
-  const view = useMemo(
-    () => buildThreadView(searched, { filter, me, blockOrder }),
-    [searched, filter, me, blockOrder],
-  );
-  const { rows, total } = useMemo(() => buildRows(view.groups, rowHeight, headerHeight), [view, rowHeight, headerHeight]);
-  const scroll = usePanelScroll(viewportHeight);
-  const slice = computeWindow(rows, scroll.top, scroll.height, overscan);
-  const focus = usePanelFocus({
-    visibleIds: view.groups.flatMap((group) => group.threads.map((thread) => thread.id)),
-    focusedThreadId,
-    canDecideOn: decider(threads, me, canPush),
-    onDecide,
-    scrollToThread: (threadId) => scroll.toRow(rows, threadId),
+  const model = usePanelModel({
+    threads, me, canPush, blockOrder, initialFilter, focusedThreadId, onDecide, viewportHeight,
   });
   return (
     <section className="flex flex-col gap-2" aria-label="Review threads">
       <ReviewPanelControls
-        filter={filter}
-        onFilterChange={setFilter}
-        query={query}
-        onQueryChange={setQuery}
+        filter={model.filter}
+        onFilterChange={model.setFilter}
+        query={model.query}
+        onQueryChange={model.setQuery}
       />
       <p data-testid="review-progress" className={PROGRESS}>
-        {view.counts.open} of {view.counts.total} open
+        {model.view.counts.open} of {model.view.counts.total} open
       </p>
-      <PanelScroller rows={rows} total={total} slice={slice} scroll={scroll} focus={focus} me={me} canPush={canPush} onSelect={onSelect} onDecide={onDecide} />
+      <PanelList
+        model={model}
+        me={me}
+        canPush={canPush}
+        viewportHeight={viewportHeight}
+        onSelect={onSelect}
+        onDecide={onDecide}
+      />
     </section>
   );
 }

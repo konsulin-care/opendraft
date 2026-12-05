@@ -1,29 +1,17 @@
 // @vitest-environment jsdom
-/**
- * ReviewPanel tests: windowed rendering of large thread lists, filter chips
- * and the progress line.
- */
+/** ReviewPanel tests: virtualized rendering, measured heights, filters, search. */
 import type { Thread, ThreadKind, ThreadState } from '@opendraft/review';
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-
 import { ReviewPanel } from './ReviewPanel';
 import type { ViewThread } from './thread-view';
-
-/** Base commit SHA shared by fixtures. */
 const BASE = 'a'.repeat(40);
-
-/** Manuscript block order used by fixtures. */
 const BLOCK_ORDER = ['blocks/_intro.qmd', 'blocks/_middle.qmd', 'blocks/_end.qmd'];
-
-/** Reported row height of the panel fixtures. */
-const ROW_HEIGHT = 96;
-
-/** Reported viewport height of the panel fixtures. */
 const VIEWPORT_HEIGHT = 600;
-
-/** Fields a fixture may override. */
+const CARD_HEIGHT = 200;
+const COMPACT_HEIGHT = 44;
+const HEADER_HEIGHT = 32;
 interface ThreadSpec {
   id: string;
   author?: string;
@@ -34,8 +22,6 @@ interface ThreadSpec {
   comment?: string;
   replace?: string;
 }
-
-/** Build a view thread with defaults for the fields a test does not care about. */
 function thread(spec: ThreadSpec): ViewThread {
   const result: ViewThread = {
     id: spec.id,
@@ -55,19 +41,92 @@ function thread(spec: ThreadSpec): ViewThread {
   if (spec.replace !== undefined) result.replace = spec.replace;
   return result;
 }
-
-/** Build `count` open threads spread over the three blocks. */
 function manyThreads(count: number): ViewThread[] {
   return Array.from({ length: count }, (_, index) =>
-    thread({
-      id: `t-${index}`,
-      file: BLOCK_ORDER[index % BLOCK_ORDER.length]!,
-      start: index,
-    }),
+    thread({ id: `t-${index}`, file: BLOCK_ORDER[index % BLOCK_ORDER.length]!, start: index }),
   );
 }
-
-/** Render the panel with deterministic sizes and return its scroll container. */
+function measuredHeight(element: HTMLElement): number {
+  const testId =
+    element.getAttribute('data-testid') ??
+    element.querySelector('[data-testid]')?.getAttribute('data-testid') ??
+    '';
+  switch (testId) {
+    case 'thread-group-header':
+      return HEADER_HEIGHT;
+    case 'thread-row':
+      return element.querySelector('[data-testid="thread-card"]') !== null
+        ? CARD_HEIGHT
+        : COMPACT_HEIGHT;
+    case 'thread-card':
+      return CARD_HEIGHT;
+    case 'thread-compact':
+      return COMPACT_HEIGHT;
+    default:
+      return 0;
+  }
+}
+const ORIGINAL = {
+  rect: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect'),
+  offset: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight'),
+  client: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight'),
+  scrollHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight'),
+  scrollTo: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo'),
+};
+function stubMeasurements(): void {
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return measuredHeight(this);
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.getAttribute('data-testid') === 'review-list' ? VIEWPORT_HEIGHT : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value(this: HTMLElement): DOMRect {
+      const height = measuredHeight(this);
+      return {
+        width: 320, height, top: 0, left: 0, right: 320, bottom: height, x: 0, y: 0,
+        toJSON: () => ({}),
+      } as DOMRect;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (this.getAttribute('data-testid') !== 'review-list') return 0;
+      const sizer = this.firstElementChild as HTMLElement | null;
+      return Number.parseInt(sizer?.style.height ?? '0', 10);
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+    configurable: true,
+    value(this: HTMLElement, options?: ScrollToOptions | number): void {
+      if (typeof options === 'object' && options !== null && options.top !== undefined) {
+        this.scrollTop = options.top;
+      }
+      this.dispatchEvent(new Event('scroll'));
+    },
+  });
+}
+function restoreMeasurements(): void {
+  if (ORIGINAL.rect) Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', ORIGINAL.rect);
+  if (ORIGINAL.offset) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', ORIGINAL.offset);
+  if (ORIGINAL.client) Object.defineProperty(HTMLElement.prototype, 'clientHeight', ORIGINAL.client);
+  if (ORIGINAL.scrollHeight) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', ORIGINAL.scrollHeight);
+  if (ORIGINAL.scrollTo) Object.defineProperty(HTMLElement.prototype, 'scrollTo', ORIGINAL.scrollTo);
+}
+beforeEach(() => {
+  stubMeasurements();
+});
+afterEach(() => {
+  restoreMeasurements();
+});
 function renderPanel(threads: readonly ViewThread[]) {
   const view = render(
     <ReviewPanel
@@ -75,25 +134,24 @@ function renderPanel(threads: readonly ViewThread[]) {
       me="budi"
       canPush
       blockOrder={BLOCK_ORDER}
-      rowHeight={ROW_HEIGHT}
       viewportHeight={VIEWPORT_HEIGHT}
     />,
   );
-  const scroller = screen.getByTestId('review-list');
-  return { ...view, scroller };
+  return { ...view, scroller: screen.getByTestId('review-list') };
 }
-
-/** Set the scroll offset of the container (jsdom has no layout) and notify React. */
 function scrollTo(scroller: HTMLElement, top: number): void {
   Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: top });
   fireEvent.scroll(scroller);
 }
-
-/** Ids of the rendered thread rows. */
 function renderedIds(): string[] {
   return [...document.querySelectorAll('[data-testid="thread-row"]')].map(
     (row) => row.getAttribute('data-thread-id') ?? '',
   );
+}
+
+function translateY(element: HTMLElement): number {
+  const match = /translateY\((-?[\d.]+)px\)/.exec(element.style.transform);
+  return match === null ? Number.NaN : Number(match[1]);
 }
 
 describe('ReviewPanel windowing', () => {
@@ -105,12 +163,49 @@ describe('ReviewPanel windowing', () => {
     expect(first).toContain('t-0');
     expect(first).not.toContain('t-299');
 
-    scrollTo(scroller, 300 * ROW_HEIGHT);
+    scrollTo(scroller, 300 * COMPACT_HEIGHT + 3 * HEADER_HEIGHT - VIEWPORT_HEIGHT);
 
     const later = renderedIds();
     expect(later.length).toBeLessThan(60);
     expect(later).toContain('t-299');
     expect(later).not.toContain('t-0');
+  });
+
+  it('positions a compact row below a measured focused card', async () => {
+    render(
+      <ReviewPanel
+        threads={[
+          thread({ id: 'focused', file: BLOCK_ORDER[0], start: 0 }),
+          thread({ id: 'next', file: BLOCK_ORDER[0], start: 1 }),
+        ]}
+        me="budi"
+        canPush
+        blockOrder={BLOCK_ORDER}
+        focusedThreadId="focused"
+        viewportHeight={VIEWPORT_HEIGHT}
+      />,
+    );
+
+    const card = document.querySelector('[data-thread-id="focused"]')?.parentElement as HTMLElement;
+    const compact = document.querySelector('[data-thread-id="next"]')?.parentElement as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(compact).not.toBeNull();
+
+    await waitFor(() => expect(translateY(compact) - translateY(card)).toBe(CARD_HEIGHT));
+  });
+});
+
+describe('ReviewPanel compact rows', () => {
+  it('shows the summarizeThread text of compact thread rows', () => {
+    renderPanel([
+      thread({ id: 'insert', kind: 'suggestion', file: BLOCK_ORDER[0], start: 0, replace: 'y' }),
+      thread({ id: 'delete', kind: 'suggestion', file: BLOCK_ORDER[1], start: 1, comment: '' }),
+      thread({ id: 'comment', file: BLOCK_ORDER[2], start: 2, comment: 'Fix the typo' }),
+    ]);
+
+    const insert = document.querySelector('[data-thread-id="insert"]');
+    expect(insert).toHaveTextContent('Insert "y"');
+    expect(document.querySelector('[data-thread-id="comment"]')).toHaveTextContent('Fix the typo');
   });
 });
 
@@ -155,7 +250,7 @@ describe('ReviewPanel search', () => {
 });
 
 describe('ReviewPanel focus', () => {
-  it('renders the row of a deeply focused thread with aria-current', () => {
+  it('renders the row of a deeply focused thread with aria-current', async () => {
     render(
       <ReviewPanel
         threads={manyThreads(300)}
@@ -163,12 +258,11 @@ describe('ReviewPanel focus', () => {
         canPush
         blockOrder={BLOCK_ORDER}
         focusedThreadId="t-299"
-        rowHeight={ROW_HEIGHT}
         viewportHeight={VIEWPORT_HEIGHT}
       />,
     );
 
-    expect(renderedIds()).toContain('t-299');
+    await waitFor(() => expect(renderedIds()).toContain('t-299'));
     const row = document.querySelector('[data-thread-id="t-299"]');
     expect(row).toHaveAttribute('aria-current', 'true');
   });
@@ -185,7 +279,6 @@ describe('ReviewPanel selection', () => {
         blockOrder={BLOCK_ORDER}
         focusedThreadId="t-0"
         onSelect={(threadId) => selected.push(threadId)}
-        rowHeight={ROW_HEIGHT}
         viewportHeight={VIEWPORT_HEIGHT}
       />,
     );
