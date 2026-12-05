@@ -7,13 +7,13 @@
  * takes the full width instead of a 20rem strip.
  */
 
-import { Children, Fragment, cloneElement, isValidElement } from 'react';
+import { Children, Fragment, cloneElement, isValidElement, useEffect, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { X } from 'lucide-react';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import { ReviewPanel } from '../review/ReviewPanel';
-import { useReviewSidebar } from '../review/review-sidebar-store';
+import { openReviewSidebar, useReviewSidebar } from '../review/review-sidebar-store';
 import { useBlockOrder } from '../review/use-block-order';
 
 /** Props for {@link ReviewSidebar}. */
@@ -28,30 +28,84 @@ export interface ReviewSidebarProps {
   dir?: string;
 }
 
+/** Props injected into the sidebar's {@link ReviewPanel} child. */
+interface PanelProps {
+  blockOrder: readonly string[];
+  focusedThreadId: string | null;
+  onSelect: (threadId: string) => void;
+}
+
 /**
- * Give every review panel in the sidebar the manuscript block order.
+ * Give every review panel in the sidebar the manuscript block order and focus.
  *
  * The sidebar receives its panel as children, so the include order resolved
- * from the workspace is injected into the panel element rather than being
- * passed by the caller. Fragments are descended, other elements are kept.
+ * from the workspace and the focused-thread wiring are injected into the panel
+ * element rather than being passed by the caller. Fragments are descended,
+ * other elements are kept.
  *
  * @param node - Sidebar children.
- * @param blockOrder - Manuscript block paths in include order.
- * @returns The children with the panel's `blockOrder` set.
+ * @param props - Panel props to inject.
+ * @returns The children with the panel props set.
  */
-function injectBlockOrder(node: ReactNode, blockOrder: readonly string[]): ReactNode {
+function injectPanelProps(node: ReactNode, props: PanelProps): ReactNode {
   return Children.map(node, (child) => {
     if (!isValidElement(child)) return child;
     if (child.type === ReviewPanel) {
-      const panel = child as ReactElement<{ blockOrder?: readonly string[] }>;
-      return cloneElement(panel, { blockOrder });
+      const panel = child as ReactElement<Partial<PanelProps>>;
+      return cloneElement(panel, props);
     }
     if (child.type === Fragment) {
       const fragment = child as ReactElement<{ children?: ReactNode }>;
-      return <Fragment>{injectBlockOrder(fragment.props.children, blockOrder)}</Fragment>;
+      return <Fragment>{injectPanelProps(fragment.props.children, props)}</Fragment>;
     }
     return child;
   });
+}
+
+/**
+ * Scroll the highlight of one thread into the middle of the viewport.
+ *
+ * @param threadId - Thread whose anchored mark should be revealed.
+ * @returns Nothing.
+ */
+function scrollHighlightIntoView(threadId: string): void {
+  const marks = document.querySelectorAll<HTMLElement>('.od-thread[data-thread-id]');
+  for (const mark of marks) {
+    if (mark.getAttribute('data-thread-id') === threadId) {
+      mark.scrollIntoView({ block: 'center' });
+      return;
+    }
+  }
+}
+
+/**
+ * Track the thread whose highlight was last clicked.
+ *
+ * Clicking any anchored highlight focuses that thread and opens the review
+ * sidebar, which marks the matching row as current.
+ *
+ * @returns The focused thread id and a setter used by sidebar selections.
+ */
+function useFocusedThread(): {
+  focusedThreadId: string | null;
+  focusThread: (threadId: string | null) => void;
+} {
+  const [focusedThreadId, setFocusedThreadId] = useState<string | null>(null);
+  useEffect(() => {
+    const handleClick = (event: MouseEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const mark = target.closest('.od-thread[data-thread-id]');
+      const threadId = mark?.getAttribute('data-thread-id');
+      if (threadId) {
+        setFocusedThreadId(threadId);
+        openReviewSidebar();
+      }
+    };
+    document.addEventListener('click', handleClick);
+    return () => document.removeEventListener('click', handleClick);
+  }, []);
+  return { focusedThreadId, focusThread: setFocusedThreadId };
 }
 
 const CHIP =
@@ -130,6 +184,11 @@ export function ReviewSidebar({
   const narrow = useMediaQuery(NARROW_QUERY);
   const blockOrder = useBlockOrder(workspace, dir);
   const { open, setReviewSidebarOpen, closeReviewSidebar } = useReviewSidebar();
+  const { focusedThreadId, focusThread } = useFocusedThread();
+  const selectThread = (threadId: string): void => {
+    focusThread(threadId);
+    scrollHighlightIntoView(threadId);
+  };
 
   return (
     <>
@@ -150,7 +209,7 @@ export function ReviewSidebar({
           }}
         >
           <SidebarHeader onClose={closeReviewSidebar} />
-          {injectBlockOrder(children, blockOrder)}
+          {injectPanelProps(children, { blockOrder, focusedThreadId, onSelect: selectThread })}
         </aside>
       ) : null}
     </>

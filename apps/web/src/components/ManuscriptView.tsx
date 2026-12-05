@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { BlockEditorSkeleton } from '../block-editor/BlockEditorSkeleton';
@@ -15,8 +15,6 @@ import type { ReviewSaveDeps } from '../review/save-review';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
 import { ReviewSaveBar } from '../review/ReviewSaveBar';
 import { SuggestingTag } from '../review/SuggestingTag';
-import { ThreadPopover } from '../review/ThreadPopover';
-import type { ViewThread } from '../review/thread-view';
 import type { UseReviewResult } from '../review/use-review';
 import '../review/review.css';
 import type { EditorCommands } from '../editor-commands/types';
@@ -89,26 +87,6 @@ function ManuscriptBody({
     </ReadingColumn>
   );
 }
-function useFocusedThread(
-  threads: readonly ViewThread[],
-  showComments: boolean,
-): { focused: ViewThread | undefined; clear: () => void } {
-  const [id, setId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!showComments) return undefined;
-    const handleClick = (event: MouseEvent): void => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const mark = target.closest('.od-thread[data-thread-id]');
-      const threadId = mark?.getAttribute('data-thread-id');
-      if (threadId) setId(threadId);
-    };
-    document.addEventListener('click', handleClick);
-    return () => document.removeEventListener('click', handleClick);
-  }, [showComments]);
-  const focused = showComments && id !== null ? threads.find((thread) => thread.id === id) : undefined;
-  return { focused, clear: () => setId(null) };
-}
 function reviewPanelOf(review: UseReviewResult, login: string, canPush: boolean): ReactNode {
   return (
     <ReviewPanel
@@ -179,29 +157,14 @@ function ReviewSidebarHost({ login, canPush, saveBarEnabled }: ReviewSidebarHost
 }
 
 function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
-  const {
-    reviewLogin = '',
-    reviewCanPush = false,
-    onReviewUnsavedChange,
-  } = props;
+  const { onReviewUnsavedChange } = props;
   const review = useReviewContext();
-  const { showComments } = useEditorMode();
-  const { focused, clear } = useFocusedThread(review.threads, showComments);
   useEffect(() => {
     onReviewUnsavedChange?.(review.unsavedCount);
   }, [onReviewUnsavedChange, review.unsavedCount]);
   return (
     <div className="flex min-h-full items-start gap-6">
       <ManuscriptBody {...props} />
-      {focused !== undefined ? (
-        <ThreadPopover
-          thread={focused}
-          viewer={reviewLogin}
-          canPush={reviewCanPush}
-          onDecide={review.stageDecision}
-          onClose={clear}
-        />
-      ) : null}
     </div>
   );
 }

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
  * ManuscriptView review integration: threads loaded from the manuscript's
- * `_review` session files render in the review panel, and an anonymous reader
- * gets the thread list without decision or save controls.
+ * `_review` session files render in the review sidebar, clicking a highlight
+ * focuses its row in that sidebar, and an anonymous reader gets the thread
+ * list without decision or save controls.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -28,17 +29,10 @@ const BASE = 'a'.repeat(40);
 
 /** Assembly including the block the thread anchors to. */
 const ARTICLE = [
-  '---',
-  'metadata-files:',
-  '- _author.yml',
-  '---',
-  '',
+  '---\nmetadata-files:\n- _author.yml\n---',
   '{{< include blocks/_intro.qmd >}}',
-  '',
-  '::: {#refs}',
-  ':::',
-  '',
-].join('\n');
+  '::: {#refs}\n:::',
+].join('\n\n') + '\n';
 
 /** Block text anchoring the comment fixture. */
 const INTRO = '# Introduction {#sec-intro .deo-section}\n\nHello world.\n';
@@ -165,44 +159,52 @@ beforeEach(() => resetReviewSidebar());
 describe('ManuscriptView review panel visibility', () => {
   it('hides the review panel until the comments chip opens it', async () => {
     await renderReviewed();
-
     const chip = await screen.findByTestId('comments-chip');
     expect(chip).toHaveTextContent('Comments (1)');
     expect(screen.queryByTestId('review-sidebar')).toBeNull();
-
     fireEvent.click(chip);
-
     expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
     expect(await screen.findByTestId('thread-row')).toHaveAttribute('data-thread-id', 'sari-7k2f');
   });
 
-  it('opens ThreadPopover for the thread of a clicked highlight', async () => {
+  it('opens the review sidebar on a clicked highlight with its row marked current', async () => {
     await renderReviewed();
-
     const host = await screen.findByTestId('manuscript-view');
     const mark = document.createElement('span');
     mark.className = 'od-thread';
     mark.setAttribute('data-thread-id', 'sari-7k2f');
     host.appendChild(mark);
-
     fireEvent.click(mark);
+    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+    const row = await screen.findByTestId('thread-row');
+    expect(row).toHaveAttribute('data-thread-id', 'sari-7k2f');
+    expect(row).toHaveAttribute('aria-current', 'true');
+    expect(screen.queryByTestId('thread-popover')).toBeNull();
+  });
 
-    const popover = await screen.findByTestId('thread-popover', undefined, { timeout: 10000 });
-    expect(popover).toHaveTextContent('Consider tightening this sentence.');
+  it('scrolls the highlight of a selected thread row into view', async () => {
+    await renderReviewed();
+    const host = await screen.findByTestId('manuscript-view');
+    const mark = document.createElement('span');
+    mark.className = 'od-thread';
+    mark.setAttribute('data-thread-id', 'sari-7k2f');
+    const scrollIntoView = vi.fn();
+    mark.scrollIntoView = scrollIntoView;
+    host.appendChild(mark);
+    await openReviewPanel();
+    fireEvent.click(await screen.findByTestId('thread-row'));
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
   });
 
   it('renders no highlights, count bubbles or comments chip when comments are hidden', async () => {
     const onReviewUnsavedChange = vi.fn();
     setEditorShowComments(false);
     await renderReviewed('budi', { reviewStorage: DRAFT_STORAGE, onReviewUnsavedChange });
-
     await waitFor(() => expect(onReviewUnsavedChange).toHaveBeenCalledWith(1));
-
     expect(screen.queryByTestId('comments-chip')).toBeNull();
     expect(document.querySelector('.od-thread')).toBeNull();
     expect(document.querySelector('.od-thread-count')).toBeNull();
   });
-
 });
 
 describe('ManuscriptView review threads', () => {
@@ -275,10 +277,8 @@ describe('ManuscriptView review saving', () => {
     await openReviewPanel();
     const link = await screen.findByTestId('save-bar-sign-in');
     expect(link).toHaveTextContent('Sign in to save');
-    expect(link).toHaveAttribute(
-      'href',
-      loginUrl('/konsulin-care/citizen-science?manuscript=intro'),
-    );
+    const href = loginUrl('/konsulin-care/citizen-science?manuscript=intro');
+    expect(link).toHaveAttribute('href', href);
     window.history.replaceState({}, '', '/');
   });
 
