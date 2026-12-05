@@ -1,0 +1,60 @@
+/**
+ * Review thread decorations in the editor and reader.
+ *
+ * A faint warm tint distinguishes review highlights from the (neutral)
+ * text selection. The focused thread is stronger, overlapping threads
+ * darken in capped depth steps, outdated anchors get a dashed underline and
+ * insertion points get a thin caret marker.
+ */
+
+:root {
+  --od-thread-tint: rgba(245, 158, 11, 0.08);
+  --od-thread-tint-depth-2: rgba(245, 158, 11, 0.12);
+  --od-thread-tint-depth-3: rgba(245, 158, 11, 0.16);
+  --od-thread-tint-active: rgba(245, 158, 11, 0.24);
+  --od-thread-anchor: #b45309;
+  --od-thread-outdated: rgba(146, 64, 14, 0.7);
+}
+
+.od-thread {
+  background-color: var(--od-thread-tint);
+  border-radius: 2px;
+  transition: background-color 120ms ease-out;
+}
+
+.od-thread--depth-2 {
+  background-color: var(--od-thread-tint-depth-2);
+}
+
+.od-thread--depth-3 {
+  background-color: var(--od-thread-tint-depth-3);
+}
+
+.od-thread--active {
+  background-color: var(--od-thread-tint-active);
+  box-shadow: inset 0 -1px 0 var(--od-thread-anchor);
+}
+
+.od-thread--outdated {
+  text-decoration: underline dashed var(--od-thread-outdated);
+  text-underline-offset: 2px;
+}
+
+.od-thread-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin: 0 1px;
+  vertical-align: text-bottom;
+  background-color: var(--od-thread-anchor);
+  border-radius: 1px;
+}
+
+.od-thread-caret.od-thread--active {
+  width: 3px;
+  background-color: var(--od-thread-anchor);
+}
+
+.od-thread-caret.od-thread--outdated {
+  background-color: var(--od-thread-outdated);
+}

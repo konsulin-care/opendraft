@@ -6,10 +6,15 @@ import type { Decoration, EditorView } from '@milkdown/kit/prose/view';
 import {
   buildReviewDecorations,
   createReviewPlugin,
+  depthClass,
+  getActiveThread,
   getReviewDecorations,
   getReviewRanges,
   reviewPluginKey,
+  setActiveThread,
   setReviewRanges,
+  ACTIVE_CLASS,
+  CARET_CLASS,
   THREAD_CLASS,
   OUTDATED_CLASS,
 } from './review-decorations';
@@ -44,6 +49,12 @@ function collectDecorations(state: EditorState): Decoration[] {
 function attrsOf(decoration: Decoration): Record<string, string> {
   const withType = decoration as unknown as { type: { attrs: Record<string, string> } };
   return withType.type.attrs;
+}
+
+/** Read the arbitrary spec object stored on a widget decoration type. */
+function specOf(decoration: Decoration): Record<string, unknown> {
+  const withType = decoration as unknown as { type: { spec: Record<string, unknown> } };
+  return withType.type.spec;
 }
 
 describe('review decoration rendering', () => {
@@ -120,7 +131,7 @@ describe('review decoration updates', () => {
 });
 
 describe('review decoration edge cases', () => {
-  it('skips ranges outside the document and collapsed ranges', () => {
+  it('skips ranges outside the document and renders collapsed ranges as carets', () => {
     const state = createState();
     const decorations = buildReviewDecorations(state.doc, [
       { threadId: 'empty', from: 5, to: 5, outdated: false },
@@ -128,6 +139,80 @@ describe('review decoration edge cases', () => {
       { threadId: 'ok', from: 1, to: 4, outdated: false },
     ]).find();
 
-    expect(decorations.map((d) => attrsOf(d)['data-thread-id'])).toEqual(['ok']);
+    const inline = decorations.filter((d) => d.from !== d.to);
+    const widgets = decorations.filter((d) => d.from === d.to);
+    expect(inline.map((d) => attrsOf(d)['data-thread-id'])).toEqual(['ok']);
+    expect(widgets.map((d) => specOf(d)['data-thread-id'])).toEqual(['empty']);
+  });
+});
+
+describe('focused thread', () => {
+  it('gives the focused range od-thread--active while others keep od-thread', () => {
+    const decorations = collectDecorations(
+      createState([
+        { threadId: 't-1', from: 1, to: 6, outdated: false, active: true },
+        { threadId: 't-2', from: 7, to: 13, outdated: false },
+      ]),
+    );
+
+    const classes = decorations.map((d) => attrsOf(d)['class']);
+    expect(classes[0]).toContain(ACTIVE_CLASS);
+    expect(classes[1]).toBe(THREAD_CLASS);
+    expect(classes[1]).not.toContain(ACTIVE_CLASS);
+  });
+
+  it('focuses a thread by id through the setActiveThread meta transaction', () => {
+    const state = createState([
+      { threadId: 't-1', from: 1, to: 6, outdated: false },
+      { threadId: 't-2', from: 7, to: 13, outdated: false },
+    ]);
+    let dispatched = state;
+    const view = {
+      state,
+      isDestroyed: false,
+      dispatch(tr: typeof state.tr) {
+        dispatched = dispatched.apply(tr);
+      },
+    } as unknown as EditorView;
+
+    setActiveThread(view, 't-2');
+
+    expect(getActiveThread(dispatched)).toBe('t-2');
+    const classes = collectDecorations(dispatched).map((d) => attrsOf(d)['class']);
+    expect(classes[0]).toBe(THREAD_CLASS);
+    expect(classes[1]).toContain(ACTIVE_CLASS);
+    expect(dispatched.doc.toJSON()).toEqual(state.doc.toJSON());
+  });
+});
+
+describe('zero-length and overlapping ranges', () => {
+  it('renders an od-thread-caret widget for a zero-length range', () => {
+    const decorations = collectDecorations(
+      createState([{ threadId: 'point', from: 5, to: 5, outdated: false }]),
+    );
+
+    expect(decorations).toHaveLength(1);
+    expect(decorations[0]!.from).toBe(5);
+    expect(specOf(decorations[0]!)['class']).toContain(CARET_CLASS);
+    expect(specOf(decorations[0]!)['data-thread-id']).toBe('point');
+  });
+
+  it('adds od-thread--depth-N to overlapping ranges, capped at 3', () => {
+    const decorations = collectDecorations(
+      createState([
+        { threadId: 'a', from: 1, to: 8, outdated: false },
+        { threadId: 'b', from: 4, to: 12, outdated: false },
+        { threadId: 'c', from: 6, to: 15, outdated: false },
+        { threadId: 'd', from: 7, to: 18, outdated: false },
+      ]),
+    );
+
+    const classes = decorations.map((d) => attrsOf(d)['class']);
+    expect(classes[0]).toBe(THREAD_CLASS);
+    expect(classes[1]).toContain(depthClass(2));
+    expect(classes[2]).toContain(depthClass(3));
+    expect(classes[3]).toContain(depthClass(3));
+    expect(classes[3]).not.toContain('od-thread--depth-4');
+    expect(depthClass(9)).toBe('od-thread--depth-3');
   });
 });

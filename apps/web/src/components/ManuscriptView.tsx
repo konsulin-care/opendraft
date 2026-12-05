@@ -12,6 +12,7 @@ import { ReviewPanel } from '../review/ReviewPanel';
 import type { ReviewSaveDeps } from '../review/save-review';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
 import { ReviewSaveBar } from '../review/ReviewSaveBar';
+import '../review/review.css';
 import { BottomSheet } from './BottomSheet';
 import { EditorToolbars } from './EditorToolbars';
 import { ReadingColumn } from './ReadingColumn';
