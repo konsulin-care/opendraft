@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import { setEditorMode, setEditorShowComments, useEditorMode } from '../../review/editor-mode';
 import type { ProjectSource, ProjectSourceGitHub } from '@opendraft/workspace';
 import type { HeaderStatus } from '../../hooks/draft-header-status';
 import { DetailsPanel } from './DetailsPanel';
@@ -166,6 +167,48 @@ describe('DetailsPanel picker switch', () => {
 
     expect(within(panel()).getByLabelText('Manuscript name')).toBeInTheDocument();
     expect(within(panel()).queryByRole('button', { name: 'Choose manuscript' })).toBeNull();
+  });
+});
+
+describe('DetailsPanel mode row', () => {
+  afterEach(() => {
+    setEditorMode('editing');
+    setEditorShowComments(true);
+  });
+
+  it('updates the shared mode through the segmented switch', () => {
+    const probe = renderHook(() => useEditorMode());
+    renderPanel();
+
+    const group = within(panel()).getByRole('group', { name: 'Mode' });
+    const editing = within(group).getByRole('button', { name: 'Editing' });
+    const suggesting = within(group).getByRole('button', { name: 'Suggesting' });
+    expect(editing).toHaveAttribute('aria-pressed', 'true');
+    expect(suggesting).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(suggesting);
+
+    expect(probe.result.current.mode).toBe('suggesting');
+    expect(within(group).getByRole('button', { name: 'Suggesting' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it('updates the shared store through the Show comments switch', () => {
+    const probe = renderHook(() => useEditorMode());
+    renderPanel();
+
+    const toggle = within(panel()).getByRole('switch', { name: 'Show comments' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(toggle);
+
+    expect(probe.result.current.showComments).toBe(false);
+    expect(within(panel()).getByRole('switch', { name: 'Show comments' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
   });
 });
 

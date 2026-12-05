@@ -1,6 +1,8 @@
 import type { RefObject } from 'react';
 import type { ProjectSource } from '@opendraft/workspace';
 import type { HeaderStatus } from '../../hooks/draft-header-status';
+import { useEditorMode } from '../../review/editor-mode';
+import type { EditorMode } from '../../review/editor-mode';
 import type { SaveStatus } from '../AppHeader';
 import { Surface } from '../surface/Surface';
 import { DetailList, DetailRow } from './detail-list';
@@ -29,6 +31,74 @@ export interface DetailsPanelProps {
   saveStatus: SaveStatus;
   /** Draft status: branch, draft label, notice and pull request URL. */
   status?: HeaderStatus;
+}
+
+/** Modes offered by the segmented switch, in display order. */
+const MODE_OPTIONS: ReadonlyArray<{ mode: EditorMode; label: string }> = [
+  { mode: 'editing', label: 'Editing' },
+  { mode: 'suggesting', label: 'Suggesting' },
+];
+
+/**
+ * Segmented Editing | Suggesting switch bound to the shared mode store.
+ *
+ * Commenting (a read-only reader mode) leaves both segments unpressed.
+ *
+ * @returns The segmented switch markup.
+ */
+function ModeSwitch() {
+  const { mode, setMode } = useEditorMode();
+
+  return (
+    <div
+      role="group"
+      aria-label="Mode"
+      className="inline-flex rounded-full border border-gray-300 p-0.5"
+    >
+      {MODE_OPTIONS.map((option) => (
+        <button
+          key={option.mode}
+          type="button"
+          aria-pressed={mode === option.mode}
+          onClick={() => setMode(option.mode)}
+          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+            mode === option.mode ? 'bg-green-600 text-white' : 'text-gray-600'
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Show comments switch bound to the shared review store.
+ *
+ * @returns The switch button with its track and label.
+ */
+function ShowCommentsSwitch() {
+  const { showComments, setShowComments } = useEditorMode();
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={showComments}
+      onClick={() => setShowComments(!showComments)}
+      className="inline-flex items-center gap-2 text-xs text-gray-900"
+    >
+      <span
+        aria-hidden="true"
+        className={`flex h-3.5 w-6 shrink-0 items-center rounded-full p-0.5 ${
+          showComments ? 'justify-end bg-green-600' : 'justify-start bg-gray-300'
+        }`}
+      >
+        <span className="h-2.5 w-2.5 rounded-full bg-white" />
+      </span>
+      Show comments
+    </button>
+  );
 }
 
 /** Props for the internal {@link StatusValue} helper. */
@@ -122,6 +192,12 @@ function DetailsList({
       <DetailRow term="Status">
         <StatusValue saveLabel={SAVE_STATE[saveStatus].label} status={status} />
       </DetailRow>
+      <DetailRow term="Mode">
+        <ModeSwitch />
+      </DetailRow>
+      <DetailRow term="Comments">
+        <ShowCommentsSwitch />
+      </DetailRow>
     </DetailList>
   );
 }
@@ -131,9 +207,11 @@ function DetailsList({
  *
  * The panel lists, in order, the manuscript row (editable, with the picker
  * button), where the project lives, the browser-only save note, the local
- * draft branch of GitHub projects, and the combined save and draft status with
- * an optional suggestion link. The rows and the list come from the shared
- * detail primitives, so the reader panel renders the same rhythm. Below `md`
+ * draft branch of GitHub projects, the combined save and draft status with
+ * an optional suggestion link, the Mode switch (Editing | Suggesting) and the
+ * Show comments switch, both bound to the shared review mode store. The rows
+ * and the list come from the shared detail primitives, so the reader panel
+ * renders the same rhythm. Below `md`
  * it is a top sheet above a scrim; from `md` up it is a popover anchored under
  * the title trigger with a close button.
  *
