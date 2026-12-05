@@ -113,7 +113,7 @@ function useFocusedThread(): {
 }
 
 const FALLBACK_NOTE =
-  'rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800';
+  'rounded-md border border-amber-500 bg-amber-100 px-2 py-1 text-xs text-amber-800';
 const CHIP =
   'rounded-full border border-gray-300 bg-white px-3 py-1 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-100';
 const SIDEBAR =

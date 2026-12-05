@@ -5,6 +5,7 @@
  * focuses its row in that sidebar, and an anonymous reader gets the thread
  * list without decision or save controls.
  */
+// Highlight clicks and sidebar selections are covered in the visibility block.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';

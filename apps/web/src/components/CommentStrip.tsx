@@ -21,7 +21,7 @@ const SIDEBAR_WIDTH = '20rem';
 const STRIP_WIDTH = '2.5rem';
 
 const BUTTON =
-  'flex size-9 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-600 shadow-sm hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
+  'flex size-9 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-600 shadow-sm hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600';
 
 /**
  * Render the fixed right comment strip with its aligned Comment button.
