@@ -1,20 +1,17 @@
 /**
- * Gutter comment button for the paragraph holding the caret.
+ * Active-gutter reporting for the fixed right comment strip.
  *
- * The plugin draws exactly one widget button at the end of the active text
- * block while the editor has focus. Clicking it reports the whole paragraph
- * range, which the block review wiring turns into a raw-text anchor. The
- * button only exists in the plugin's decoration set: it never touches the
- * document, its history or its selection.
+ * The plugin draws no widget inside the editor content. While the editor has
+ * focus it reports the non-empty selection, or the paragraph holding the
+ * caret, together with the viewport top of that range. Blur reports null.
+ * The reported range is only decoration-free information for the shared
+ * comment-target store; the document, its history and its selection stay
+ * untouched.
  */
 
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { MessageSquarePlus } from 'lucide-react';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
 import type { EditorState, Transaction } from '@milkdown/kit/prose/state';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
-import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { cpToUtf16, utf16ToCp } from '@opendraft/review';
 import type { CapturedAnchor } from '@opendraft/review';
@@ -24,9 +21,6 @@ import { setReviewRanges } from './review-decorations';
 import type { ReviewRange } from './review-decorations';
 import { buildSourceMap } from './source-map';
 import type { SourceMap } from './source-map';
-
-/** CSS class of the active-line comment button. */
-export const COMMENT_GUTTER_CLASS = 'od-comment-gutter';
 
 /** Plugin key of the active gutter plugin. */
 export const activeGutterPluginKey = new PluginKey<ActiveGutterState>('od-active-gutter');
@@ -39,21 +33,32 @@ export interface ActiveParagraph {
   to: number;
 }
 
-/** Plugin state: focus plus the text block holding the caret. */
+/** Range reported to the right comment strip. */
+export interface ActiveGutterTarget {
+  /** Inclusive start editor position. */
+  from: number;
+  /** Exclusive end editor position. */
+  to: number;
+  /** Viewport top of the range, in CSS pixels. */
+  top: number;
+}
+
+/** Plugin state: whether the editor owns focus. */
 export interface ActiveGutterState {
   /** True while the editor owns focus. */
   focused: boolean;
-  /** Text block holding the caret, or null when none is active. */
-  paragraph: ActiveParagraph | null;
 }
 
-/** Called when the gutter button is pressed. */
-export type ActiveGutterHandler = (view: EditorView, paragraph: ActiveParagraph) => void;
+/** Called when the reported comment target changes. */
+export type ActiveGutterTargetHandler = (
+  view: EditorView,
+  target: ActiveGutterTarget | null,
+) => void;
 
 /** Options of {@link createActiveGutterPlugin}. */
 export interface ActiveGutterOptions {
-  /** Receives the view and the whole paragraph the button was drawn for. */
-  onComment: ActiveGutterHandler;
+  /** Receives the view and the current target, or null on blur. */
+  onTarget: ActiveGutterTargetHandler;
 }
 
 /** Meta payload that records the editor focus state. */
@@ -73,69 +78,39 @@ function paragraphAt(doc: PmNode, pos: number): ActiveParagraph | null {
   return { from: resolved.start(), to: resolved.end() };
 }
 
-/** Build the decorative button element for one paragraph. */
-function gutterButton(
-  view: EditorView,
-  paragraph: ActiveParagraph,
-  onComment: ActiveGutterHandler,
-): HTMLElement {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = COMMENT_GUTTER_CLASS;
-  button.dataset.paragraphFrom = String(paragraph.from);
-  button.dataset.paragraphTo = String(paragraph.to);
-  button.setAttribute('aria-label', 'Comment on this paragraph');
-  button.title = 'Comment on this paragraph';
-  button.innerHTML = renderToStaticMarkup(createElement(MessageSquarePlus, { size: 16 }));
-  button.addEventListener('mousedown', (event) => event.preventDefault());
-  button.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    onComment(view, paragraph);
-  });
-  return button;
+/** Read the viewport top of an editor position without crashing in jsdom. */
+function topAt(view: EditorView, pos: number): number {
+  try {
+    return view.coordsAtPos(Math.max(0, Math.min(pos, view.state.doc.content.size))).top;
+  } catch {
+    return 0;
+  }
 }
 
 /**
- * Build the gutter decorations for one active paragraph.
+ * Build the target the focused editor currently covers.
  *
- * @param doc - Document the decoration belongs to.
- * @param paragraph - Text block the caret sits in, or null for none.
- * @param onComment - Handler invoked when the button is pressed.
- * @returns DecorationSet with at most one comment widget.
+ * @param view - Focused editor view.
+ * @returns The selection range, the caret paragraph, or null when no text block is active.
  */
-export function buildActiveGutterDecorations(
-  doc: PmNode,
-  paragraph: ActiveParagraph | null,
-  onComment: ActiveGutterHandler,
-): DecorationSet {
-  if (paragraph === null) return DecorationSet.empty;
-  const size = doc.content.size;
-  const from = Math.max(0, Math.min(paragraph.to, size));
-  const widget = Decoration.widget(
-    from,
-    (view) => gutterButton(view, paragraph, onComment),
-    {
-      class: COMMENT_GUTTER_CLASS,
-      from: paragraph.from,
-      to: paragraph.to,
-      side: 1,
-      key: `od-comment-gutter-${paragraph.from}-${paragraph.to}`,
-    },
-  );
-  return DecorationSet.create(doc, [widget]);
+export function activeTarget(view: EditorView): ActiveGutterTarget | null {
+  const { selection } = view.state;
+  if (!selection.empty) {
+    return { from: selection.from, to: selection.to, top: topAt(view, selection.from) };
+  }
+  const paragraph = paragraphAt(view.state.doc, selection.head);
+  if (paragraph === null) return null;
+  return { from: paragraph.from, to: paragraph.to, top: topAt(view, paragraph.from) };
 }
 
 /**
  * Read the active gutter state from an editor state.
  *
  * @param state - Editor state that may hold the plugin.
- * @returns The focus flag and active paragraph, or an idle state.
+ * @returns The focus flag, or an unfocused state.
  */
 export function getActiveGutter(state: EditorState): ActiveGutterState {
-  return (
-    activeGutterPluginKey.getState(state) ?? { focused: false, paragraph: null }
-  );
+  return activeGutterPluginKey.getState(state) ?? { focused: false };
 }
 
 /** Apply one transaction to the gutter state. */
@@ -143,22 +118,11 @@ function applyState(
   tr: Transaction,
   prev: ActiveGutterState,
   _oldState: EditorState,
-  next: EditorState,
+  _next: EditorState,
 ): ActiveGutterState {
   const meta = tr.getMeta(activeGutterPluginKey) as SetFocusMeta | undefined;
-  if (meta?.type === 'SET_FOCUS') {
-    return {
-      focused: meta.focused,
-      paragraph: meta.focused
-        ? paragraphAt(next.doc, next.selection.head)
-        : null,
-    };
-  }
-  if (!prev.focused) return prev;
-  return {
-    focused: true,
-    paragraph: paragraphAt(next.doc, next.selection.head),
-  };
+  if (meta?.type === 'SET_FOCUS') return { focused: meta.focused };
+  return prev;
 }
 
 /** Dispatch a focus change only when the plugin state disagrees. */
@@ -169,28 +133,44 @@ function syncFocus(view: EditorView, focused: boolean): void {
   view.dispatch(view.state.tr.setMeta(activeGutterPluginKey, meta));
 }
 
+/** Report focus and selection changes once each. */
+function createReporter(onTarget: ActiveGutterTargetHandler): (view: EditorView) => void {
+  let reported: string | null = null;
+  return (view: EditorView): void => {
+    if (!getActiveGutter(view.state).focused) {
+      if (reported !== null) {
+        reported = null;
+        onTarget(view, null);
+      }
+      return;
+    }
+    const target = activeTarget(view);
+    const key = target === null ? null : `${target.from}:${target.to}`;
+    if (key === reported) return;
+    reported = key;
+    onTarget(view, target);
+  };
+}
+
 /**
  * Create the active-gutter plugin.
  *
- * The widget is rendered only while the editor is focused; blurring hides it.
+ * The plugin draws no decorations; it only reports the current range while the
+ * editor is focused and null on blur.
  *
  * @param options - See {@link ActiveGutterOptions}.
- * @returns Plugin drawing the paragraph comment button.
+ * @returns Plugin reporting the active comment target.
  */
 export function createActiveGutterPlugin(options: ActiveGutterOptions): Plugin<ActiveGutterState> {
-  const { onComment } = options;
+  const report = createReporter(options.onTarget);
   return new Plugin<ActiveGutterState>({
     key: activeGutterPluginKey,
     state: {
-      init: (): ActiveGutterState => ({ focused: false, paragraph: null }),
+      init: (): ActiveGutterState => ({ focused: false }),
       apply: applyState,
     },
+    view: () => ({ update: report }),
     props: {
-      decorations: (state) => {
-        const active = getActiveGutter(state);
-        if (!active.focused) return null;
-        return buildActiveGutterDecorations(state.doc, active.paragraph, onComment);
-      },
       handleDOMEvents: {
         focus: (view) => {
           syncFocus(view, true);

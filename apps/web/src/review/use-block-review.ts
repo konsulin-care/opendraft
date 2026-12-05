@@ -13,6 +13,7 @@ import type { CaptureSource, ReviewRawRange } from './active-gutter';
 import { rawRanges, splitBlock, flushSuggestions, suggestionPositions, suggestionRawRanges } from './block-ranges';
 import type { SuggestionRawRange } from './block-ranges';
 import { registerCommentHandler } from './comment-command';
+import { setCommentTarget } from './comment-target';
 import type { DraftItemInput } from './draft-store';
 import { useEditorMode } from './editor-mode';
 import type { EditorMode } from './editor-mode';
@@ -182,14 +183,15 @@ function useReviewSync(options: ReviewSyncOptions): RefObject<ReviewSync> {
   syncRef.current.setAnchor = setAnchor;
   return syncRef;
 }
-function gutterPlugin(syncRef: RefObject<ReviewSync>): Plugin {
-  return createActiveGutterPlugin({
-    onComment: (view, paragraph) => {
-      const sync = syncRef.current;
-      const anchor = captureRange(view, paragraph.from, paragraph.to, sync);
-      publishPending(sync.file, anchor, { from: paragraph.from, to: paragraph.to });
-    },
-  });
+function targetPlugin(syncRef: RefObject<ReviewSync>): Plugin {
+  return createActiveGutterPlugin({ onTarget: (view, target) => {
+    const sync = syncRef.current;
+    if (target === null) { setCommentTarget(null); return; }
+    const { from, to, top } = target;
+    setCommentTarget({ file: sync.file, top, trigger: () => {
+      publishPending(sync.file, captureRange(view, from, to, sync), { from, to });
+    } });
+  } });
 }
 interface ReviewPluginOptions {
   ready: boolean; editorRef: RefObject<Editor | null>; syncRef: RefObject<ReviewSync>;
@@ -216,7 +218,7 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
           createReviewPlugin(initial, [], null, initialSuggestions),
           createPendingHighlightPlugin(),
           plugin,
-          gutterPlugin(syncRef),
+          targetPlugin(syncRef),
           createSuggestPlugin({
             isSuggesting: () => suggestRef.current.enabled && suggestRef.current.mode === 'suggesting',
             onEdit: (edit: SuggestEdit) => applySuggestion(suggestRef.current, view, edit),
