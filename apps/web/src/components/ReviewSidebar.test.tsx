@@ -9,12 +9,18 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
+import { createMemoryDraftStorage, reviewDraftStorageKey } from '../review/draft-store';
+import type { DraftStorage } from '../review/draft-store';
 import { ReviewPanel } from '../review/ReviewPanel';
+import { ReviewProvider, useReviewContext } from '../review/review-context';
 import {
   closeReviewSidebar,
   openReviewSidebar,
+  pendingComment,
+  requestComment,
   resetReviewSidebar,
 } from '../review/review-sidebar-store';
+import type { PendingComment } from '../review/review-sidebar-store';
 import type { ViewThread } from '../review/thread-view';
 import { ManuscriptView } from './ManuscriptView';
 import { ReviewSidebar } from './ReviewSidebar';
@@ -67,6 +73,37 @@ async function renderView() {
   const workspace = new MemoryWorkspace();
   await workspace.writeFile(`${DIR}/article.qmd`, ARTICLE);
   return render(<ManuscriptView workspace={workspace} dir={DIR} projectKey={PROJECT} readOnly />);
+}
+
+/** Pending comment anchored to a block-level selection. */
+const PENDING: PendingComment = {
+  file: 'blocks/_intro.qmd',
+  anchor: { exact: 'Body', start: 4, end: 8, prefix: 'The ', suffix: '.' },
+  fallback: false,
+  range: { from: 1, to: 5 },
+};
+
+function LoadingProbe() {
+  const review = useReviewContext();
+  return <span data-testid="review-loading">{String(review.loading)}</span>;
+}
+
+async function renderSidebar(storage: DraftStorage): Promise<void> {
+  const workspace = new MemoryWorkspace();
+  render(
+    <ReviewProvider workspace={workspace} manuscriptDir={DIR} scope={PROJECT} login="budi" canPush={false} storage={storage}>
+      <LoadingProbe />
+      <ReviewSidebar count={0} workspace={workspace} dir={DIR}>
+        <ReviewPanel threads={[]} me="budi" canPush={false} blockOrder={[]} />
+      </ReviewSidebar>
+    </ReviewProvider>,
+  );
+  await waitFor(() => expect(screen.getByTestId('review-loading')).toHaveTextContent('false'));
+}
+
+async function storedItems(storage: DraftStorage): Promise<Record<string, unknown>[]> {
+  const raw = await storage.get(reviewDraftStorageKey(PROJECT, DIR));
+  return raw === null ? [] : (JSON.parse(raw) as { items: Record<string, unknown>[] }).items;
 }
 
 beforeEach(() => {
@@ -212,5 +249,51 @@ describe('ReviewSidebar overlay', () => {
     const sidebar = await screen.findByTestId('review-sidebar');
     expect(sidebar).toHaveStyle({ position: 'fixed', width: '100%' });
     expect(screen.queryByTestId('bottom-sheet')).toBeNull();
+  });
+});
+
+describe('ReviewSidebar pending comment', () => {
+  it('opens the sidebar with a focused composer above the thread list', async () => {
+    await renderSidebar(createMemoryDraftStorage());
+    act(() => requestComment(PENDING));
+    const composer = await screen.findByTestId('review-composer');
+    expect(screen.getByTestId('composer-comment')).toHaveFocus();
+    const list = screen.getByTestId('review-list');
+    expect(composer.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+
+  it('adds the comment with the pending file and anchor and clears the pending comment', async () => {
+    const storage = createMemoryDraftStorage();
+    await renderSidebar(storage);
+    act(() => requestComment(PENDING));
+    fireEvent.change(screen.getByTestId('composer-comment'), { target: { value: 'Needs work' } });
+    fireEvent.click(screen.getByTestId('composer-add'));
+    expect(pendingComment()).toBeNull();
+    await waitFor(async () =>
+      expect(await storedItems(storage)).toEqual([
+        expect.objectContaining({
+          file: PENDING.file, start: 4, end: 8, exact: 'Body', comment: 'Needs work',
+        }),
+      ]),
+    );
+  });
+
+  it('clears the pending comment on Cancel without adding', async () => {
+    const storage = createMemoryDraftStorage();
+    await renderSidebar(storage);
+    act(() => requestComment(PENDING));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(pendingComment()).toBeNull();
+    expect(await storedItems(storage)).toEqual([]);
+  });
+
+  it('notes a fallback pending comment as whole-section', async () => {
+    await renderSidebar(createMemoryDraftStorage());
+    act(() => requestComment({ file: PENDING.file, anchor: null, fallback: true }));
+
+    expect(
+      await screen.findByText('Could not attach to the selected text; commenting on the whole section.'),
+    ).toBeInTheDocument();
   });
 });

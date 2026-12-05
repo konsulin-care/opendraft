@@ -7,13 +7,17 @@
  * takes the full width instead of a 20rem strip.
  */
 
-import { Children, Fragment, cloneElement, isValidElement, useEffect, useState } from 'react';
+import { Children, Fragment, cloneElement, isValidElement, useEffect, useRef, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { X } from 'lucide-react';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
+import { ReviewComposer } from '../review/ReviewComposer';
+import type { ComposerAnchor } from '../review/ReviewComposer';
 import { ReviewPanel } from '../review/ReviewPanel';
+import { useReviewContext } from '../review/review-context';
 import { openReviewSidebar, useReviewSidebar } from '../review/review-sidebar-store';
+import type { PendingComment } from '../review/review-sidebar-store';
 import { useBlockOrder } from '../review/use-block-order';
 
 /** Props for {@link ReviewSidebar}. */
@@ -108,6 +112,8 @@ function useFocusedThread(): {
   return { focusedThreadId, focusThread: setFocusedThreadId };
 }
 
+const FALLBACK_NOTE =
+  'rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800';
 const CHIP =
   'rounded-full border border-gray-300 bg-white px-3 py-1 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-100';
 const SIDEBAR =
@@ -116,6 +122,65 @@ const SIDEBAR_HEADER = 'flex items-center justify-between gap-3';
 const SIDEBAR_TITLE = 'text-base font-semibold text-gray-900';
 const CLOSE =
   'shrink-0 rounded p-1 text-gray-500 hover:text-gray-900';
+
+/**
+ * Build the composer anchor of a pending comment.
+ *
+ * The pending file is always attached, so a fallback without a captured
+ * anchor becomes a block-level comment.
+ *
+ * @param pending - Comment waiting for its text.
+ * @returns Anchor fields accepted by the composer.
+ */
+function composerAnchor(pending: PendingComment): ComposerAnchor {
+  return { file: pending.file, ...(pending.anchor ?? {}) };
+}
+
+/**
+ * Render the pending comment composer at the top of the sidebar.
+ *
+ * Mounted with the pending comment as its key, so switching to another
+ * pending comment resets the typed text. The textarea is focused on mount and
+ * an unanchorable selection explains why the comment targets the section.
+ *
+ * @param props - Pending comment to compose.
+ * @returns The optional fallback note and the focused composer.
+ */
+function PendingComposer({ pending }: { pending: PendingComment }): ReactNode {
+  const review = useReviewContext();
+  const { clearPendingComment } = useReviewSidebar();
+  const hostRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    hostRef.current?.querySelector('textarea')?.focus();
+  }, []);
+
+  const add = (input: Parameters<typeof review.addItem>[0]): void => {
+    review.addItem(input);
+    clearPendingComment();
+  };
+
+  return (
+    <div ref={hostRef} data-testid="review-composer-host" className="flex flex-col gap-2">
+      {pending.fallback ? (
+        <p data-testid="composer-fallback-note" className={FALLBACK_NOTE}>
+          Could not attach to the selected text; commenting on the whole section.
+        </p>
+      ) : null}
+      <ReviewComposer anchor={composerAnchor(pending)} onAdd={add} onCancel={clearPendingComment} />
+    </div>
+  );
+}
+
+/**
+ * Key the pending composer by the comment it composes.
+ *
+ * @param pending - Comment waiting for its text.
+ * @returns A key unique to that pending comment.
+ */
+function pendingKey(pending: PendingComment): string {
+  return JSON.stringify(pending);
+}
 
 /**
  * Render the sidebar header with its close button.
@@ -183,7 +248,7 @@ export function ReviewSidebar({
 }: ReviewSidebarProps): ReactNode {
   const narrow = useMediaQuery(NARROW_QUERY);
   const blockOrder = useBlockOrder(workspace, dir);
-  const { open, setReviewSidebarOpen, closeReviewSidebar } = useReviewSidebar();
+  const { open, pending, setReviewSidebarOpen, closeReviewSidebar } = useReviewSidebar();
   const { focusedThreadId, focusThread } = useFocusedThread();
   const selectThread = (threadId: string): void => {
     focusThread(threadId);
@@ -209,6 +274,7 @@ export function ReviewSidebar({
           }}
         >
           <SidebarHeader onClose={closeReviewSidebar} />
+          {pending !== null ? <PendingComposer key={pendingKey(pending)} pending={pending} /> : null}
           {injectPanelProps(children, { blockOrder, focusedThreadId, onSelect: selectThread })}
         </aside>
       ) : null}
