@@ -1,6 +1,11 @@
 import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
-import type { WorkspaceAdapter } from '@opendraft/workspace';
+import type { ProjectSource, WorkspaceAdapter } from '@opendraft/workspace';
+import type { BffSession } from '../github/bff-client';
+import { useReviewIdentity } from '../hooks/use-review-identity';
+import type { ReviewIdentity } from '../review/review-identity';
+import type { DraftStorage } from '../review/draft-store';
+import { createWorkspaceDraftStorage } from '../review/workspace-draft-storage';
 import type { SaveStatus } from './AppHeader';
 import { FolderNotice } from './FolderNotice';
 import { ManuscriptOverview } from './ManuscriptOverview';
@@ -33,6 +38,42 @@ export interface EditorAreaProps {
   formattingToolbar: boolean;
   /** Open a path (used by the folder notice's manuscripts action). */
   openFile: (path: string) => void;
+  /** Source of the active project; local when omitted. */
+  source?: ProjectSource;
+  /** Signed-in session, or null for an anonymous viewer. */
+  session?: BffSession | null;
+}
+
+/** Local draft storage backed by `window.localStorage`. */
+const BROWSER_DRAFT_STORAGE: DraftStorage = {
+  async get(key) {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem(key);
+  },
+  async set(key, value) {
+    if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
+  },
+  async delete(key) {
+    if (typeof window !== 'undefined') window.localStorage.removeItem(key);
+  },
+};
+
+/**
+ * Pick the draft storage of a manuscript: the workspace for local projects
+ * (never committed) and browser storage for GitHub projects.
+ *
+ * @param source - Active project source, or undefined.
+ * @param workspace - Workspace of the active project.
+ * @param dir - Manuscript directory owning the draft.
+ * @returns Storage the review draft is persisted in.
+ */
+function draftStorageFor(
+  source: ProjectSource | undefined,
+  workspace: WorkspaceAdapter,
+  dir: string,
+): DraftStorage {
+  return source?.kind === 'github'
+    ? BROWSER_DRAFT_STORAGE
+    : createWorkspaceDraftStorage(workspace, dir);
 }
 
 /**
@@ -45,14 +86,28 @@ export interface EditorAreaProps {
  * @param props - See {@link EditorAreaProps}.
  * @returns The body element, or null while a file is loading.
  */
-function editorBody({
-  workspace, activePath, isDir, file, projectId,
-  onSaveStatusChange, formattingToolbar, openFile,
-}: EditorAreaProps): ReactNode {
+function editorBody(
+  {
+    workspace, activePath, isDir, file, projectId,
+    onSaveStatusChange, formattingToolbar, openFile, source,
+  }: EditorAreaProps,
+  identity: ReviewIdentity,
+): ReactNode {
   if (isDir) {
     const view = folderView(activePath);
     if (view.kind === 'manuscript') {
-      return <ManuscriptView workspace={workspace} dir={view.root} projectKey={projectId} />;
+      return (
+        <ManuscriptView
+          workspace={workspace}
+          dir={view.root}
+          projectKey={projectId}
+          reviewLogin={identity.login}
+          reviewCanPush={identity.canPush}
+          reviewBase={identity.base}
+          reviewScope={projectId}
+          reviewStorage={draftStorageFor(source, workspace, view.root)}
+        />
+      );
     }
     if (view.kind === 'overview') {
       return <ManuscriptOverview workspace={workspace} openFile={openFile} />;
@@ -83,5 +138,6 @@ function editorBody({
  * @returns The `<main>` region holding the routed body.
  */
 export function EditorArea(props: EditorAreaProps) {
-  return <main style={{ flex: 1, overflow: 'hidden' }}>{editorBody(props)}</main>;
+  const identity = useReviewIdentity({ source: props.source, session: props.session ?? null });
+  return <main style={{ flex: 1, overflow: 'hidden' }}>{editorBody(props, identity)}</main>;
 }

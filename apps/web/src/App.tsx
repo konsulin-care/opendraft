@@ -223,6 +223,7 @@ export function App() {
         file={file !== null && file.path === contentPath ? file : null}
         projectId={active?.id ?? ''} onSaveStatusChange={setSaveStatus}
         formattingToolbar openFile={openFile}
+        source={active?.source} session={session}
       />
       <DrawerSection
         projects={projects} active={active} switchTo={switchTo}

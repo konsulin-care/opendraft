@@ -1,10 +1,35 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryWorkspace } from '@opendraft/workspace';
+import type { ProjectSourceGitHub } from '@opendraft/workspace';
+import type { BffSession } from '../github/bff-client';
 import { EditorArea } from './EditorArea';
 import type { EditorAreaProps } from './EditorArea';
+import type { ManuscriptViewProps } from './ManuscriptView';
 
 // @vitest-environment jsdom
+
+const GITHUB: ProjectSourceGitHub = {
+  kind: 'github',
+  owner: 'octocat',
+  repo: 'draft',
+  branch: 'main',
+  upstream: { owner: 'acme', repo: 'paper', defaultBranch: 'main' },
+  private: false,
+  pushed: true,
+  syncedSha: 'abc123',
+  digest: {},
+  pullNumber: null,
+};
+
+const SESSION: BffSession = {
+  login: 'octocat',
+  id: 1,
+  name: 'The Octocat',
+  expiresAt: '2030-01-01T00:00:00Z',
+};
+
+const captured = vi.hoisted(() => ({ view: null as ManuscriptViewProps | null }));
 
 vi.mock('./ManuscriptEditor', () => ({
   ManuscriptEditor: ({ defaultValue, path }: { defaultValue: string; path: string }) => (
@@ -15,8 +40,32 @@ vi.mock('./ManuscriptEditor', () => ({
 }));
 
 vi.mock('./ManuscriptView', () => ({
-  ManuscriptView: ({ dir }: { dir: string }) => <div data-testid="manuscript-view">{dir}</div>,
+  ManuscriptView: (props: ManuscriptViewProps) => {
+    captured.view = props;
+    return <div data-testid="manuscript-view">{props.dir}</div>;
+  },
 }));
+
+vi.mock('../github/bff-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../github/bff-client')>();
+  return {
+    ...actual,
+    getRepoPermissions: vi.fn(async () => ({
+      push: true,
+      installed: true,
+      defaultBranch: 'main',
+    })),
+  };
+});
+
+/**
+ * Read the ManuscriptView props captured by the last render.
+ *
+ * @returns Captured props, or null before any manuscript view rendered.
+ */
+function view(): ManuscriptViewProps | null {
+  return captured.view;
+}
 
 /**
  * Build EditorArea props over a fresh in-memory workspace.
@@ -38,6 +87,20 @@ function props(overrides: Partial<EditorAreaProps> = {}): EditorAreaProps {
   };
 }
 
+/**
+ * Render EditorArea for the manuscript directory, optionally overriding props.
+ *
+ * @param overrides - Props to replace on the defaults.
+ */
+function renderDir(overrides: Partial<EditorAreaProps> = {}): void {
+  captured.view = null;
+  render(
+    <EditorArea
+      {...props({ activePath: 'manuscripts/paper', isDir: true, ...overrides })}
+    />,
+  );
+}
+
 describe('EditorArea', () => {
   it('renders ManuscriptEditor with the file text once its lazy chunk resolves', async () => {
     render(
@@ -54,16 +117,48 @@ describe('EditorArea', () => {
   });
 
   it('renders ManuscriptView synchronously without loading ManuscriptEditor', () => {
-    render(
-      <EditorArea
-        {...props({
-          activePath: 'manuscripts/paper',
-          isDir: true,
-        })}
-      />,
-    );
+    renderDir();
 
     expect(screen.getByTestId('manuscript-view').textContent).toBe('manuscripts/paper');
     expect(screen.queryByTestId('manuscript-editor')).toBeNull();
+  });
+});
+
+describe('EditorArea review wiring', () => {
+  it('passes the resolved login, canPush, base and project scope to ManuscriptView', async () => {
+    renderDir({ source: GITHUB, session: SESSION });
+
+    await waitFor(() => expect(view()?.reviewCanPush).toBe(true));
+    expect(view()?.reviewLogin).toBe('octocat');
+    expect(view()?.reviewBase).toBe('abc123');
+    expect(view()?.reviewScope).toBe('project-1');
+  });
+
+  it('uses workspace draft storage for local projects', async () => {
+    const workspace = new MemoryWorkspace();
+    renderDir({ workspace });
+
+    await view()?.reviewStorage?.set('ignored-key', '{"items":[]}');
+
+    expect(await workspace.readFile('manuscripts/paper/_review/.draft.json')).toBe(
+      '{"items":[]}',
+    );
+  });
+
+  it('uses browser storage for GitHub projects', async () => {
+    window.localStorage.clear();
+    const workspace = new MemoryWorkspace();
+    renderDir({ workspace, source: GITHUB, session: SESSION });
+
+    await waitFor(() => expect(view()?.reviewStorage).toBeDefined());
+    await view()?.reviewStorage?.set(
+      'review-draft:project-1:manuscripts/paper',
+      '{"items":[]}',
+    );
+
+    expect(
+      window.localStorage.getItem('review-draft:project-1:manuscripts/paper'),
+    ).toBe('{"items":[]}');
+    expect(await workspace.listAll()).toEqual([]);
   });
 });
