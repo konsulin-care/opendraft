@@ -5,10 +5,11 @@
  * places the main action before the account menu, and follows the shared md
  * contract (compact trigger plus details panel below md).
  */
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import type { BffSession } from '../github/bff-client';
+import { setEditorMode, useEditorMode } from '../review/editor-mode';
 import { ReaderHeader } from './ReaderHeader';
 
 /** Reader path used as the return target in every fixture. */
@@ -107,6 +108,32 @@ describe('ReaderHeader responsive contract', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Published details' })).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe('ReaderHeader mode chip', () => {
+  afterEach(() => {
+    act(() => setEditorMode('editing'));
+  });
+
+  it('defaults to Suggesting without push access and Commenting with it', () => {
+    const first = renderHeader({ canWrite: false });
+    expect(screen.getByTestId('reader-mode-chip')).toHaveTextContent('Suggesting');
+    first.unmount();
+
+    renderHeader({ canWrite: true });
+    expect(screen.getByTestId('reader-mode-chip')).toHaveTextContent('Commenting');
+  });
+
+  it('updates the shared mode from the chip menu', () => {
+    const probe = renderHook(() => useEditorMode());
+    renderHeader({ canWrite: false });
+
+    fireEvent.click(screen.getByTestId('reader-mode-chip'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Commenting' }));
+
+    expect(probe.result.current.mode).toBe('commenting');
+    expect(screen.getByTestId('reader-mode-chip')).toHaveTextContent('Commenting');
   });
 });
 

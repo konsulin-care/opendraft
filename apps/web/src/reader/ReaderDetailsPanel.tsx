@@ -19,6 +19,8 @@ import { Surface } from '../components/surface/Surface';
 import { listProposals } from '../github/bff-review';
 import type { Proposal } from '../github/bff-review';
 import type { BffSession } from '../github/bff-client';
+import { useEditorMode } from '../review/editor-mode';
+import type { EditorMode } from '../review/editor-mode';
 import { ProposalList } from '../review/ProposalList';
 import type { ReaderRoute } from './route';
 
@@ -42,7 +44,6 @@ export interface ReaderDetailsPanelProps {
 
 /** Heading used when no manuscript is selected. */
 const ALL_MANUSCRIPTS = 'All manuscripts';
-
 /** Open proposals of the viewed repository, or null for an anonymous reader. */
 const ProposalsContext = createContext<readonly Proposal[] | null>(null);
 
@@ -175,6 +176,64 @@ function selectedTitle(
   return manuscripts.find((manuscript) => manuscript.id === selectedId)?.title ?? selectedId;
 }
 
+/** Reader modes offered by the details-panel switch. */
+const MODE_OPTIONS: ReadonlyArray<{ mode: EditorMode; label: string }> = [
+  { mode: 'suggesting', label: 'Suggesting' },
+  { mode: 'commenting', label: 'Commenting' },
+];
+
+/** Segmented reader mode switch bound to the shared mode store. */
+function ModeSwitch() {
+  const { mode, setMode } = useEditorMode();
+  return (
+    <div role="group" aria-label="Mode" className="inline-flex rounded-full border border-gray-300 p-0.5">
+      {MODE_OPTIONS.map((option) => (
+        <button
+          key={option.mode}
+          type="button"
+          aria-pressed={mode === option.mode}
+          onClick={() => setMode(option.mode)}
+          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+            mode === option.mode ? 'bg-green-600 text-white' : 'text-gray-600'
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Props for {@link DetailsBody}. */
+interface DetailsBodyProps {
+  repo: string;
+  manuscripts: readonly ManuscriptSwitcherOption[];
+  selectedId?: string;
+  onOpenPicker: () => void;
+  proposals: readonly Proposal[] | null;
+}
+
+function DetailsBody({ repo, manuscripts, selectedId, onOpenPicker, proposals }: DetailsBodyProps) {
+  const [owner = '', name = ''] = repo.split('/');
+  return (
+    <>
+      <DetailList>
+        <PublishedRow repo={repo} />
+        <ManuscriptDetailRow
+          name={selectedTitle(manuscripts, selectedId)}
+          onOpenPicker={onOpenPicker}
+        />
+        <DetailRow term="Mode">
+          <ModeSwitch />
+        </DetailRow>
+      </DetailList>
+      {proposals !== null && owner !== '' && name !== '' ? (
+        <ProposalsSection repo={repo} proposals={proposals} />
+      ) : null}
+    </>
+  );
+}
+
 /** Delete the repository row: the published location of the manuscript. */
 function PublishedRow({ repo }: { repo: string }) {
   return (
@@ -205,7 +264,6 @@ export function ReaderDetailsPanel({
 }: ReaderDetailsPanelProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const proposals = useOpenProposals();
-  const [owner = '', name = ''] = repo.split('/');
 
   return (
     <>
@@ -220,16 +278,13 @@ export function ReaderDetailsPanel({
         closeLabel="Close details"
         onClose={onClose}
       >
-        <DetailList>
-          <PublishedRow repo={repo} />
-          <ManuscriptDetailRow
-            name={selectedTitle(manuscripts, selectedId)}
-            onOpenPicker={() => setPickerOpen(true)}
-          />
-        </DetailList>
-        {proposals !== null && owner !== '' && name !== '' ? (
-          <ProposalsSection repo={repo} proposals={proposals} />
-        ) : null}
+        <DetailsBody
+          repo={repo}
+          manuscripts={manuscripts}
+          selectedId={selectedId}
+          onOpenPicker={() => setPickerOpen(true)}
+          proposals={proposals}
+        />
       </Surface>
       <PanelPicker
         open={pickerOpen}
@@ -242,5 +297,4 @@ export function ReaderDetailsPanel({
     </>
   );
 }
-
 export default ReaderDetailsPanel;

@@ -229,6 +229,7 @@ function ReaderLayout(props: ReaderLayoutProps) {
         onSelect={(id) => navigateTo(id)}
         onSelectAll={() => navigateTo(null)}
         action={headerAction}
+        canWrite={canWrite}
       />
       <main className="flex flex-1 flex-col gap-4 p-4">
         <ReaderContent route={contentRoute} state={state} register={handlers.handleRegister}

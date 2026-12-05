@@ -8,9 +8,12 @@
  * back to the editor, and the main reader action sits before the account menu.
  */
 
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { BookOpenText } from 'lucide-react';
+import { BookOpenText, ChevronDown, MessageSquareDiff, PencilLine } from 'lucide-react';
 import type { BffSession } from '../github/bff-client';
+import { defaultMode, useEditorMode } from '../review/editor-mode';
+import type { EditorMode } from '../review/editor-mode';
 import { HeaderFrame } from '../components/header/HeaderFrame';
 import { ManuscriptSwitcher } from '../components/header/ManuscriptSwitcher';
 import type { ManuscriptSwitcherOption } from '../components/header/ManuscriptSwitcher';
@@ -22,35 +25,123 @@ import { ReaderDetailsPanel } from './ReaderDetailsPanel';
 
 /** Props for {@link ReaderHeader}. */
 export interface ReaderHeaderProps {
-  /** Signed-in session, or null for an anonymous visitor. */
   session: BffSession | null;
-  /** Reader path returned to after sign-in, install or sign-out. */
   returnTo: string;
-  /** Sign-out handler invoked when the session owner clicks `Sign out`. */
   onLogout: () => void;
-  /** Whether GitHub login is configured; defaults to true. */
   loginEnabled?: boolean;
-  /** Selected manuscript title; defaults to "All manuscripts". */
   title?: string;
-  /** Manuscripts offered by the switcher. */
   manuscripts?: readonly ManuscriptSwitcherOption[];
-  /** Id of the manuscript currently open. */
   selectedId?: string;
-  /** Called with the id of the manuscript chosen in the switcher. */
   onSelect?: (id: string) => void;
-  /** When given, adds an "All manuscripts" entry to the switcher. */
   onSelectAll?: () => void;
-  /** Main reader action, shown before the account menu. */
   action?: ReactNode;
+  canWrite?: boolean;
+}
+
+/** Modes offered by the reader chip and its details-panel switch. */
+const READER_MODE_ITEMS: ReadonlyArray<{ mode: EditorMode; label: string }> = [
+  { mode: 'suggesting', label: 'Suggesting' },
+  { mode: 'commenting', label: 'Commenting' },
+];
+
+/**
+ * Pick the chip label for a reader mode.
+ *
+ * @param mode - Shared review mode.
+ * @returns `Commenting` for commenting mode, `Suggesting` otherwise.
+ */
+function readerModeLabel(mode: EditorMode): string {
+  return mode === 'commenting' ? 'Commenting' : 'Suggesting';
+}
+
+const MENU_ITEM = 'flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-100';
+
+interface ReaderModeMenuProps {
+  open: boolean;
+  mode: EditorMode;
+  showComments: boolean;
+  setMode: (mode: EditorMode) => void;
+  setShowComments: (value: boolean) => void;
+  onClose: () => void;
+}
+
+function ReaderModeMenu({ open, mode, showComments, setMode, setShowComments, onClose }: ReaderModeMenuProps) {
+  if (!open) return null;
+  return (
+    <div role="menu" className="absolute right-0 top-full z-50 mt-1 w-48 rounded-md border border-gray-200 bg-white p-1 text-left shadow-lg">
+      {READER_MODE_ITEMS.map((entry) => (
+        <button
+          key={entry.mode}
+          type="button"
+          role="menuitem"
+          aria-pressed={mode === entry.mode}
+          onClick={() => { setMode(entry.mode); onClose(); }}
+          className={MENU_ITEM}
+        >
+          {entry.label}
+        </button>
+      ))}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={showComments}
+        onClick={() => setShowComments(!showComments)}
+        className={MENU_ITEM}
+      >
+        Show comments
+      </button>
+    </div>
+  );
+}
+
+function ReaderModeChip() {
+  const { mode, setMode, showComments, setShowComments } = useEditorMode();
+  const [open, setOpen] = useState(false);
+  const label = readerModeLabel(mode);
+  const Icon = mode === 'commenting' ? PencilLine : MessageSquareDiff;
+  return (
+    <div className="relative hidden shrink-0 md:inline-flex">
+      <button
+        type="button"
+        data-testid="reader-mode-chip"
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-xs font-medium ${
+          mode === 'suggesting'
+            ? 'border-green-300 bg-green-50 text-green-700'
+            : 'border-gray-300 bg-gray-100 text-gray-700'
+        }`}
+      >
+        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>{label}</span>
+        <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      </button>
+      <ReaderModeMenu
+        open={open}
+        mode={mode}
+        showComments={showComments}
+        setMode={setMode}
+        setShowComments={setShowComments}
+        onClose={() => setOpen(false)}
+      />
+    </div>
+  );
+}
+
+function useReaderDefaultMode(canWrite: boolean): void {
+  const { setMode } = useEditorMode();
+  useEffect(() => {
+    setMode(defaultMode({ surface: 'reader', canPush: canWrite }));
+  }, [setMode, canWrite]);
 }
 
 const ICON_LINK =
   'inline-flex h-9 w-9 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-500';
 
-/** Id of the details panel controlled by the reader title trigger. */
 const DETAILS_PANEL_ID = 'reader-details-panel';
 
-/** Book mark linking the reader back to the editor. */
 function EditorLink() {
   return (
     <a href="/" aria-label="Open editor" title="Open editor" className={ICON_LINK}>
@@ -59,20 +150,11 @@ function EditorLink() {
   );
 }
 
-/** Props for {@link CompactTitle}. */
 interface CompactTitleProps {
-  /** Title shown below md. */
   heading: string;
-  /** Overlay state driving the panel. */
   overlays: HeaderOverlays;
 }
 
-/**
- * Title trigger shown below md, opening the reader details panel.
- *
- * @param props - See {@link CompactTitleProps}.
- * @returns The reader's title trigger.
- */
 function CompactTitle({ heading, overlays }: CompactTitleProps) {
   return (
     <TitleTrigger
@@ -85,28 +167,15 @@ function CompactTitle({ heading, overlays }: CompactTitleProps) {
   );
 }
 
-/** Props for {@link WideTitle}. */
 interface WideTitleProps {
-  /** Title shown from md up. */
   heading: string;
-  /** Whether the switcher is offered. */
   canSwitch: boolean;
-  /** Manuscripts offered by the switcher. */
   manuscripts: readonly ManuscriptSwitcherOption[];
-  /** Id of the manuscript currently open. */
   selectedId?: string;
-  /** Called with the id chosen in the switcher. */
   onSelect?: (id: string) => void;
-  /** When given, adds an "All manuscripts" entry to the switcher. */
   onSelectAll?: () => void;
 }
 
-/**
- * Inline title row shown from md up.
- *
- * @param props - See {@link WideTitleProps}.
- * @returns The title text and its optional switcher.
- */
 function WideTitle({ heading, canSwitch, manuscripts, selectedId, onSelect, onSelectAll }: WideTitleProps) {
   return (
     <>
@@ -123,31 +192,15 @@ function WideTitle({ heading, canSwitch, manuscripts, selectedId, onSelect, onSe
   );
 }
 
-/** Props for {@link ReaderPanelSlot}. */
 interface ReaderPanelSlotProps {
-  /** Overlay state driving the panel. */
   overlays: HeaderOverlays;
-  /** Published repository slug, or an empty string when local. */
   repo: string;
-  /** Manuscripts offered by the picker. */
   manuscripts: readonly ManuscriptSwitcherOption[];
-  /** Id of the manuscript currently open. */
   selectedId?: string;
-  /** Called with the id chosen in the picker. */
   onSelect?: (id: string) => void;
-  /** When given, adds an "All manuscripts" entry to the picker. */
   onSelectAll?: () => void;
 }
 
-/**
- * Details panel slot: nothing while closed, the panel while open.
- *
- * Choosing a manuscript closes every overlay, so the header returns to its
- * collapsed state once the selection navigated.
- *
- * @param props - See {@link ReaderPanelSlotProps}.
- * @returns The details panel, or null while closed.
- */
 function ReaderPanelSlot({
   overlays,
   repo,
@@ -198,29 +251,28 @@ export function ReaderHeader({
   onSelect,
   onSelectAll,
   action,
+  canWrite = false,
 }: ReaderHeaderProps) {
+  useReaderDefaultMode(canWrite);
   const heading = title ?? 'All manuscripts';
   const repo = readerRepoName(returnTo);
   const canSwitch = onSelect !== undefined && manuscripts.length > 1;
   const picker = { repo, manuscripts, selectedId, onSelect, onSelectAll };
+  const titleProps = { heading, canSwitch, manuscripts, selectedId, onSelect, onSelectAll };
 
   return (
     <HeaderFrame
       testId="reader-header"
       leading={<EditorLink />}
       compact={(overlays) => <CompactTitle heading={heading} overlays={overlays} />}
-      wide={
-        <WideTitle
-          heading={heading}
-          canSwitch={canSwitch}
-          manuscripts={manuscripts}
-          selectedId={selectedId}
-          onSelect={onSelect}
-          onSelectAll={onSelectAll}
-        />
-      }
+      wide={<WideTitle {...titleProps} />}
       subtitle={<PublishedSubtitle repo={repo} />}
-      action={action}
+      action={
+        <>
+          <ReaderModeChip />
+          {action}
+        </>
+      }
       userMenu={
         <UserMenu
           session={session}
@@ -234,12 +286,6 @@ export function ReaderHeader({
   );
 }
 
-/**
- * Render the `Published at` subtitle for an optional repository slug.
- *
- * @param props - The repository slug, or an empty string for a local project.
- * @returns A plain prefix for local projects, otherwise a linked repository.
- */
 function PublishedSubtitle({ repo }: { repo: string }) {
   if (repo === '') return <RepoSubtitle prefix="Published at" />;
   return (
@@ -247,15 +293,8 @@ function PublishedSubtitle({ repo }: { repo: string }) {
   );
 }
 
-/**
- * Extract `owner/repo` from a reader path.
- *
- * @param path - Reader path such as `/{owner}/{repo}[/tree/{ref}]`.
- * @returns The repository name, or the trimmed path when it has no owner.
- */
 function readerRepoName(path: string): string {
   const [owner = '', repo = ''] = path.split('?')[0].split('/').filter(Boolean);
   return repo === '' ? owner : `${owner}/${repo}`;
 }
-
 export default ReaderHeader;
