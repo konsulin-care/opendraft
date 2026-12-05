@@ -61,6 +61,10 @@ export interface UseReviewResult {
   stageDecision(threadId: string, decision: ReviewDecision | null): void | Promise<void>;
   reply(threadId: string, comment: string): DraftReply | undefined;
   addItem(input: DraftItemInput): ThreadItem | undefined;
+  /** Patch a local draft item in place and persist the draft. */
+  updateItem(id: string, patch: Partial<DraftItemInput>): ThreadItem | undefined;
+  /** Remove a local draft item and persist the draft; false when unknown. */
+  removeItem(id: string): boolean;
   save(): Promise<UseReviewSaveResult>;
 }
 
@@ -200,10 +204,12 @@ interface ActionsContext {
 }
 function useActions(context: ActionsContext) {
   const { loaded, options } = context;
-  const stageDecision = (
-    threadId: string,
-    decision: ReviewDecision | null,
-  ): void | Promise<void> => {
+  const mutate = <T>(action: () => T): T => {
+    const result = action();
+    loaded.bump();
+    return result;
+  };
+  const stageDecision = (threadId: string, decision: ReviewDecision | null): void | Promise<void> => {
     const store = loaded.storeRef.current;
     if (store === null) return;
     if (options.applyMode !== 'immediate' || decision !== 'accepted') {
@@ -225,17 +231,17 @@ function useActions(context: ActionsContext) {
       loaded.bump();
     })();
   };
-  const reply = (threadId: string, comment: string) => {
-    const entry = loaded.storeRef.current?.reply(threadId, comment);
-    loaded.bump();
-    return entry;
+  const reply = (threadId: string, comment: string) =>
+    mutate(() => loaded.storeRef.current?.reply(threadId, comment));
+  const addItem = (input: DraftItemInput) =>
+    mutate(() => loaded.storeRef.current?.addItem(input));
+  const updateItem = (id: string, patch: Partial<DraftItemInput>) => {
+    const store = loaded.storeRef.current;
+    return store === null ? undefined : mutate(() => store.updateItem(id, patch));
   };
-  const addItem = (input: DraftItemInput) => {
-    const item = loaded.storeRef.current?.addItem(input);
-    loaded.bump();
-    return item;
-  };
-  return { stageDecision, reply, addItem };
+  const removeItem = (id: string): boolean =>
+    mutate(() => loaded.storeRef.current?.removeItem(id) ?? false);
+  return { stageDecision, reply, addItem, updateItem, removeItem };
 }
 /**
  * Review state and actions for one manuscript.
@@ -284,14 +290,7 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
     loaded,
   });
   return {
-    threads,
-    view,
-    loading: loaded.loading,
-    saving: saver.saving,
-    unsavedCount,
-    revisions,
-    fileRevision,
-    ...actions,
-    save: saver.save,
+    threads, view, loading: loaded.loading, saving: saver.saving, unsavedCount,
+    revisions, fileRevision, ...actions, save: saver.save,
   };
 }
