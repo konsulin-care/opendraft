@@ -81,6 +81,40 @@ function adjustInsertion(
 }
 
 /**
+ * Expand a non-empty raw range to cover every paragraph separator it touches.
+ *
+ * Editor ranges stop at paragraph boundaries, while the raw file stores the
+ * boundary as a blank line. A range that cuts into that newline run grows to
+ * the whole run so the suggestion carries the full separator.
+ *
+ * @param rawText - Raw block file text.
+ * @param start - Inclusive code-point start offset.
+ * @param end - Exclusive code-point end offset.
+ * @returns The range widened to whole newline runs it intersects.
+ */
+function expandSeparators(
+  rawText: string,
+  start: number,
+  end: number,
+): { start: number; end: number } {
+  if (start === end) return { start, end };
+  const points = toCodePoints(rawText);
+  let from = start;
+  let to = end;
+  let hasBreak = false;
+  for (let i = from; i < to; i += 1) {
+    if (points[i] === '\n') {
+      hasBreak = true;
+      break;
+    }
+  }
+  if (!hasBreak) return { start, end };
+  while (from > 0 && points[from - 1] === '\n') from -= 1;
+  while (to < points.length && points[to] === '\n') to += 1;
+  return { start: from, end: to };
+}
+
+/**
  * Map the canonical body range to a raw code-point range.
  *
  * @param input - Editor document, body markdown and editor range.
@@ -128,8 +162,9 @@ export function captureEdit(input: CaptureEditInput): CapturedEdit {
   const start = range.insertion
     ? adjustInsertion(rawText, shift + range.start, input.storedMarks)
     : shift + range.start;
-  const end = range.insertion
-    ? start
-    : shift + range.end;
-  return { ...captureAnchor(rawText, start, end), replace: text };
+  const end = range.insertion ? start : shift + range.end;
+  const widened = range.insertion
+    ? { start, end }
+    : expandSeparators(rawText, start, end);
+  return { ...captureAnchor(rawText, widened.start, widened.end), replace: text };
 }

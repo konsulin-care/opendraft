@@ -200,6 +200,73 @@ describe('captureEdit stored marks', () => {
 
 });
 
+describe('captureEdit paragraph separators', () => {
+  it('inserts a blank-line separator for Enter inside a paragraph', async () => {
+    const { doc, markdown } = await mountBody('Hello world');
+    const rawText = `${HEADING}${markdown}`;
+    const node = textNode(doc, 'Hello world');
+    const at = node.pos + 'Hello'.length;
+
+    const captured = captureEdit({
+      doc,
+      body: markdown,
+      rawText,
+      from: at,
+      to: at,
+      text: '\n\n',
+    });
+
+    expect(captured.start).toBe(cpIndexOf(rawText, 'Hello') + 'Hello'.length);
+    expect(captured.end).toBe(captured.start);
+    expect(captured.exact).toBe('');
+    expect(captured.replace).toBe('\n\n');
+  });
+
+  it('turns Backspace at a paragraph start into a separator deletion', async () => {
+    const { doc, markdown } = await mountBody('One\n\nTwo');
+    const rawText = `${HEADING}${markdown}`;
+    const second = textNode(doc, 'Two');
+
+    const captured = captureEdit({
+      doc,
+      body: markdown,
+      rawText,
+      from: second.pos - 1,
+      to: second.pos,
+      text: '',
+    });
+
+    expect(captured.exact).toBe('\n\n');
+    expect(captured.replace).toBe('');
+    expect(captured.start).toBe(cpIndexOf(rawText, '\n\n'));
+    expect(captured.end).toBe(captured.start + 2);
+  });
+});
+
+describe('captureEdit cross-paragraph selections', () => {
+  it('spans the separators for a selection across paragraphs', async () => {
+    const { doc, markdown } = await mountBody('One\n\nTwo');
+    const rawText = `${HEADING}${markdown}`;
+    const first = textNode(doc, 'One');
+    const second = textNode(doc, 'Two');
+    const start = cpIndexOf(rawText, 'One') + 1;
+
+    const captured = captureEdit({
+      doc,
+      body: markdown,
+      rawText,
+      from: first.pos + 1,
+      to: second.pos,
+      text: '',
+    });
+
+    expect(captured.start).toBe(start);
+    expect(captured.end).toBe(start + 'ne\n\n'.length);
+    expect(captured.exact).toBe('ne\n\n');
+    expect(captured.replace).toBe('');
+  });
+});
+
 describe('captureEdit without stored marks', () => {
   it('lands typed text after the closing markers without strong stored marks', async () => {
     const { doc, markdown } = await mountBody('**bold**');
