@@ -1,12 +1,7 @@
 // @vitest-environment jsdom
-/**
- * ReaderPage tests: the read-only manuscript view for an OpenDraft project,
- * the unlisted-manuscript banner, the non-compliant notice and convert dialog
- * for a plain repository, the loading phases/update banner, review proposals
- * and load errors.
- */
-import { describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+/** ReaderPage tests: manuscript view, banners, review proposals and load errors. */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace, readOnlyWorkspace } from '@opendraft/workspace';
 import { stringify } from 'yaml';
@@ -15,6 +10,7 @@ import type { BffSession, RepoPermissions } from '../github/bff-client';
 import { listProposals } from '../github/bff-review';
 import type { Proposal } from '../github/bff-review';
 import { RateLimitedError, NotFoundError } from './github-public';
+import { clearDiffBase, useEditorMode } from '../review/editor-mode';
 import type { LoadedRepo, LoadPhase } from './load-repo';
 import { parseManuscripts } from './load-repo';
 import type { ReaderPageDeps } from './ReaderPage';
@@ -40,16 +36,12 @@ const ROUTE: ReaderRoute = { owner: 'konsulin-care', repo: 'citizen-science' };
 const SESSION: BffSession = { login: 'octocat', id: 1, name: 'The Octocat', expiresAt: '2030-01-01T00:00:00Z' };
 const PUSH_INSTALLED: RepoPermissions = { push: true, installed: true, defaultBranch: 'main' };
 const HEAD_SHA = 'b'.repeat(40);
-const PROPOSAL: Proposal = {
-  number: 7, title: 'Review session for intro', author: 'ada',
+const BASE_SHA = 'e'.repeat(40);
+const PROPOSAL: Proposal = { number: 7, title: 'Review session for intro', author: 'ada',
   headRef: 'od-ada/review-20260101-120000', headLabel: 'ada:od-ada/review-20260101-120000',
-  headSha: HEAD_SHA, url: 'https://github.example/konsulin-care/citizen-science/pull/7',
-};
+  headSha: HEAD_SHA, url: 'https://github.example/konsulin-care/citizen-science/pull/7' };
 /** Build a loaded repository fixture from an opendraft.yml manuscript list. */
-async function makeRepo(
-  manuscripts: { id: string; path: string }[],
-  unlisted: string[] = [],
-): Promise<LoadedRepo> {
+async function makeRepo(manuscripts: { id: string; path: string }[], unlisted: string[] = []): Promise<LoadedRepo> {
   const workspace = new MemoryWorkspace();
   if (manuscripts.length > 0) {
     const yml = stringify({ protocol: PROTOCOL, manuscripts });
@@ -60,6 +52,14 @@ async function makeRepo(
   }
   await workspace.writeFile('README.md', '# Plain repository\n');
   return { sha: 'sha1', workspace: readOnlyWorkspace(workspace), isOpenDraft: false, manuscripts: [] };
+}
+/** Build the merge-base snapshot fixture with one manuscript block. */
+async function makeBaseRepo(sha: string): Promise<LoadedRepo> {
+  const workspace = new MemoryWorkspace();
+  const yml = stringify({ protocol: PROTOCOL, manuscripts: [{ id: 'demo', path: 'manuscripts/demo' }] });
+  await workspace.writeFile('opendraft.yml', yml);
+  await workspace.writeFile('manuscripts/demo/blocks/intro.qmd', '# Introduction\nBase text.\n');
+  return { sha, workspace: readOnlyWorkspace(workspace), isOpenDraft: true, manuscripts: parseManuscripts(yml) };
 }
 /** Build a plain (non-OpenDraft) repository fixture with extra files. */
 async function makePlainRepo(files: Record<string, string> = {}): Promise<LoadedRepo> {
@@ -73,25 +73,21 @@ function stalledWorkspace(workspace: LoadedRepo['workspace']): LoadedRepo['works
   return new Proxy(workspace, {
     get(target, property, receiver) {
       if (property === 'listAll') return () => new Promise<string[]>(() => undefined);
-      const value = Reflect.get(target, property, receiver) as unknown;
-      return typeof value === 'function' ? value.bind(target) : value;
+      const value = Reflect.get(target, property, receiver) as unknown; return typeof value === 'function' ? value.bind(target) : value;
     },
   });
 }
 /** Build reader dependencies with inert defaults and spy hooks. */
 function makeDeps(overrides: Partial<ReaderPageDeps> = {}): ReaderPageDeps {
   const pr = async () => ({ kind: 'pr' as const, url: 'https://example.test/pr/1' });
-  return {
-    loadRepo: vi.fn<ReaderPageDeps['loadRepo']>(() => makeRepo([{ id: 'demo', path: 'manuscripts/demo' }])),
+  return { loadRepo: vi.fn<ReaderPageDeps['loadRepo']>(() => makeRepo([{ id: 'demo', path: 'manuscripts/demo' }])),
     getSessionState: vi.fn(async () => ({ session: null, loginEnabled: true })), logout: vi.fn(async () => undefined),
-    convert: vi.fn(pr), register: vi.fn(pr), ...overrides,
-  };
+    convert: vi.fn(pr), register: vi.fn(pr), ...overrides };
 }
 const TWO = [{ id: 'first', path: 'manuscripts/first' }, { id: 'second', path: 'manuscripts/second' }];
 /** Open the compact header panel through its title trigger. */
 function openPanel(id = /demo/): void {
-  const compact = screen.getByTestId('header-compact-title');
-  fireEvent.click(within(compact).getByRole('button', { name: id }));
+  const compact = screen.getByTestId('header-compact-title'); fireEvent.click(within(compact).getByRole('button', { name: id }));
 }
 describe('ReaderPage OpenDraft repository', () => {
   it('shows the manuscript index and All manuscripts title for several manuscripts', async () => {
@@ -101,8 +97,7 @@ describe('ReaderPage OpenDraft repository', () => {
     expect(screen.queryByTestId('manuscript-view')).toBeNull();
     const header = screen.getByTestId('header-shell');
     expect(within(header).getByTestId('header-wide-title')).toHaveTextContent('All manuscripts');
-    expect(within(header).getByRole('link', { name: /konsulin-care\/citizen-science/ }))
-      .toHaveAttribute('href', 'https://github.com/konsulin-care/citizen-science');
+    expect(within(header).getByRole('link', { name: /konsulin-care\/citizen-science/ })).toHaveAttribute('href', 'https://github.com/konsulin-care/citizen-science');
     expect(within(header).getByTestId('manuscript-switcher')).toBeInTheDocument();
     expect(within(header).getByRole('button', { name: 'Suggest edits' })).toBeInTheDocument();
     expect(within(screen.getByRole('main')).queryByText('Suggest edits')).toBeNull();
@@ -132,8 +127,7 @@ describe('ReaderPage open proposals', () => {
     await waitFor(() => { expect(listProposals).toHaveBeenCalledWith('konsulin-care', 'citizen-science'); });
     openPanel();
     expect(await screen.findByText('Open proposals (1)')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Review changes' }))
-      .toHaveAttribute('href', `/konsulin-care/citizen-science/tree/${HEAD_SHA}?review=7`);
+    expect(screen.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', `/konsulin-care/citizen-science/tree/${HEAD_SHA}?review=7`);
   });
   it('shows no proposals section for an anonymous reader', async () => {
     render(<ReaderPage route={ROUTE} deps={makeDeps()} />);
@@ -145,16 +139,24 @@ describe('ReaderPage open proposals', () => {
 });
 describe('ReaderPage review proposal', () => {
   const SESSION_PATH = 'manuscripts/demo/_review/20260101-120000-ada.yml';
-  it('opens the proposal head over default-branch threads with the head as review base', async () => {
-    const loadProposalContext = vi.fn(async () => ({ headSha: HEAD_SHA, commitShas: new Set([HEAD_SHA]) }));
+  beforeEach(clearDiffBase);
+  it('opens the proposal head over default-branch threads and diffs against the base snapshot', async () => {
+    const loadProposalContext = vi.fn(async () => ({ headSha: HEAD_SHA, baseSha: BASE_SHA,
+      commitShas: new Set([HEAD_SHA]) }));
     const loadDefaultBranchSessions = vi.fn(async () => ({ sha: 'f'.repeat(40), files: new Map([[SESSION_PATH, 'thread: review\n']]) }));
-    const loadRepo = vi.fn<ReaderPageDeps['loadRepo']>(async (route) => ({
-      ...(await makeRepo([{ id: 'demo', path: 'manuscripts/demo' }])), sha: route.ref ?? 'sha1' }));
+    const loadRepo = vi.fn<ReaderPageDeps['loadRepo']>(async (route) => route.ref === BASE_SHA
+      ? makeBaseRepo(BASE_SHA)
+      : { ...(await makeRepo([{ id: 'demo', path: 'manuscripts/demo' }])), sha: route.ref ?? 'sha1' });
+    const mode = renderHook(() => useEditorMode());
     const deps = makeDeps({ loadRepo, loadProposalContext, loadDefaultBranchSessions });
     render(<ReaderPage route={{ ...ROUTE, review: 7 }} deps={deps} />);
     const view = await screen.findByTestId('manuscript-view');
     expect(view).toHaveAttribute('data-review-base', HEAD_SHA);
     expect(loadDefaultBranchSessions).toHaveBeenCalledWith('konsulin-care', 'citizen-science');
+    await waitFor(() => {
+      expect(mode.result.current.diffBase?.get('blocks/intro.qmd')).toBe('# Introduction\nBase text.\n');
+    });
+    expect(loadRepo).toHaveBeenCalledWith({ ...ROUTE, review: 7, ref: BASE_SHA }, expect.any(Function), { fresh: false });
     const workspace = (captured.view as { workspace: { readFile: (path: string) => Promise<string | null> } }).workspace;
     expect(await workspace.readFile(SESSION_PATH)).toBe('thread: review\n');
   });
@@ -186,8 +188,7 @@ describe('ReaderPage single manuscript', () => {
     expect(view).toHaveAttribute('data-dir', 'manuscripts/demo'); expect(screen.queryByTestId('manuscript-index')).toBeNull();
     const header = screen.getByTestId('header-shell');
     expect(within(header).getByTestId('header-wide-title')).toHaveTextContent('demo');
-    expect(within(header).queryByTestId('manuscript-switcher')).toBeNull();
-    expect(within(header).getByTestId('header-compact-title')).toHaveTextContent('demo');
+    expect(within(header).queryByTestId('manuscript-switcher')).toBeNull(); expect(within(header).getByTestId('header-compact-title')).toHaveTextContent('demo');
   });
 });
 describe('ReaderPage unlisted manuscripts', () => {
@@ -198,8 +199,7 @@ describe('ReaderPage unlisted manuscripts', () => {
       getSessionState: vi.fn(async () => ({ session: SESSION, loginEnabled: true })), register,
     });
     render(<ReaderPage route={ROUTE} deps={deps} />);
-    expect(await screen.findByText('1 manuscript(s) not listed in opendraft.yml')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'case-series-review' })).toBeChecked();
+    expect(await screen.findByText('1 manuscript(s) not listed in opendraft.yml')).toBeInTheDocument(); expect(screen.getByRole('checkbox', { name: 'case-series-review' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Add to opendraft.yml' }));
     await waitFor(() => { expect(register).toHaveBeenCalledWith(['case-series-review']); });
     expect(await screen.findByRole('link', { name: 'View pull request' })).toHaveAttribute('href', 'https://example.test/pr/2');
@@ -219,8 +219,7 @@ describe('ReaderPage non-compliant repository', () => {
       getSessionState: vi.fn(async () => ({ session: SESSION, loginEnabled: true })), getAccess: vi.fn(async () => PUSH_INSTALLED) });
     render(<ReaderPage route={ROUTE} deps={deps} />);
     expect(await screen.findByText("This repository isn't an OpenDraft project yet")).toBeInTheDocument();
-    expect(screen.getByText('We found these possible manuscripts:')).toBeInTheDocument();
-    expect(screen.getByText(/case-series-review needs/)).toBeInTheDocument();
+    expect(screen.getByText('We found these possible manuscripts:')).toBeInTheDocument(); expect(screen.getByText(/case-series-review needs/)).toBeInTheDocument();
     expect(screen.queryByTestId('manuscript-view')).toBeNull();
     const header = screen.getByTestId('header-shell');
     fireEvent.click(within(header).getByRole('button', { name: 'Convert to OpenDraft' }));

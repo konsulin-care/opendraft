@@ -8,6 +8,7 @@
  */
 
 import { listProposals, proposalCommits } from '../github/bff-review';
+import type { LoadedRepo } from '../reader/load-repo';
 
 /** Repository location and fetch implementation needed to load a proposal. */
 export interface ProposalContextDeps {
@@ -23,6 +24,8 @@ export interface ProposalContextDeps {
 export interface ProposalContext {
   /** Head commit sha the reviewer saw; becomes the session base. */
   headSha: string;
+  /** Merge-base commit sha shared with the base branch; the diff base. */
+  baseSha: string;
   /** Commit shas that make up the proposal. */
   commitShas: Set<string>;
 }
@@ -32,11 +35,13 @@ export interface ProposalContext {
  *
  * The open proposals and the proposal commits are read in parallel. A proposal
  * that is no longer open is an error rather than an empty context, so the
- * caller never opens a review against a stale reference.
+ * caller never opens a review against a stale reference. The merge-base
+ * `baseSha` from the listing becomes the diff base; when the BFF omits it the
+ * head is used, which renders an empty diff rather than a misleading one.
  *
  * @param deps - Repository location and fetch implementation.
  * @param number - Pull request number of the proposal.
- * @returns The head sha and the set of proposal commit shas.
+ * @returns The head sha, base sha and set of proposal commit shas.
  * @throws Error when the proposal is not among the open proposals.
  */
 export async function loadProposalContext(
@@ -52,7 +57,43 @@ export async function loadProposalContext(
   if (proposal === undefined) {
     throw new Error(`Proposal ${number} is not open`);
   }
-  return { headSha: proposal.headSha, commitShas: new Set(shas) };
+  return {
+    headSha: proposal.headSha,
+    baseSha: proposal.baseSha ?? proposal.headSha,
+    commitShas: new Set(shas),
+  };
+}
+
+/**
+ * Read a base snapshot's manuscript block files as diff-base entries.
+ *
+ * Keys are manuscript-relative (`blocks/<file>`) because the block editor
+ * resolves its diff text by that key. When a manuscript is requested only
+ * that manuscript is read; without one every manuscript is read so navigating
+ * between manuscripts still finds a base text.
+ *
+ * @param repo - Repository snapshot pinned to the proposal merge base.
+ * @param requestedId - Manuscript id from the reader route, when present.
+ * @returns Base file contents keyed by manuscript-relative block path.
+ */
+export async function proposalDiffBase(
+  repo: LoadedRepo,
+  requestedId: string | undefined,
+): Promise<Map<string, string>> {
+  const requested = requestedId === undefined
+    ? []
+    : repo.manuscripts.filter((manuscript) => manuscript.id === requestedId);
+  const manuscripts = requested.length > 0 ? requested : repo.manuscripts;
+  const files = new Map<string, string>();
+  for (const manuscript of manuscripts) {
+    const dir = `${manuscript.path}/blocks`;
+    const names = await repo.workspace.listFiles(dir);
+    for (const name of names) {
+      const content = await repo.workspace.readFile(`${dir}/${name}`);
+      if (content !== null) files.set(`blocks/${name}`, content);
+    }
+  }
+  return files;
 }
 
 /**

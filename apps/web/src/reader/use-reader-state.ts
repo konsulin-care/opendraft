@@ -8,8 +8,10 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { ProjectDiscovery } from '@opendraft/manuscript';
 import { discoverProject } from '@opendraft/manuscript';
 import type { BffSession, SessionState } from '../github/bff-client';
+import { clearDiffBase, setDiffBase } from '../review/editor-mode';
 import type { DefaultBranchSessions } from '../review/main-sessions';
 import type { ProposalContext } from '../review/proposal-review';
+import { proposalDiffBase } from '../review/proposal-review';
 import { overlaySessions } from '../review/session-overlay';
 import type { LoadedRepo, LoadPhase, OnLoadPhase } from './load-repo';
 import type { ReaderRoute } from './route';
@@ -114,20 +116,23 @@ interface LoadContext {
 interface PreparedRepo {
   repo: LoadedRepo;
   reviewBase: string;
+  /** Base block texts for the proposal diff, or null without a review. */
+  diffBase: Map<string, string> | null;
 }
 
 /**
  * Load a route's repository, opening a proposal head over default-branch threads.
  *
  * A route without `review` loads normally. A review route first resolves the
- * proposal head and the default-branch session files, then overlays those
- * threads on the head workspace and exposes the head sha as the review base.
+ * proposal head, the default-branch session files and the merge-base snapshot,
+ * then overlays those threads on the head workspace, exposes the head sha as
+ * the review base and publishes the base block files as the diff base.
  *
  * @param route - Reader route, optionally carrying a proposal number.
  * @param deps - Injected proposal, session and repository dependencies.
  * @param request - Whether the load is fresh.
  * @param onPhase - Callback receiving each loading phase.
- * @returns The repository and the review base sha (empty for a plain route).
+ * @returns The repository, review base sha and diff base (empty/null for a plain route).
  */
 async function loadRouteRepo(
   route: ReaderRoute,
@@ -137,17 +142,19 @@ async function loadRouteRepo(
 ): Promise<PreparedRepo> {
   if (route.review === undefined) {
     const repo = await deps.loadRepo(route, onPhase, { fresh: request.fresh });
-    return { repo, reviewBase: '' };
+    return { repo, reviewBase: '', diffBase: null };
   }
 
   const context = await deps.loadProposalContext(route.owner, route.repo, route.review);
-  const [repo, sessions] = await Promise.all([
+  const [repo, sessions, baseRepo] = await Promise.all([
     deps.loadRepo({ ...route, ref: context.headSha }, onPhase, { fresh: request.fresh }),
     deps.loadDefaultBranchSessions(route.owner, route.repo),
+    deps.loadRepo({ ...route, ref: context.baseSha }, onPhase, { fresh: request.fresh }),
   ]);
   return {
     repo: { ...repo, workspace: overlaySessions(repo.workspace, sessions) },
     reviewBase: context.headSha,
+    diffBase: await proposalDiffBase(baseRepo, route.manuscript),
   };
 }
 
@@ -164,6 +171,11 @@ async function loadRepository(context: LoadContext): Promise<void> {
       loadRouteRepo(route, deps, request, onPhase),
     ]);
     if (isCancelled()) return;
+    if (prepared.diffBase === null) {
+      clearDiffBase();
+    } else {
+      setDiffBase(prepared.diffBase);
+    }
     update({
       session: nextState.session,
       loginEnabled: nextState.loginEnabled,

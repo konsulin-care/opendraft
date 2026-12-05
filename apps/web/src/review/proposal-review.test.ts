@@ -28,6 +28,7 @@ function proposalPayload() {
       headRef: 'od-ada/review-20260101-120000',
       headLabel: 'ada:od-ada/review-20260101-120000',
       headSha: HEAD,
+      baseSha: MERGE_SHA,
       url: 'https://github.example/octocat/draft/pull/7',
     },
     {
@@ -37,13 +38,14 @@ function proposalPayload() {
       headRef: 'od-budi/review-20260102-120000',
       headLabel: 'budi:od-budi/review-20260102-120000',
       headSha: 'c'.repeat(40),
+      baseSha: 'd'.repeat(40),
       url: 'https://github.example/octocat/draft/pull/9',
     },
   ];
 }
 
 describe('loadProposalContext', () => {
-  it('returns the head sha and the set of proposal commit shas', async () => {
+  it('returns the head sha, base sha and the set of proposal commit shas', async () => {
     const fetchFn = vi.fn(async (path: string) =>
       path.endsWith('/commits')
         ? response({ shas: [HEAD, MERGE_SHA] })
@@ -56,6 +58,7 @@ describe('loadProposalContext', () => {
     );
 
     expect(context.headSha).toBe(HEAD);
+    expect(context.baseSha).toBe(MERGE_SHA);
     expect(context.commitShas).toBeInstanceOf(Set);
     expect([...context.commitShas].sort()).toEqual([HEAD, MERGE_SHA].sort());
     expect(fetchFn).toHaveBeenCalledWith('/@api/repos/octocat/draft/proposals', {
