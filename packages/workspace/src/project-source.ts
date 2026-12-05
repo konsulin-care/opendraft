@@ -30,6 +30,13 @@ export interface ProjectSourceGitHub {
   pushed: boolean;
   /** Remote commit SHA the local files were last synced with. */
   syncedSha: string;
+  /**
+   * Upstream default-branch head SHA when a new draft was started.
+   *
+   * Used as the diff base for the draft's change preview. Absent for resumed
+   * drafts and for projects that predate the field.
+   */
+  forkBase?: string;
   /** Per-file content digest at sync time, used to detect local edits. */
   digest: Record<string, string>;
   /** Number of the open pull request, or null when none was opened. */

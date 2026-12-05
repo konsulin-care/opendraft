@@ -11,19 +11,10 @@ import { ForkPendingError } from './fork-ready';
 import { startSuggestion } from './start';
 import type { StartSuggestionDeps } from './start';
 
-const SESSION: BffSession = {
-  login: 'octocat',
-  id: 42,
-  name: 'Mona Lisa',
-  expiresAt: '2026-01-01T00:00:00Z',
-};
+const SESSION: BffSession = { login: 'octocat', id: 42, name: 'Mona Lisa', expiresAt: '2026-01-01T00:00:00Z' };
 const ACCESS: RepoPermissions = {
-  push: false,
-  installed: true,
-  defaultBranch: 'main',
-  private: false,
-  allowForking: true,
-  viewerInstalledAll: true,
+  push: false, installed: true, defaultBranch: 'main', private: false,
+  allowForking: true, viewerInstalledAll: true,
 };
 const UPSTREAM = { owner: 'octocat', repo: 'draft' };
 const PLACEHOLDER_BRANCH = 'od-octocat/untitled-draft';
@@ -67,11 +58,7 @@ function makeDeps(
     syncFork: vi.fn(async () => undefined),
     listSuggestionBranches: vi.fn(async () => []),
     findSuggestionPull: vi.fn(async () => null),
-    prepareRepo: vi.fn(async (_project: ProjectRecord, branch: string) => ({
-      sha: 'prepared-sha',
-      branch,
-      files: new Map<string, string>(),
-    })),
+    prepareRepo: vi.fn(async (_project: ProjectRecord, branch: string) => ({ sha: 'prepared-sha', branch, files: new Map<string, string>() })),
     ...overrides,
   };
   return { deps, workspace };
@@ -97,16 +84,9 @@ function startInput(plan: 'branch' | 'fork' = 'branch') {
 describe('startSuggestion local resume', () => {
   it('returns the existing project without forking or preparing', async () => {
     const existing = record('local-project', {
-      kind: 'github',
-      owner: 'octocat',
-      repo: 'draft',
-      branch: 'od-octocat/old-draft',
+      kind: 'github', owner: 'octocat', repo: 'draft', branch: 'od-octocat/old-draft',
       upstream: { owner: 'OctoCat', repo: 'Draft', defaultBranch: 'main' },
-      private: false,
-      pushed: true,
-      syncedSha: 'sha-1',
-      digest: {},
-      pullNumber: 12,
+      private: false, pushed: true, syncedSha: 'sha-1', digest: {}, pullNumber: 12,
     });
     const { registry } = makeRegistry([existing]);
     const { deps } = makeDeps(registry);
@@ -121,18 +101,10 @@ describe('startSuggestion local resume', () => {
 
 describe('startSuggestion fresh draft', () => {
   it('clones into the project repo on od-<login>/untitled-draft with pushed=false', async () => {
-    const files = new Map([
-      ['README.md', '# Draft\n'],
-      ['opendraft.yml', 'protocol: v1\n'],
-      ['manuscripts/paper/article.qmd', '# Paper\n'],
-    ]);
+    const files = new Map([['README.md', '# Draft\n'], ['opendraft.yml', 'protocol: v1\n'], ['manuscripts/paper/article.qmd', '# Paper\n']]);
     const { registry, records } = makeRegistry();
     const { deps, workspace } = makeDeps(registry, {
-      prepareRepo: vi.fn(async (_project: ProjectRecord, branch: string) => ({
-        sha: 'default-sha',
-        branch,
-        files,
-      })),
+      prepareRepo: vi.fn(async (_project: ProjectRecord, branch: string) => ({ sha: 'default-sha', branch, files })),
     });
 
     const result = await startSuggestion(startInput(), deps);
@@ -142,8 +114,7 @@ describe('startSuggestion fresh draft', () => {
       .mocked(deps.prepareRepo).mock.calls[0];
     expect(project.source).toMatchObject({
       kind: 'github', owner: 'octocat', repo: 'draft', branch: PLACEHOLDER_BRANCH,
-      upstream: { ...UPSTREAM, defaultBranch: 'main' }, pushed: false,
-      pullNumber: null, private: false,
+      upstream: { ...UPSTREAM, defaultBranch: 'main' }, pushed: false, pullNumber: null, private: false,
     });
     expect([branch, createBranch, session]).toEqual([PLACEHOLDER_BRANCH, true, SESSION]);
     expect(deps.listSuggestionBranches).toHaveBeenCalledWith('octocat', 'draft', 'od-octocat/');
@@ -156,6 +127,44 @@ describe('startSuggestion fresh draft', () => {
       upstream: { ...UPSTREAM, defaultBranch: 'main' }, pushed: false,
       syncedSha: 'default-sha', pullNumber: null, private: false,
     }, fileDigest(files));
+  });
+});
+
+describe('startSuggestion fork base', () => {
+  it('records the default-branch head sha as forkBase on a new draft', async () => {
+    const { registry, records } = makeRegistry();
+    const { deps } = makeDeps(registry, {
+      prepareRepo: vi.fn(async (_project: ProjectRecord, branch: string) => ({
+        sha: 'base-sha', branch, files: new Map<string, string>(),
+      })),
+    });
+
+    const result = await startSuggestion(startInput(), deps);
+
+    expect(result.resumed).toBe('fresh');
+    const source = records.get(result.projectId)?.source;
+    expect(source?.kind === 'github' ? source.forkBase : null).toBe('base-sha');
+    expect(deps.registry.setSource).toHaveBeenLastCalledWith(
+      result.projectId, expect.objectContaining({ forkBase: 'base-sha' }),
+    );
+  });
+
+  it('leaves forkBase unset when resuming a pushed draft', async () => {
+    const { registry, records } = makeRegistry();
+    const { deps } = makeDeps(registry, {
+      listSuggestionBranches: vi.fn(async (_owner: string, _repo: string, prefix: string) =>
+        prefix === 'od-octocat/' ? [{ name: 'od-octocat/my-draft', sha: 'own' }] : [],
+      ),
+      prepareRepo: vi.fn(async (_project: ProjectRecord, branch: string) => ({
+        sha: 'remote-sha', branch, files: new Map<string, string>(),
+      })),
+    });
+
+    const result = await startSuggestion(startInput(), deps);
+
+    expect(result.resumed).toBe('remote');
+    const source = records.get(result.projectId)?.source;
+    expect(source?.kind === 'github' ? source.forkBase : null).toBeUndefined();
   });
 });
 
@@ -274,24 +283,17 @@ describe('startSuggestion fresh fork', () => {
       syncFork,
     });
 
-    const result = await startSuggestion(
-      { ...startInput('fork'), upstream: { owner: 'konsulin-care', repo: 'draft' } },
-      deps,
-    );
+    const result = await startSuggestion({ ...startInput('fork'), upstream: { owner: 'konsulin-care', repo: 'draft' } }, deps);
 
     expect(result.resumed).toBe('fresh');
     expect(deps.forkRepo).toHaveBeenCalledWith('konsulin-care', 'draft');
     expect(syncFork).toHaveBeenCalledWith('octocat', 'draft', 'trunk');
-    expect(syncFork.mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(deps.prepareRepo).mock.invocationCallOrder[0],
-    );
+    expect(syncFork.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(deps.prepareRepo).mock.invocationCallOrder[0]);
     expect(deps.prepareRepo).toHaveBeenCalledWith(
-      expect.objectContaining({
-        source: expect.objectContaining({
-          owner: 'octocat', branch: PLACEHOLDER_BRANCH, pushed: false,
-          upstream: { owner: 'konsulin-care', repo: 'draft', defaultBranch: 'trunk' },
-        }),
-      }),
+      expect.objectContaining({ source: expect.objectContaining({
+        owner: 'octocat', branch: PLACEHOLDER_BRANCH, pushed: false,
+        upstream: { owner: 'konsulin-care', repo: 'draft', defaultBranch: 'trunk' },
+      }) }),
       PLACEHOLDER_BRANCH, true, SESSION,
     );
   });
