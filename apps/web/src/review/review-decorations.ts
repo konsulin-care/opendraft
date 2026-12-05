@@ -164,7 +164,7 @@ function toInsertDecoration(pos: number, suggestion: SuggestionRange): Decoratio
       marker: hasBreak ? PARAGRAPH_MARK : null,
       'data-thread-id': suggestion.threadId,
       threadId: suggestion.threadId,
-      key: `od-suggest-ins-${suggestion.threadId}`,
+      key: `od-suggest-ins-${suggestion.threadId}-${suggestion.replace}`,
     },
   );
 }

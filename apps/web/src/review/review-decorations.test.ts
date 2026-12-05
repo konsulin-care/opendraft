@@ -69,7 +69,6 @@ describe('review decoration rendering', () => {
         { threadId: 't-2', from: 7, to: 13, outdated: false },
       ]),
     );
-
     expect(decorations).toHaveLength(2);
     expect(decorations.map((d) => d.from)).toEqual([1, 7]);
     expect(decorations.map((d) => d.to)).toEqual([6, 13]);
@@ -85,7 +84,6 @@ describe('review decoration rendering', () => {
         { threadId: 't-2', from: 7, to: 13, outdated: false },
       ]),
     );
-
     const classes = decorations.map((d) => attrsOf(d)['class']);
     expect(classes[0]).toContain(THREAD_CLASS);
     expect(classes[0]).toContain(OUTDATED_CLASS);
@@ -93,16 +91,13 @@ describe('review decoration rendering', () => {
     expect(classes[1]).not.toContain(OUTDATED_CLASS);
   });
 });
-
 describe('review decoration updates', () => {
   it('updates decorations through the meta transaction without touching the document', () => {
     const state = createState([{ threadId: 't-1', from: 1, to: 6, outdated: false }]);
     const before = state.doc.toJSON();
-
     const next = dispatchRanges(state, [
       { threadId: 't-9', from: 7, to: 13, outdated: true },
     ]);
-
     expect(next.doc.toJSON()).toEqual(before);
     expect(getReviewRanges(next)).toEqual([
       { threadId: 't-9', from: 7, to: 13, outdated: true },
@@ -124,16 +119,13 @@ describe('review decoration updates', () => {
         dispatched = dispatched.apply(tr);
       },
     } as unknown as EditorView;
-
     setReviewRanges(view, [{ threadId: 't-3', from: 1, to: 6, outdated: false }]);
-
     expect(view.state).toBe(state);
     expect(collectDecorations(dispatched)).toHaveLength(1);
     expect(attrsOf(collectDecorations(dispatched)[0]!)['data-thread-id']).toBe('t-3');
     expect(dispatched.doc.toJSON()).toEqual(state.doc.toJSON());
   });
 });
-
 describe('review decoration edge cases', () => {
   it('skips ranges outside the document and renders collapsed ranges as carets', () => {
     const state = createState();
@@ -142,14 +134,12 @@ describe('review decoration edge cases', () => {
       { threadId: 'far', from: 100, to: 120, outdated: false },
       { threadId: 'ok', from: 1, to: 4, outdated: false },
     ]).find();
-
     const inline = decorations.filter((d) => d.from !== d.to);
     const widgets = decorations.filter((d) => d.from === d.to);
     expect(inline.map((d) => attrsOf(d)['data-thread-id'])).toEqual(['ok']);
     expect(widgets.map((d) => specOf(d)['data-thread-id'])).toEqual(['empty']);
   });
 });
-
 describe('focused thread', () => {
   it('gives the focused range od-thread--active while others keep od-thread', () => {
     const decorations = collectDecorations(
@@ -158,7 +148,6 @@ describe('focused thread', () => {
         { threadId: 't-2', from: 7, to: 13, outdated: false },
       ]),
     );
-
     const classes = decorations.map((d) => attrsOf(d)['class']);
     expect(classes[0]).toContain(ACTIVE_CLASS);
     expect(classes[1]).toBe(THREAD_CLASS);
@@ -178,9 +167,7 @@ describe('focused thread', () => {
         dispatched = dispatched.apply(tr);
       },
     } as unknown as EditorView;
-
     setActiveThread(view, 't-2');
-
     expect(getActiveThread(dispatched)).toBe('t-2');
     const classes = collectDecorations(dispatched).map((d) => attrsOf(d)['class']);
     expect(classes[0]).toBe(THREAD_CLASS);
@@ -188,14 +175,12 @@ describe('focused thread', () => {
     expect(dispatched.doc.toJSON()).toEqual(state.doc.toJSON());
   });
 });
-
 describe('suggestion rendering', () => {
   it('renders own draft suggestions with od-suggest-del and an od-suggest-ins widget', () => {
     const state = createState();
     const decorations = buildSuggestionDecorations(state.doc, [
       { threadId: 'sari-1', from: 1, to: 6, replace: 'Howdy', own: true },
     ]).find();
-
     const inline = decorations.filter((d) => d.from !== d.to);
     const widgets = decorations.filter((d) => d.from === d.to);
     expect(inline).toHaveLength(1);
@@ -213,7 +198,6 @@ describe('suggestion rendering', () => {
     const decorations = buildSuggestionDecorations(state.doc, [
       { threadId: 'budi-1', from: 1, to: 6, replace: 'Howdy', own: false, active: false },
     ]).find();
-
     expect(decorations).toHaveLength(1);
     expect(decorations[0]!.from).not.toBe(decorations[0]!.to);
     expect(attrsOf(decorations[0]!)['class']).toBe(SUGGEST_STRIKE_CLASS);
@@ -228,7 +212,6 @@ describe('suggestion rendering', () => {
     ])
       .find()
       .filter((d) => d.from === d.to);
-
     expect(widgets).toHaveLength(1);
     expect(specOf(widgets[0]!)['marker']).toBe(PARAGRAPH_MARK);
     expect(specOf(widgets[0]!)['marker']).toBe('¶');
@@ -237,20 +220,40 @@ describe('suggestion rendering', () => {
     expect(specOf(widgets[0]!)['class']).toBe(SUGGEST_INS_CLASS);
   });
 });
-
 describe('suggestion expansion', () => {
   it('renders an active suggestion from another author as a full replacement', () => {
     const state = createState();
     const decorations = buildSuggestionDecorations(state.doc, [
       { threadId: 'budi-2', from: 1, to: 6, replace: 'Howdy', own: false, active: true },
     ]).find();
-
     expect(attrsOf(decorations[0]!)['class']).toBe(SUGGEST_DEL_CLASS);
     expect(specOf(decorations[1]!)['class']).toBe(SUGGEST_INS_CLASS);
   });
 });
-
 describe('suggestion decoration updates', () => {
+  it('rebuilds the insert widget when the replacement text changes', () => {
+    const state = createState();
+    const initial = state.apply(
+      state.tr.setMeta(reviewPluginKey, {
+        type: 'SET_SUGGESTIONS',
+        suggestions: [{ threadId: 'sari-4', from: 1, to: 6, replace: 'a', own: true }],
+      }),
+    );
+    const next = initial.apply(
+      initial.tr.setMeta(reviewPluginKey, {
+        type: 'SET_SUGGESTIONS',
+        suggestions: [{ threadId: 'sari-4', from: 1, to: 6, replace: 'abc', own: true }],
+      }),
+    );
+    const widgets = getReviewDecorations(next)
+      .find()
+      .filter((d) => d.from === d.to);
+    expect(widgets).toHaveLength(1);
+    expect(specOf(widgets[0]!)['class']).toBe(SUGGEST_INS_CLASS);
+    expect(specOf(widgets[0]!)['text']).toBe('abc');
+    expect(specOf(widgets[0]!)['key']).toBe('od-suggest-ins-sari-4-abc');
+  });
+
   it('updates suggestions through the meta transaction without touching the document', () => {
     const state = createState();
     const before = state.doc.toJSON();
@@ -259,20 +262,17 @@ describe('suggestion decoration updates', () => {
       suggestions: [{ threadId: 'sari-3', from: 1, to: 6, replace: 'Howdy', own: true }],
     });
     const next = state.apply(tr);
-
     expect(next.doc.toJSON()).toEqual(before);
     const decorations = getReviewDecorations(next).find();
     expect(decorations.some((d) => attrsOf(d)['class'] === SUGGEST_DEL_CLASS)).toBe(true);
     expect(decorations.some((d) => specOf(d)['class'] === SUGGEST_INS_CLASS)).toBe(true);
   });
 });
-
 describe('zero-length and overlapping ranges', () => {
   it('renders an od-thread-caret widget for a zero-length range', () => {
     const decorations = collectDecorations(
       createState([{ threadId: 'point', from: 5, to: 5, outdated: false }]),
     );
-
     expect(decorations).toHaveLength(1);
     expect(decorations[0]!.from).toBe(5);
     expect(specOf(decorations[0]!)['class']).toContain(CARET_CLASS);
@@ -288,7 +288,6 @@ describe('zero-length and overlapping ranges', () => {
         { threadId: 'd', from: 7, to: 18, outdated: false },
       ]),
     );
-
     const classes = decorations.map((d) => attrsOf(d)['class']);
     expect(classes[0]).toBe(THREAD_CLASS);
     expect(classes[1]).toContain(depthClass(2));
