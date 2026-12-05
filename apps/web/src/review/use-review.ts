@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { anchorAcrossFiles, canDecide, cpSlice, foldThreads, sessionFilePath } from '@opendraft/review';
+import { canDecide, foldThreads, sessionFilePath } from '@opendraft/review';
 import type {
   FoldSession,
   ReviewDecision,
@@ -17,6 +17,7 @@ import type {
 } from '@opendraft/review';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 
+import { anchorThreads, applyAccepted, readManuscriptFiles } from './apply-accept';
 import { buildThreadView } from './thread-view';
 import type { ThreadView, ViewThread } from './thread-view';
 import { createReviewDraftStore, reviewDraftStorageKey } from './draft-store';
@@ -24,7 +25,7 @@ import type { DraftItemInput, DraftReply, DraftStorage, ReviewDraftStore } from 
 import { loadReviewSessions } from './load-sessions';
 import type { LoadedReviewSession } from './load-sessions';
 import { planReviewSave } from './save-plan';
-import type { CurrentAnchor, PlanReviewSaveResult } from './save-plan';
+import type { PlanReviewSaveResult } from './save-plan';
 import { saveReview } from './save-review';
 import type { ReviewSaveDeps, SaveReviewResult } from './save-review';
 import { decideReviewRoute } from './save-route';
@@ -39,6 +40,8 @@ export interface UseReviewOptions {
   storage: DraftStorage;
   base?: string;
   saveDeps?: ReviewSaveDeps;
+  /** `immediate` splices the raw file on accept; `staged` waits for save. */
+  applyMode?: 'staged' | 'immediate';
   now?: () => Date;
   random?: () => number;
 }
@@ -52,44 +55,14 @@ export interface UseReviewResult {
   loading: boolean;
   saving: boolean;
   unsavedCount: number;
-  stageDecision(threadId: string, decision: ReviewDecision | null): void;
+  /** Per-file revision counters, bumped when an immediate accept rewrites a file. */
+  revisions: Record<string, number>;
+  stageDecision(threadId: string, decision: ReviewDecision | null): void | Promise<void>;
   reply(threadId: string, comment: string): DraftReply | undefined;
   addItem(input: DraftItemInput): ThreadItem | undefined;
   save(): Promise<UseReviewSaveResult>;
 }
 
-async function readManuscriptFiles(
-  workspace: WorkspaceAdapter,
-  manuscriptDir: string,
-): Promise<Map<string, string>> {
-  const dir = manuscriptDir.replace(/\/+$/, '');
-  const files = new Map<string, string>();
-  for (const path of await workspace.listAll()) {
-    if (!path.startsWith(`${dir}/`) || path.startsWith(`${dir}/_review/`)) continue;
-    const text = await workspace.readFile(path);
-    if (text !== null) files.set(path.slice(dir.length + 1), text);
-  }
-  return files;
-}
-
-function anchorThreads(
-  threads: readonly Thread[],
-  files: Map<string, string>,
-): Map<string, CurrentAnchor> {
-  const anchors = new Map<string, CurrentAnchor>();
-  for (const thread of threads) {
-    if (thread.kind !== 'suggestion' || thread.start === undefined) continue;
-    const result = anchorAcrossFiles(thread, files);
-    if (result.start === undefined || result.end === undefined) continue;
-    const file = result.file ?? thread.file;
-    const text = file === undefined ? undefined : files.get(file);
-    const anchor: CurrentAnchor = { start: result.start, end: result.end };
-    if (file !== undefined) anchor.file = file;
-    if (text !== undefined) anchor.exact = cpSlice(text, result.start, result.end);
-    anchors.set(thread.id, anchor);
-  }
-  return anchors;
-}
 function takenIdsOf(sessions: readonly LoadedReviewSession[]): Set<string> {
   const taken = new Set<string>();
   for (const entry of sessions) {
@@ -97,7 +70,6 @@ function takenIdsOf(sessions: readonly LoadedReviewSession[]): Set<string> {
   }
   return taken;
 }
-
 async function loadDraft(
   options: UseReviewOptions,
   sessions: readonly LoadedReviewSession[],
@@ -114,7 +86,6 @@ async function loadDraft(
   await store.load();
   return store;
 }
-
 async function buildSavePlan(context: {
   workspace: WorkspaceAdapter;
   manuscriptDir: string;
@@ -143,7 +114,6 @@ async function buildSavePlan(context: {
     ...(context.random !== undefined ? { random: context.random } : {}),
   });
 }
-
 function useLoadedReview(options: UseReviewOptions) {
   const latest = useRef(options);
   latest.current = options;
@@ -157,14 +127,12 @@ function useLoadedReview(options: UseReviewOptions) {
   const bump = useCallback(() => setVersion((value) => value + 1), []);
   const pickBase = (loaded: LoadedReviewSession[]) =>
     latest.current.base ?? loaded[loaded.length - 1]?.session.base ?? '';
-
   const reload = useCallback(async () => {
     const loaded = await loadReviewSessions(workspace, manuscriptDir);
     baseRef.current = pickBase(loaded.sessions);
     setSessions(loaded.sessions);
     return loaded.sessions;
   }, [workspace, manuscriptDir]);
-
   useEffect(() => {
     let cancelled = false;
     storeRef.current = null;
@@ -191,7 +159,6 @@ interface SaverContext extends Omit<Parameters<typeof buildSavePlan>[0], 'store'
   loaded: ReturnType<typeof useLoadedReview>;
   saveDeps?: ReviewSaveDeps;
 }
-
 function useSaver(context: SaverContext) {
   const [saving, setSaving] = useState(false);
   const save = useCallback(async (): Promise<UseReviewSaveResult> => {
@@ -224,10 +191,38 @@ function useSaver(context: SaverContext) {
   }, [context]);
   return { saving, save };
 }
-function useActions(loaded: ReturnType<typeof useLoadedReview>) {
-  const stageDecision = (threadId: string, decision: ReviewDecision | null) => {
-    loaded.storeRef.current?.stageDecision(threadId, decision);
-    loaded.bump();
+interface ActionsContext {
+  loaded: ReturnType<typeof useLoadedReview>;
+  options: UseReviewOptions;
+  threads: readonly Thread[];
+  bumpRevision(file: string): void;
+}
+function useActions(context: ActionsContext) {
+  const { loaded, options } = context;
+  const stageDecision = (
+    threadId: string,
+    decision: ReviewDecision | null,
+  ): void | Promise<void> => {
+    const store = loaded.storeRef.current;
+    if (store === null) return;
+    if (options.applyMode !== 'immediate' || decision !== 'accepted') {
+      store.stageDecision(threadId, decision);
+      loaded.bump();
+      return;
+    }
+    const thread = context.threads.find((entry) => entry.id === threadId);
+    if (thread === undefined) {
+      store.stageDecision(threadId, decision);
+      loaded.bump();
+      return;
+    }
+    return (async () => {
+      const result = await applyAccepted(options.workspace, options.manuscriptDir, thread);
+      if (!result.ok) return;
+      store.stageDecision(threadId, decision);
+      context.bumpRevision(result.file);
+      loaded.bump();
+    })();
   };
   const reply = (threadId: string, comment: string) => {
     const entry = loaded.storeRef.current?.reply(threadId, comment);
@@ -253,7 +248,11 @@ function useActions(loaded: ReturnType<typeof useLoadedReview>) {
  */
 export function useReview(options: UseReviewOptions): UseReviewResult {
   const loaded = useLoadedReview(options);
-  const actions = useActions(loaded);
+  const [revisions, setRevisions] = useState<Record<string, number>>({});
+  const bumpRevision = useCallback(
+    (file: string) => setRevisions((current) => ({ ...current, [file]: (current[file] ?? 0) + 1 })),
+    [],
+  );
   const threads = useMemo<ViewThread[]>(() => {
     const draft: ReviewSession | null = loaded.storeRef.current?.toSession() ?? null;
     const path = sessionFilePath(
@@ -270,6 +269,7 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
       canDecide({ login: actor, canPush: options.canPush }, thread, decision);
     return foldThreads(fold, decider).threads;
   }, [loaded.sessions, loaded.version, options]);
+  const actions = useActions({ loaded, options, threads, bumpRevision });
   const view = useMemo(
     () => buildThreadView(threads, { me: options.login, blockOrder: [] }),
     [threads, options.login],
@@ -284,13 +284,13 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
     now: options.now?.() ?? new Date(),
     loaded,
   });
-
   return {
     threads,
     view,
     loading: loaded.loading,
     saving: saver.saving,
     unsavedCount,
+    revisions,
     ...actions,
     save: saver.save,
   };
