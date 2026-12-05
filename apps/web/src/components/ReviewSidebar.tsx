@@ -7,10 +7,14 @@
  * takes the full width instead of a 20rem strip.
  */
 
-import type { ReactNode } from 'react';
+import { Children, Fragment, cloneElement, isValidElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { X } from 'lucide-react';
+import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
+import { ReviewPanel } from '../review/ReviewPanel';
 import { useReviewSidebar } from '../review/review-sidebar-store';
+import { useBlockOrder } from '../review/use-block-order';
 
 /** Props for {@link ReviewSidebar}. */
 export interface ReviewSidebarProps {
@@ -18,6 +22,36 @@ export interface ReviewSidebarProps {
   count: number;
   /** Panel and save bar rendered inside the sidebar. */
   children: ReactNode;
+  /** Workspace holding the manuscript; enables include-order grouping. */
+  workspace?: WorkspaceAdapter;
+  /** Manuscript directory, e.g. `manuscripts/demo`. */
+  dir?: string;
+}
+
+/**
+ * Give every review panel in the sidebar the manuscript block order.
+ *
+ * The sidebar receives its panel as children, so the include order resolved
+ * from the workspace is injected into the panel element rather than being
+ * passed by the caller. Fragments are descended, other elements are kept.
+ *
+ * @param node - Sidebar children.
+ * @param blockOrder - Manuscript block paths in include order.
+ * @returns The children with the panel's `blockOrder` set.
+ */
+function injectBlockOrder(node: ReactNode, blockOrder: readonly string[]): ReactNode {
+  return Children.map(node, (child) => {
+    if (!isValidElement(child)) return child;
+    if (child.type === ReviewPanel) {
+      const panel = child as ReactElement<{ blockOrder?: readonly string[] }>;
+      return cloneElement(panel, { blockOrder });
+    }
+    if (child.type === Fragment) {
+      const fragment = child as ReactElement<{ children?: ReactNode }>;
+      return <Fragment>{injectBlockOrder(fragment.props.children, blockOrder)}</Fragment>;
+    }
+    return child;
+  });
 }
 
 const CHIP =
@@ -87,8 +121,14 @@ function CommentsChip({ count, open, onToggle }: {
  * @param props - See {@link ReviewSidebarProps}.
  * @returns The chip wrapper and the optional sidebar overlay.
  */
-export function ReviewSidebar({ count, children }: ReviewSidebarProps): ReactNode {
+export function ReviewSidebar({
+  count,
+  children,
+  workspace,
+  dir,
+}: ReviewSidebarProps): ReactNode {
   const narrow = useMediaQuery(NARROW_QUERY);
+  const blockOrder = useBlockOrder(workspace, dir);
   const { open, setReviewSidebarOpen, closeReviewSidebar } = useReviewSidebar();
 
   return (
@@ -110,7 +150,7 @@ export function ReviewSidebar({ count, children }: ReviewSidebarProps): ReactNod
           }}
         >
           <SidebarHeader onClose={closeReviewSidebar} />
-          {children}
+          {injectBlockOrder(children, blockOrder)}
         </aside>
       ) : null}
     </>

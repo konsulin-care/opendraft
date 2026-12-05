@@ -6,15 +6,18 @@
  * sidebar instead of a bottom sheet.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
+import { ReviewPanel } from '../review/ReviewPanel';
 import {
   closeReviewSidebar,
   openReviewSidebar,
   resetReviewSidebar,
 } from '../review/review-sidebar-store';
+import type { ViewThread } from '../review/thread-view';
 import { ManuscriptView } from './ManuscriptView';
+import { ReviewSidebar } from './ReviewSidebar';
 
 /** Manuscript directory used by every fixture. */
 const DIR = 'manuscripts/sidebar';
@@ -75,6 +78,93 @@ afterEach(() => {
   cleanup();
   resetReviewSidebar();
   if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia);
+});
+
+/** Manuscript directory of the include-order fixture. */
+const ORDER_DIR = 'manuscripts/order';
+
+/** Assembly including `_zeta` before `_alpha`, so path order would disagree. */
+const ORDER_ARTICLE = [
+  '---',
+  'metadata-files:',
+  '- _author.yml',
+  '---',
+  '',
+  '{{< include blocks/_zeta.qmd >}}',
+  '',
+  '{{< include blocks/_alpha.qmd >}}',
+  '',
+  '::: {#refs}',
+  ':::',
+  '',
+].join('\n');
+
+/**
+ * Build a view thread anchored to one block file.
+ *
+ * @param id - Thread id.
+ * @param file - Manuscript-relative block path.
+ * @returns The fixture thread.
+ */
+function orderThread(id: string, file: string): ViewThread {
+  return {
+    id,
+    author: 'budi',
+    kind: 'comment',
+    base: 'a'.repeat(40),
+    at: '2026-11-27T10:00:00Z',
+    state: 'open',
+    replies: [],
+    file,
+    start: 0,
+    end: 1,
+    comment: `${id} comment`,
+  };
+}
+
+/**
+ * Write the include-order fixture into a memory workspace.
+ *
+ * @returns The populated workspace.
+ */
+async function orderWorkspace(): Promise<MemoryWorkspace> {
+  const workspace = new MemoryWorkspace();
+  await workspace.writeFile(`${ORDER_DIR}/article.qmd`, ORDER_ARTICLE);
+  await workspace.writeFile(`${ORDER_DIR}/blocks/_zeta.qmd`, '# Zeta\n\nZeta body.\n');
+  await workspace.writeFile(`${ORDER_DIR}/blocks/_alpha.qmd`, '# Alpha\n\nAlpha body.\n');
+  return workspace;
+}
+
+/** Labels of the rendered thread group headers, in document order. */
+function groupLabels(): string[] {
+  return [...document.querySelectorAll('[data-testid="thread-group-header"]')].map(
+    (node) => node.textContent ?? '',
+  );
+}
+
+describe('ReviewSidebar thread grouping', () => {
+  it('lists thread groups in block include order rather than path order', async () => {
+    const workspace = await orderWorkspace();
+    act(() => openReviewSidebar());
+
+    render(
+      <ReviewSidebar count={2} workspace={workspace} dir={ORDER_DIR}>
+        <ReviewPanel
+          threads={[
+            orderThread('alpha', 'blocks/_alpha.qmd'),
+            orderThread('zeta', 'blocks/_zeta.qmd'),
+          ]}
+          me="budi"
+          canPush={false}
+          blockOrder={[]}
+        />
+      </ReviewSidebar>,
+    );
+
+    await waitFor(() =>
+      expect(groupLabels()).toEqual(['blocks/_zeta.qmd', 'blocks/_alpha.qmd']),
+    );
+  });
 });
 
 describe('ReviewSidebar overlay', () => {
