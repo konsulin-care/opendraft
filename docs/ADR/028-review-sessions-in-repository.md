@@ -205,6 +205,17 @@ review list, ProseMirror decorations only (never document marks), margin count
 bubbles per paragraph instead of a card per thread, keyboard navigation and
 optimistic local state.
 
+The review list uses **measured-height virtualization** (`@tanstack/react-virtual`):
+row heights are measured, not estimated, so an expanded card pushes the later
+rows down instead of overlapping them, and the list fills the remaining sidebar
+height with no border and no double scroll.
+
+Block groups are collapsible disclosure headers. The editor's per-block collapse
+state is a shared store; sidebar block groups follow the editor **one-way**, with
+a local sidebar override that resets the next time the editor toggles that block.
+Clicking a thread whose block is collapsed in the editor expands that block. The
+"General" group keeps local state only.
+
 ### Export
 
 The response-to-reviewers export is plain markdown, download only. It is
@@ -226,7 +237,43 @@ A **shadow document** (a second ProseMirror document holding the suggested text)
 was considered and is **rejected**: it duplicates the document model, diverges
 from the file on disk, requires serialization to produce `replace`, and cannot
 represent edits that cross custom node views. The raw-text splice is the only
-writer; Milkdown is never asked to serialize review data.
+writer; Milkdown is never asked to serialize review data. There is **no second
+document**: `replace` is the literal text the user typed, never serialized.
+
+**Live suggesting.** In Suggesting mode the suggest plugin applies typed text,
+Enter, Backspace/Delete and plain-text paste to the live ProseMirror document
+itself through **tagged transactions** (metadata on `suggestKey`), so text paints
+in the same frame with the native caret, IME composition and native undo/redo.
+Milkdown input rules never see the input, so typed markdown characters stay
+literal. `filterTransaction` still refuses changes that touch a code block,
+image, table, citation or math node (raising the `onBlocked` hint) and refuses
+untagged document changes, but lets composition (`view.composing`) and history
+undo/redo (`tr.getMeta('history$')`) transactions through.
+
+**Tracking.** A plugin keeps a `prosemirror-changeset` ChangeSet from the file's
+base document to the current document and derives decorations: inserted ranges
+get an `od-suggest-ins` inline highlight; deleted base text is shown as a
+non-editable struck `od-suggest-ghost` widget. The tracked changes convert to
+draft items (`start`/`end`/`exact`/`prefix`/`suffix` via the existing
+`captureEdit` against the base document, with `replace` the literal inserted
+plain text joined with `\n\n` between paragraphs).
+
+**No file writes while Suggesting.** The block file is never written in
+Suggesting mode; the body autosave stays inert. The YAML session format and the
+accept/reject semantics are unchanged: Accept splices `replace` into the raw file
+as today, and Reject records the decision and drops that change from the local
+document.
+
+**Draft flush.** Tracked changes flush to the review draft through
+`addItem`/`updateItem`/`removeItem` **300ms after the last edit**, and
+immediately on editor blur, on `visibilitychange` to hidden and on
+`beforeunload`. Nothing on the keystroke path touches React or the review store.
+
+**Load and mode switch.** Opening a block in Suggesting re-applies the viewer's
+own open draft suggestions as the starting changeset. Switching to Editing
+rebuilds the document from the file and shows own suggestions as the read-only
+overlay. Other authors' suggestions are always the overlay
+(`review-decorations.ts`).
 
 **Suggesting v1 scope:**
 
