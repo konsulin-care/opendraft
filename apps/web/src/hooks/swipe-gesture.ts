@@ -23,6 +23,23 @@ export interface SwipeInput {
   viewportWidth: number;
 }
 
+/** Input describing which sidebar a completed swipe should act on. */
+export interface SwipeActionInput {
+  /** Direction the swipe travelled. */
+  direction: 'left' | 'right';
+  /** True when the left project drawer is open. */
+  leftOpen: boolean;
+  /** True when the right review sidebar is open. */
+  rightOpen: boolean;
+}
+
+/** Action a swipe triggers against the two sidebars. */
+export type SwipeAction =
+  | 'open-left'
+  | 'close-left'
+  | 'open-right'
+  | 'close-right';
+
 /** Context that suppresses swipe navigation. */
 export interface SwipeBlockInput {
   /** True when the current text selection is empty. */
@@ -63,6 +80,28 @@ export function classifySwipe(input: SwipeInput): 'left' | 'right' | null {
   }
 
   return dx < 0 ? 'left' : 'right';
+}
+
+/**
+ * Map a swipe direction and the current sidebar state to an action.
+ *
+ * A right swipe closes the review sidebar when it is open, otherwise it opens
+ * the left drawer. A left swipe closes the left drawer when it is open,
+ * otherwise it opens the review sidebar.
+ *
+ * @param input Swipe direction plus the current left/right sidebar state.
+ * @returns The action the swipe should perform.
+ */
+export function swipeAction({
+  direction,
+  leftOpen,
+  rightOpen,
+}: SwipeActionInput): SwipeAction {
+  if (direction === 'right') {
+    return rightOpen ? 'close-right' : 'open-left';
+  }
+
+  return leftOpen ? 'close-left' : 'open-right';
 }
 
 /**

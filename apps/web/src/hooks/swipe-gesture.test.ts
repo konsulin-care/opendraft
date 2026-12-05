@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { classifySwipe, swipeBlocked } from './swipe-gesture';
+import { classifySwipe, swipeAction, swipeBlocked } from './swipe-gesture';
 
 /** Base gesture input shared by the swipe classification tests. */
 const BASE_INPUT = {
@@ -138,4 +138,42 @@ describe('swipeBlocked scroll ancestors', () => {
       document.body.removeChild(scroller);
     }
   });
+});
+
+describe('swipeAction mapping', () => {
+  it.each([
+    {
+      label: 'right swipe with the review sidebar open',
+      direction: 'right' as const,
+      leftOpen: false,
+      rightOpen: true,
+      expected: 'close-right' as const,
+    },
+    {
+      label: 'right swipe with the review sidebar closed',
+      direction: 'right' as const,
+      leftOpen: true,
+      rightOpen: false,
+      expected: 'open-left' as const,
+    },
+    {
+      label: 'left swipe with the left drawer open',
+      direction: 'left' as const,
+      leftOpen: true,
+      rightOpen: false,
+      expected: 'close-left' as const,
+    },
+    {
+      label: 'left swipe with the left drawer closed',
+      direction: 'left' as const,
+      leftOpen: false,
+      rightOpen: true,
+      expected: 'open-right' as const,
+    },
+  ])(
+    'returns $expected for a $label',
+    ({ direction, leftOpen, rightOpen, expected }) => {
+      expect(swipeAction({ direction, leftOpen, rightOpen })).toBe(expected);
+    },
+  );
 });
