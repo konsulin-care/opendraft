@@ -11,6 +11,7 @@ import { Children, Fragment, cloneElement, isValidElement, useEffect, useRef, us
 import type { ReactElement, ReactNode } from 'react';
 import { X } from 'lucide-react';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
+import { useBlockCollapseByFile } from '../block-editor/use-collapse-state';
 import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import { ReviewComposer } from '../review/ReviewComposer';
 import type { ComposerAnchor } from '../review/ReviewComposer';
@@ -30,13 +31,16 @@ export interface ReviewSidebarProps {
   workspace?: WorkspaceAdapter;
   /** Manuscript directory, e.g. `manuscripts/demo`. */
   dir?: string;
+  /** Project whose shared block collapse store the panel follows. */
+  projectKey?: string;
 }
 
 /** Props injected into the sidebar's {@link ReviewPanel} child. */
 interface PanelProps {
   blockOrder: readonly string[];
   focusedThreadId: string | null;
-  onSelect: (threadId: string) => void;
+  projectKey?: string;
+  onSelect: (threadId: string, file?: string) => void;
 }
 
 /**
@@ -245,12 +249,15 @@ export function ReviewSidebar({
   children,
   workspace,
   dir,
+  projectKey,
 }: ReviewSidebarProps): ReactNode {
   const narrow = useMediaQuery(NARROW_QUERY);
   const blockOrder = useBlockOrder(workspace, dir);
+  const collapse = useBlockCollapseByFile(projectKey ?? '');
   const { open, pending, setReviewSidebarOpen, closeReviewSidebar } = useReviewSidebar();
   const { focusedThreadId, focusThread } = useFocusedThread();
-  const selectThread = (threadId: string): void => {
+  const selectThread = (threadId: string, file?: string): void => {
+    if (file !== undefined && collapse.isCollapsedFile(file)) collapse.expandFile(file);
     focusThread(threadId);
     scrollHighlightIntoView(threadId);
   };
@@ -275,7 +282,9 @@ export function ReviewSidebar({
           <SidebarHeader onClose={closeReviewSidebar} />
           {pending !== null ? <PendingComposer key={pendingKey(pending)} pending={pending} /> : null}
           <div className="flex min-h-0 flex-1 flex-col">
-            {injectPanelProps(children, { blockOrder, focusedThreadId, onSelect: selectThread })}
+            {injectPanelProps(children, {
+              blockOrder, focusedThreadId, projectKey, onSelect: selectThread,
+            })}
           </div>
         </aside>
       ) : null}

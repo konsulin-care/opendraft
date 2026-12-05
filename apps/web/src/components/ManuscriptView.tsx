@@ -88,13 +88,19 @@ function ManuscriptBody({
     </ReadingColumn>
   );
 }
-function reviewPanelOf(review: UseReviewResult, login: string, canPush: boolean): ReactNode {
+function reviewPanelOf(
+  review: UseReviewResult,
+  login: string,
+  canPush: boolean,
+  projectKey: string,
+): ReactNode {
   return (
     <ReviewPanel
       threads={review.threads}
       me={login}
       canPush={canPush}
       blockOrder={[]}
+      projectKey={projectKey}
       onDecide={review.stageDecision}
     />
   );
@@ -135,6 +141,7 @@ interface ReviewSidebarHostProps {
   login: string;
   canPush: boolean;
   saveBarEnabled: boolean;
+  projectKey: string;
 }
 /**
  * Mount the floating comments chip and the fixed review sidebar.
@@ -145,13 +152,15 @@ interface ReviewSidebarHostProps {
  * @param props - Reviewer identity and whether the save bar is enabled.
  * @returns The sidebar surface, or null while comments are hidden.
  */
-function ReviewSidebarHost({ login, canPush, saveBarEnabled }: ReviewSidebarHostProps): ReactNode {
+function ReviewSidebarHost({
+  login, canPush, saveBarEnabled, projectKey,
+}: ReviewSidebarHostProps): ReactNode {
   const review = useReviewContext();
   const { showComments } = useEditorMode();
   if (!showComments) return null;
   return (
-    <ReviewSidebar count={review.threads.length}>
-      {reviewPanelOf(review, login, canPush)}
+    <ReviewSidebar count={review.threads.length} projectKey={projectKey}>
+      {reviewPanelOf(review, login, canPush, projectKey)}
       {reviewSaveBarOf(review, login, canPush, saveBarEnabled)}
     </ReviewSidebar>
   );
@@ -219,9 +228,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
     reviewLogin = '',
     reviewCanPush = false,
     reviewStorage = BROWSER_DRAFT_STORAGE,
-    reviewScope = props.projectKey,
-    reviewBase = '',
-    reviewSaveDeps,
+    reviewScope = props.projectKey, reviewBase = '', reviewSaveDeps,
   } = props;
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const { mode } = useEditorMode();
@@ -250,6 +257,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
             login={reviewLogin}
             canPush={reviewCanPush}
             saveBarEnabled={props.reviewSaveBar ?? true}
+            projectKey={props.projectKey}
           />
           <CommentStrip />
           <SuggestingTag />

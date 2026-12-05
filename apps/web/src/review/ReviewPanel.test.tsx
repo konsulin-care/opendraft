@@ -1,39 +1,25 @@
 // @vitest-environment jsdom
-/** ReviewPanel tests: virtualized rendering, measured heights, filters, search. */
-import type { Thread, ThreadKind, ThreadState } from '@opendraft/review';
+/** ReviewPanel tests: virtualized rendering, filters, search and collapse sync. */
+import type { ComponentProps } from 'react';
+import type { Thread } from '@opendraft/review';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import {
+  registerBlockFiles, resetCollapseStore, useCollapseState,
+} from '../block-editor/use-collapse-state';
+import { ReviewSidebar } from '../components/ReviewSidebar';
 import { ReviewPanel } from './ReviewPanel';
+import { openReviewSidebar, resetReviewSidebar } from './review-sidebar-store';
 import type { ViewThread } from './thread-view';
-const BASE = 'a'.repeat(40);
-const BLOCK_ORDER = ['blocks/_intro.qmd', 'blocks/_middle.qmd', 'blocks/_end.qmd'];
-const VIEWPORT_HEIGHT = 600;
-const CARD_HEIGHT = 200;
-const COMPACT_HEIGHT = 44;
-const HEADER_HEIGHT = 32;
-interface ThreadSpec {
-  id: string;
-  author?: string;
-  kind?: ThreadKind;
-  file?: string;
-  start?: number;
-  state?: ThreadState;
-  comment?: string;
-  replace?: string;
-}
-function thread(spec: ThreadSpec): ViewThread {
+const BASE = 'a'.repeat(40), BLOCK_ORDER = ['blocks/_intro.qmd', 'blocks/_middle.qmd', 'blocks/_end.qmd'];
+const VIEWPORT_HEIGHT = 600, CARD_HEIGHT = 200, COMPACT_HEIGHT = 44, HEADER_HEIGHT = 32;
+function thread(spec: Partial<ViewThread> & { id: string; start?: number }): ViewThread {
+  const { start, ...rest } = spec;
   const result: ViewThread = {
-    id: spec.id, author: spec.author ?? 'budi', kind: spec.kind ?? 'comment', base: BASE,
-    at: '2026-11-27T10:00:00Z', state: spec.state ?? 'open', replies: [],
+    author: 'budi', kind: 'comment', base: BASE, at: '2026-11-27T10:00:00Z', state: 'open', replies: [], ...rest,
   };
-  if (spec.file !== undefined) result.file = spec.file;
-  if (spec.start !== undefined) {
-    result.start = spec.start;
-    result.end = spec.start + 1;
-  }
-  if (spec.comment !== undefined) result.comment = spec.comment;
-  if (spec.replace !== undefined) result.replace = spec.replace;
+  if (start !== undefined) { result.start = start; result.end = start + 1; }
   return result;
 }
 function manyThreads(count: number): ViewThread[] {
@@ -42,27 +28,20 @@ function manyThreads(count: number): ViewThread[] {
   );
 }
 function measuredHeight(element: HTMLElement): number {
-  const testId =
+  const id =
     element.getAttribute('data-testid') ??
     element.querySelector('[data-testid]')?.getAttribute('data-testid') ??
     '';
-  switch (testId) {
-    case 'thread-group-header':
-      return HEADER_HEIGHT;
-    case 'thread-row':
-      return element.querySelector('[data-testid="thread-card"]') !== null
-        ? CARD_HEIGHT
-        : COMPACT_HEIGHT;
-    case 'thread-card':
-      return CARD_HEIGHT;
-    case 'thread-compact':
-      return COMPACT_HEIGHT;
-    default:
-      return 0;
+  if (id === 'thread-group-header') return HEADER_HEIGHT;
+  if (id === 'thread-card') return CARD_HEIGHT;
+  if (id === 'thread-compact') return COMPACT_HEIGHT;
+  if (id === 'thread-row') {
+    return element.querySelector('[data-testid="thread-card"]') !== null ? CARD_HEIGHT : COMPACT_HEIGHT;
   }
+  return 0;
 }
 type PropName = 'getBoundingClientRect' | 'offsetHeight' | 'clientHeight' | 'scrollHeight' | 'scrollTo';
-const PROPS: PropName[] = ['getBoundingClientRect', 'offsetHeight', 'clientHeight', 'scrollHeight', 'scrollTo']; // all stubbed props
+const PROPS: PropName[] = ['getBoundingClientRect', 'offsetHeight', 'clientHeight', 'scrollHeight', 'scrollTo'];
 const ORIGINAL = new Map(PROPS.map((name) => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)]));
 function defineProp(name: PropName, descriptor: PropertyDescriptor): void {
   Object.defineProperty(HTMLElement.prototype, name, { configurable: true, ...descriptor });
@@ -70,9 +49,7 @@ function defineProp(name: PropName, descriptor: PropertyDescriptor): void {
 function stubMeasurements(): void {
   defineProp('offsetHeight', { get(this: HTMLElement) { return measuredHeight(this); } });
   defineProp('clientHeight', {
-    get(this: HTMLElement) {
-      return this.getAttribute('data-testid') === 'review-list' ? VIEWPORT_HEIGHT : 0;
-    },
+    get(this: HTMLElement) { return this.getAttribute('data-testid') === 'review-list' ? VIEWPORT_HEIGHT : 0; },
   });
   defineProp('getBoundingClientRect', {
     value(this: HTMLElement): DOMRect {
@@ -83,15 +60,12 @@ function stubMeasurements(): void {
   defineProp('scrollHeight', {
     get(this: HTMLElement) {
       if (this.getAttribute('data-testid') !== 'review-list') return 0;
-      const sizer = this.firstElementChild as HTMLElement | null;
-      return Number.parseInt(sizer?.style.height ?? '0', 10);
+      return Number.parseInt((this.firstElementChild as HTMLElement | null)?.style.height ?? '0', 10);
     },
   });
   defineProp('scrollTo', {
     value(this: HTMLElement, options?: ScrollToOptions | number): void {
-      if (typeof options === 'object' && options !== null && options.top !== undefined) {
-        this.scrollTop = options.top;
-      }
+      if (typeof options === 'object' && options?.top !== undefined) this.scrollTop = options.top;
       this.dispatchEvent(new Event('scroll'));
     },
   });
@@ -103,16 +77,10 @@ function restoreMeasurements(): void {
 }
 beforeEach(stubMeasurements);
 afterEach(restoreMeasurements);
-function renderPanel(threads: readonly ViewThread[]) {
-  const view = render(
-    <ReviewPanel
-      threads={threads}
-      me="budi"
-      canPush
-      blockOrder={BLOCK_ORDER}
-      viewportHeight={VIEWPORT_HEIGHT}
-    />,
-  );
+type PanelExtra = Partial<ComponentProps<typeof ReviewPanel>>;
+function renderPanel(threads: readonly ViewThread[], extra: PanelExtra = {}) {
+  const view = render(<ReviewPanel threads={threads} me="budi" canPush blockOrder={BLOCK_ORDER}
+    viewportHeight={VIEWPORT_HEIGHT} {...extra} />);
   return { ...view, scroller: screen.getByTestId('review-list') };
 }
 function scrollTo(scroller: HTMLElement, top: number): void {
@@ -142,18 +110,12 @@ describe('ReviewPanel windowing', () => {
     expect(later).not.toContain('t-0');
   });
   it('positions a compact row below a measured focused card', async () => {
-    render(
-      <ReviewPanel
-        threads={[
-          thread({ id: 'focused', file: BLOCK_ORDER[0], start: 0 }),
-          thread({ id: 'next', file: BLOCK_ORDER[0], start: 1 }),
-        ]}
-        me="budi"
-        canPush
-        blockOrder={BLOCK_ORDER}
-        focusedThreadId="focused"
-        viewportHeight={VIEWPORT_HEIGHT}
-      />,
+    renderPanel(
+      [
+        thread({ id: 'focused', file: BLOCK_ORDER[0], start: 0 }),
+        thread({ id: 'next', file: BLOCK_ORDER[0], start: 1 }),
+      ],
+      { focusedThreadId: 'focused' },
     );
     const card = document.querySelector('[data-thread-id="focused"]')?.parentElement as HTMLElement;
     const compact = document.querySelector('[data-thread-id="next"]')?.parentElement as HTMLElement;
@@ -161,41 +123,34 @@ describe('ReviewPanel windowing', () => {
     await waitFor(() => expect(translateY(compact) - translateY(card)).toBe(CARD_HEIGHT));
   });
 });
-describe('ReviewPanel compact rows', () => {
+describe('ReviewPanel rows, filters and search', () => {
   it('shows the summarizeThread text of compact thread rows', () => {
     renderPanel([
       thread({ id: 'insert', kind: 'suggestion', file: BLOCK_ORDER[0], start: 0, replace: 'y' }),
       thread({ id: 'delete', kind: 'suggestion', file: BLOCK_ORDER[1], start: 1, comment: '' }),
       thread({ id: 'comment', file: BLOCK_ORDER[2], start: 2, comment: 'Fix the typo' }),
     ]);
-    const insert = document.querySelector('[data-thread-id="insert"]');
-    expect(insert).toHaveTextContent('Insert "y"');
+    expect(document.querySelector('[data-thread-id="insert"]')).toHaveTextContent('Insert "y"');
     expect(document.querySelector('[data-thread-id="comment"]')).toHaveTextContent('Fix the typo');
   });
-});
-describe('ReviewPanel filters', () => {
   it('lists only the threads of the pressed filter chip', () => {
-    const threads: ViewThread[] = [
+    renderPanel([
       thread({ id: 'comment-1', kind: 'comment' }),
       thread({ id: 'comment-2', kind: 'comment' }),
       thread({ id: 'suggestion-1', kind: 'suggestion', file: BLOCK_ORDER[0], start: 4 }),
-    ];
-    renderPanel(threads);
+    ]);
     expect(renderedIds().sort()).toEqual(['comment-1', 'comment-2', 'suggestion-1']);
     fireEvent.click(screen.getByRole('button', { name: 'Suggestions' }));
     expect(renderedIds()).toEqual(['suggestion-1']);
     fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
     expect(renderedIds().sort()).toEqual(['comment-1', 'comment-2']);
   });
-});
-describe('ReviewPanel search', () => {
   it('narrows the list to matching threads within the active filter chip', () => {
-    const threads: ViewThread[] = [
+    renderPanel([
       thread({ id: 'comment-1', kind: 'comment', comment: 'Fix the typo' }),
       thread({ id: 'comment-2', kind: 'comment', comment: 'Great intro' }),
       thread({ id: 'suggestion-1', kind: 'suggestion', file: BLOCK_ORDER[0], start: 4, replace: 'Fix the typo' }),
-    ];
-    renderPanel(threads);
+    ]);
     const search = screen.getByRole('searchbox', { name: 'Search comments and suggestions' });
     fireEvent.change(search, { target: { value: 'TYPO' } });
     expect(renderedIds().sort()).toEqual(['comment-1', 'suggestion-1']);
@@ -205,50 +160,26 @@ describe('ReviewPanel search', () => {
     expect(renderedIds()).toEqual(['comment-2']);
   });
 });
-describe('ReviewPanel focus', () => {
+describe('ReviewPanel focus and selection', () => {
   it('renders the row of a deeply focused thread with aria-current', async () => {
-    render(
-      <ReviewPanel
-        threads={manyThreads(300)}
-        me="budi"
-        canPush
-        blockOrder={BLOCK_ORDER}
-        focusedThreadId="t-299"
-        viewportHeight={VIEWPORT_HEIGHT}
-      />,
-    );
+    renderPanel(manyThreads(300), { focusedThreadId: 't-299' });
     await waitFor(() => expect(renderedIds()).toContain('t-299'));
-    const row = document.querySelector('[data-thread-id="t-299"]');
-    expect(row).toHaveAttribute('aria-current', 'true');
+    expect(document.querySelector('[data-thread-id="t-299"]')).toHaveAttribute('aria-current', 'true');
   });
-});
-describe('ReviewPanel selection', () => {
   it('calls onSelect with the thread id when its card is clicked', () => {
     const selected: string[] = [];
-    render(
-      <ReviewPanel
-        threads={manyThreads(3)}
-        me="budi"
-        canPush
-        blockOrder={BLOCK_ORDER}
-        focusedThreadId="t-0"
-        onSelect={(threadId) => selected.push(threadId)}
-        viewportHeight={VIEWPORT_HEIGHT}
-      />,
-    );
+    renderPanel(manyThreads(3), { focusedThreadId: 't-0', onSelect: (id) => selected.push(id) });
     fireEvent.click(screen.getByTestId('thread-card'));
     expect(selected).toEqual(['t-0']);
   });
 });
-describe('ReviewPanel layout', () => {
+describe('ReviewPanel layout and progress', () => {
   it('makes the review list the only scroller without inline height or border', () => {
     const { scroller } = renderPanel([thread({ id: 'layout', file: BLOCK_ORDER[0], start: 0 })]);
     expect(scroller.style.height).toBe('');
     expect(scroller).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto');
     expect(scroller.className).not.toMatch(/\bborder(-|\b)/);
   });
-});
-describe('ReviewPanel progress', () => {
   it('shows the open and total thread counts', () => {
     const threads: Thread[] = Array.from({ length: 142 }, (_, index) =>
       thread({ id: `p-${index}`, state: index < 37 ? 'open' : 'resolved' }),
@@ -257,14 +188,14 @@ describe('ReviewPanel progress', () => {
     expect(screen.getByTestId('review-progress')).toHaveTextContent('37 of 142 open');
   });
 });
+const GROUPED: ViewThread[] = [
+  thread({ id: 'intro-1', file: BLOCK_ORDER[0], start: 0 }),
+  thread({ id: 'intro-2', file: BLOCK_ORDER[0], start: 1 }),
+  thread({ id: 'middle-1', file: BLOCK_ORDER[1], start: 2 }),
+];
 describe('ReviewPanel group collapse', () => {
-  const grouped: ViewThread[] = [
-    thread({ id: 'intro-1', file: BLOCK_ORDER[0], start: 0 }),
-    thread({ id: 'intro-2', file: BLOCK_ORDER[0], start: 1 }),
-    thread({ id: 'middle-1', file: BLOCK_ORDER[1], start: 2 }),
-  ];
   it('renders collapsible headers with the stripped label and open count', () => {
-    renderPanel(grouped); const headers = screen.getAllByTestId('thread-group-header');
+    renderPanel(GROUPED); const headers = screen.getAllByTestId('thread-group-header');
     expect(headers[0]).toHaveAttribute('aria-expanded', 'true');
     expect(headers[0]).toHaveTextContent('intro');
     expect(headers[0]).toHaveTextContent('2');
@@ -277,7 +208,7 @@ describe('ReviewPanel group collapse', () => {
     expect(renderedIds().sort()).toEqual(['intro-1', 'intro-2', 'middle-1']);
   });
   it('keeps the progress counts unchanged when a group collapses', () => {
-    renderPanel(grouped); const progress = screen.getByTestId('review-progress').textContent;
+    renderPanel(GROUPED); const progress = screen.getByTestId('review-progress').textContent;
     fireEvent.click(screen.getAllByTestId('thread-group-header')[0]!);
     expect(screen.getByTestId('review-progress').textContent).toBe(progress);
   });
@@ -290,10 +221,77 @@ describe('ReviewPanel group collapse', () => {
     ]);
     fireEvent.click(document.querySelector('[data-thread-id="intro-2"] [data-testid="thread-compact"]')!);
     expect(document.querySelector('[data-thread-id="intro-2"]')).toHaveAttribute('aria-current', 'true');
-    const middle = screen.getAllByTestId('thread-group-header')[1]!;
-    fireEvent.click(middle);
+    fireEvent.click(screen.getAllByTestId('thread-group-header')[1]!);
     const scroller = screen.getByTestId('review-list'); fireEvent.keyDown(scroller, { key: 'j' });
     expect(document.querySelector('[data-thread-id="end-1"]')).toHaveAttribute('aria-current', 'true');
     expect(document.querySelector('[data-thread-id="middle-1"]')).toBeNull();
+  });
+});
+const PROJECT = 'project-review-panel';
+/** Harness exposing the shared editor collapse flag of the intro block. */
+function EditorToggle() {
+  const { isCollapsed, toggle } = useCollapseState(PROJECT, ['intro', 'middle']);
+  return (
+    <div>
+      <span data-testid="editor-state">{String(isCollapsed('intro'))}</span>
+      <button type="button" data-testid="editor-toggle" onClick={() => toggle('intro')}>
+        toggle editor block
+      </button>
+    </div>
+  );
+}
+function prepareCollapse(): void {
+  localStorage.clear();
+  resetCollapseStore();
+  resetReviewSidebar();
+  registerBlockFiles(PROJECT, { intro: BLOCK_ORDER[0]!, middle: BLOCK_ORDER[1]!, end: BLOCK_ORDER[2]! });
+}
+function renderWithEditor(): void {
+  render(<><EditorToggle />
+    <ReviewPanel threads={GROUPED} me="budi" canPush blockOrder={BLOCK_ORDER}
+      projectKey={PROJECT} viewportHeight={VIEWPORT_HEIGHT} /></>);
+}
+describe('ReviewPanel follows the editor collapse store', () => {
+  beforeEach(prepareCollapse);
+  afterEach(() => { resetCollapseStore(); resetReviewSidebar(); });
+  it('collapses and expands the sidebar group with the shared editor flag', () => {
+    renderWithEditor();
+    expect(renderedIds()).toContain('intro-1');
+    fireEvent.click(screen.getByTestId('editor-toggle'));
+    expect(screen.getByTestId('editor-state')).toHaveTextContent('true');
+    expect(renderedIds()).toEqual(['middle-1']);
+    expect(screen.getAllByTestId('thread-group-header')[0]).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByTestId('editor-toggle'));
+    expect(screen.getByTestId('editor-state')).toHaveTextContent('false');
+    expect(renderedIds().sort()).toEqual(['intro-1', 'intro-2', 'middle-1']);
+  });
+  it('keeps the sidebar override local and drops it on the next editor toggle', () => {
+    renderWithEditor();
+    fireEvent.click(screen.getAllByTestId('thread-group-header')[0]!);
+    expect(screen.getByTestId('editor-state')).toHaveTextContent('false');
+    expect(renderedIds()).toEqual(['middle-1']);
+    fireEvent.click(screen.getByTestId('editor-toggle'));
+    expect(screen.getByTestId('editor-state')).toHaveTextContent('true');
+    expect(renderedIds()).toEqual(['middle-1']);
+    fireEvent.click(screen.getByTestId('editor-toggle'));
+    expect(screen.getByTestId('editor-state')).toHaveTextContent('false');
+    expect(renderedIds().sort()).toEqual(['intro-1', 'intro-2', 'middle-1']);
+  });
+});
+describe('ReviewSidebar expands a collapsed block on selection', () => {
+  beforeEach(prepareCollapse);
+  afterEach(() => { resetCollapseStore(); resetReviewSidebar(); });
+  it('expands the thread block in the collapse store before scrolling', () => {
+    act(() => openReviewSidebar());
+    render(<><EditorToggle />
+      <ReviewSidebar count={GROUPED.length} projectKey={PROJECT}>
+        <ReviewPanel threads={GROUPED} me="budi" canPush blockOrder={BLOCK_ORDER} />
+      </ReviewSidebar></>);
+    fireEvent.click(screen.getByTestId('editor-toggle'));
+    expect(screen.getByTestId('editor-state')).toHaveTextContent('true');
+    fireEvent.click(screen.getAllByTestId('thread-group-header')[0]!);
+    expect(screen.getByTestId('editor-state')).toHaveTextContent('true');
+    fireEvent.click(document.querySelector('[data-thread-id="intro-1"] [data-testid="thread-compact"]')!);
+    expect(screen.getByTestId('editor-state')).toHaveTextContent('false');
   });
 });
