@@ -9,31 +9,36 @@ import (
 	"time"
 )
 
-const (
-	listPullsPath    = "/repos/octocat/draft/pulls"
-	listPullsFixture = `[{"number":7,"title":"Review pass","html_url":"https://github.example/octocat/draft/pull/7",` +
-		`"user":{"login":"budi"},"head":{"ref":"od-budi/intro","label":"budi:od-budi/intro","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}]`
-)
+const listPullsPath = "/repos/octocat/draft/pulls"
 
-// TestListOpenPullsDecodesPulls checks ListOpenPulls requests open pulls and
-// decodes number, title, author login, head ref and head sha.
-func TestListOpenPullsDecodesPulls(t *testing.T) {
-	fake := &fakeActions{router: func(w http.ResponseWriter, r *http.Request) {
+const listPullsHeadSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+const listPullsBaseSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+const listComparePath = "/repos/octocat/draft/compare/main..." + listPullsHeadSHA
+
+const listPullsFixture = `[{"number":7,"title":"Review pass","html_url":"https://github.example/octocat/draft/pull/7",` +
+	`"user":{"login":"budi"},"base":{"ref":"main"},` +
+	`"head":{"ref":"od-budi/intro","label":"budi:od-budi/intro","sha":"` + listPullsHeadSHA + `"}}]`
+
+const listCompareFixture = `{"merge_base_commit":{"sha":"` + listPullsBaseSHA + `"}}`
+
+// pullsListFake answers the pulls list and compare paths with the fixtures.
+func pullsListFake() *fakeActions {
+	return &fakeActions{router: func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", testContentType)
-		_, _ = w.Write([]byte(listPullsFixture))
+		switch r.URL.Path {
+		case listComparePath:
+			_, _ = w.Write([]byte(listCompareFixture))
+		default:
+			_, _ = w.Write([]byte(listPullsFixture))
+		}
 	}}
-	server := httptest.NewServer(fake.handler())
-	t.Cleanup(server.Close)
+}
 
-	pulls, err := testClient(server.URL, time.Now()).ListOpenPulls(
-		context.Background(), testToken, testOwner, testRepo)
-	if err != nil {
-		t.Fatalf("ListOpenPulls: %v", err)
-	}
-	if len(pulls) != 1 {
-		t.Fatalf("pulls = %d, want 1", len(pulls))
-	}
-	pull := pulls[0]
+// assertOpenPullFields checks the decoded fields of the single fixture pull.
+func assertOpenPullFields(t *testing.T, pull OpenPull) {
+	t.Helper()
 	if pull.Number != 7 {
 		t.Errorf("Number = %d, want 7", pull.Number)
 	}
@@ -46,8 +51,11 @@ func TestListOpenPullsDecodesPulls(t *testing.T) {
 	if pull.HeadRef != "od-budi/intro" {
 		t.Errorf("HeadRef = %q", pull.HeadRef)
 	}
-	if pull.HeadSHA != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+	if pull.HeadSHA != listPullsHeadSHA {
 		t.Errorf("HeadSHA = %q", pull.HeadSHA)
+	}
+	if pull.BaseSHA != listPullsBaseSHA {
+		t.Errorf("BaseSHA = %q, want %q", pull.BaseSHA, listPullsBaseSHA)
 	}
 	if pull.HeadLabel != "budi:od-budi/intro" {
 		t.Errorf("HeadLabel = %q", pull.HeadLabel)
@@ -55,10 +63,13 @@ func TestListOpenPullsDecodesPulls(t *testing.T) {
 	if pull.URL != "https://github.example/octocat/draft/pull/7" {
 		t.Errorf("URL = %q", pull.URL)
 	}
+}
 
-	calls := fake.snapshot()
-	if len(calls) != 1 {
-		t.Fatalf("calls = %d, want 1", len(calls))
+// assertPullsListCalls checks the list call and the following compare call.
+func assertPullsListCalls(t *testing.T, calls []actionCall) {
+	t.Helper()
+	if len(calls) != 2 {
+		t.Fatalf("calls = %d, want 2", len(calls))
 	}
 	if calls[0].method != http.MethodGet {
 		t.Errorf("method = %q, want GET", calls[0].method)
@@ -71,6 +82,64 @@ func TestListOpenPullsDecodesPulls(t *testing.T) {
 	}
 	if calls[0].query != "per_page=100&state=open" {
 		t.Errorf("query = %q", calls[0].query)
+	}
+	if calls[1].path != listComparePath {
+		t.Errorf(pathFormat, calls[1].path)
+	}
+	if calls[1].auth != testBearer {
+		t.Errorf("compare Authorization = %q", calls[1].auth)
+	}
+}
+
+// TestListOpenPullsDecodesPulls checks ListOpenPulls requests open pulls and
+// decodes number, title, author login, head ref, head sha and merge base.
+func TestListOpenPullsDecodesPulls(t *testing.T) {
+	fake := pullsListFake()
+	server := httptest.NewServer(fake.handler())
+	t.Cleanup(server.Close)
+
+	pulls, err := testClient(server.URL, time.Now()).ListOpenPulls(
+		context.Background(), testToken, testOwner, testRepo)
+	if err != nil {
+		t.Fatalf("ListOpenPulls: %v", err)
+	}
+	if len(pulls) != 1 {
+		t.Fatalf("pulls = %d, want 1", len(pulls))
+	}
+	assertOpenPullFields(t, pulls[0])
+	assertPullsListCalls(t, fake.snapshot())
+}
+
+// TestListOpenPullsCompareErrorMapping checks a failed compare call maps to the
+// same errors as the pull listing: 401/403 to ErrForbidden and other statuses to
+// ErrUpstream.
+func TestListOpenPullsCompareErrorMapping(t *testing.T) {
+	tests := []struct {
+		want   error
+		status int
+	}{
+		{want: ErrForbidden, status: http.StatusUnauthorized},
+		{want: ErrForbidden, status: http.StatusForbidden},
+		{want: ErrUpstream, status: http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			fake := &fakeActions{router: func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == listPullsPath {
+					_, _ = w.Write([]byte(listPullsFixture))
+					return
+				}
+				w.WriteHeader(tt.status)
+			}}
+			server := httptest.NewServer(fake.handler())
+			t.Cleanup(server.Close)
+
+			_, err := testClient(server.URL, time.Now()).ListOpenPulls(
+				context.Background(), testToken, testOwner, testRepo)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("ListOpenPulls err = %v, want %v", err, tt.want)
+			}
+		})
 	}
 }
 

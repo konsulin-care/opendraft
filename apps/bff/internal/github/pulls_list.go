@@ -21,6 +21,9 @@ type OpenPull struct {
 	HeadLabel string
 	// HeadSHA is the commit SHA the head branch points at.
 	HeadSHA string
+	// BaseSHA is the merge base commit of the compare between the base ref and
+	// the head sha (merge_base_commit.sha).
+	BaseSHA string
 	// URL is the browser URL of the pull request (html_url).
 	URL string
 	// Number is the pull request number within the repository.
@@ -39,7 +42,18 @@ type openPullResponse struct {
 		Label string `json:"label"`
 		SHA   string `json:"sha"`
 	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
 	Number int `json:"number"`
+}
+
+// compareResponse mirrors the merge base field of
+// GET /repos/{o}/{r}/compare/{base}...{head}.
+type compareResponse struct {
+	MergeBaseCommit struct {
+		SHA string `json:"sha"`
+	} `json:"merge_base_commit"`
 }
 
 // pullCommitEntry mirrors the sha field of GET /repos/{o}/{r}/pulls/{n}/commits.
@@ -68,6 +82,10 @@ func (c *Client) ListOpenPulls(ctx context.Context, token, owner, repo string) (
 	}
 	pulls := make([]OpenPull, 0, len(entries))
 	for _, entry := range entries {
+		baseSHA, err := c.compareMergeBase(ctx, token, owner, repo, entry.Base.Ref, entry.Head.SHA)
+		if err != nil {
+			return nil, err
+		}
 		pulls = append(pulls, OpenPull{
 			Number:    entry.Number,
 			Title:     entry.Title,
@@ -75,10 +93,28 @@ func (c *Client) ListOpenPulls(ctx context.Context, token, owner, repo string) (
 			HeadRef:   entry.Head.Ref,
 			HeadLabel: entry.Head.Label,
 			HeadSHA:   entry.Head.SHA,
+			BaseSHA:   baseSHA,
 			URL:       entry.HTMLURL,
 		})
 	}
 	return pulls, nil
+}
+
+// compareMergeBase returns the merge base commit sha of the compare between
+// base and head. Error mapping matches ListOpenPulls.
+func (c *Client) compareMergeBase(ctx context.Context, token, owner, repo, base, head string) (string, error) {
+	target := c.APIURL + "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) +
+		"/compare/" + url.PathEscape(base) + "..." + url.PathEscape(head)
+
+	body, err := c.getPullsJSON(ctx, token, target)
+	if err != nil {
+		return "", err
+	}
+	var entry compareResponse
+	if err := json.Unmarshal(body, &entry); err != nil {
+		return "", fmt.Errorf("%w: decode compare", ErrUpstream)
+	}
+	return entry.MergeBaseCommit.SHA, nil
 }
 
 // PullCommits returns the commit SHAs of pull request number in the order

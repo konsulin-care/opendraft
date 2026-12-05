@@ -33,6 +33,7 @@ type proposalResponse struct {
 	HeadRef   string `json:"headRef"`
 	HeadLabel string `json:"headLabel"`
 	HeadSHA   string `json:"headSha"`
+	BaseSHA   string `json:"baseSha"`
 	URL       string `json:"url"`
 	Number    int    `json:"number"`
 }
@@ -65,6 +66,7 @@ func (h *proposalsHandler) handleProposals(w http.ResponseWriter, r *http.Reques
 				HeadRef:   pull.HeadRef,
 				HeadLabel: pull.HeadLabel,
 				HeadSHA:   pull.HeadSHA,
+				BaseSHA:   pull.BaseSHA,
 				URL:       pull.URL,
 			})
 		}
