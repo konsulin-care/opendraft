@@ -68,6 +68,7 @@ describe('listProposals', () => {
         headRef: 'od-ada/review-20260101-120000',
         headLabel: 'ada:od-ada/review-20260101-120000',
         headSha: HEAD,
+        baseSha: MERGE_SHA,
         url: 'https://github.example/octocat/draft/pull/3',
         number: 3,
       },
@@ -82,7 +83,36 @@ describe('listProposals', () => {
       credentials: 'same-origin',
     });
   });
+});
 
+describe('listProposals baseSha', () => {
+  it('exposes the merge-base baseSha of each proposal', async () => {
+    const fetchFn = vi.fn(async () =>
+      response([
+        {
+          number: 3,
+          title: 'Review session',
+          author: 'ada',
+          headRef: 'od-ada/review-20260101-120000',
+          headLabel: 'ada:od-ada/review-20260101-120000',
+          headSha: HEAD,
+          baseSha: MERGE_SHA,
+          url: 'https://github.example/octocat/draft/pull/3',
+        },
+      ]),
+    );
+
+    const proposals = await listProposals(
+      'octocat',
+      'draft',
+      fetchFn as unknown as typeof fetch,
+    );
+
+    expect(proposals[0]?.baseSha).toBe(MERGE_SHA);
+  });
+});
+
+describe('listProposals empty', () => {
   it('returns an empty list when the BFF answers nothing', async () => {
     const fetchFn = vi.fn(async () => response(undefined, 204));
 

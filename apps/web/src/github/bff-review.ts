@@ -29,6 +29,8 @@ export interface Proposal {
   headLabel: string;
   /** Head commit SHA of the pull request. */
   headSha: string;
+  /** Merge-base commit SHA shared by the proposal and its base branch, when reported. */
+  baseSha?: string;
   /** Browser URL of the pull request. */
   url: string;
 }
