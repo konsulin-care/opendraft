@@ -18,6 +18,7 @@ import { SuggestingTag } from '../review/SuggestingTag';
 import type { UseReviewResult } from '../review/use-review';
 import '../review/review.css';
 import type { EditorCommands } from '../editor-commands/types';
+import { CommentStrip } from './CommentStrip';
 import { EditorToolbars } from './EditorToolbars';
 import { KeyboardBar } from './KeyboardBar';
 import { ReadingColumn } from './ReadingColumn';
@@ -252,6 +253,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
           canPush={reviewCanPush}
           saveBarEnabled={props.reviewSaveBar ?? true}
         />
+        <CommentStrip />
         <SuggestingTag />
       </div>
     </ReviewProvider>
