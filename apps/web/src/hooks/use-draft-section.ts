@@ -12,6 +12,10 @@ import { PublishRepoForm } from '../components/publish/PublishRepoForm';
 import type { PublishRepoInput } from '../components/publish/PublishRepoForm';
 import { EditPopover } from '../reader/EditPopover';
 import type { PreflightResult } from '../publish/preflight';
+import { reviewDraftStorageKey } from '../review/draft-store';
+import type { DraftStorage } from '../review/draft-store';
+import { flushReviewDraft } from '../review/flush-review-draft';
+import { LOCAL_HANDLE } from '../review/review-identity';
 import type { DraftNameStatus } from '../suggest/branches';
 import { useDraft } from './use-draft';
 import type { UseDraftDeps, UseDraftResult } from './use-draft';
@@ -74,17 +78,53 @@ interface DialogNodesProps {
 const MODAL = 'fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-4 sm:items-center';
 const PANEL = 'max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:max-w-lg sm:rounded-2xl';
 const CANCEL = 'mt-2 min-h-11 rounded-md px-3 py-1 text-sm text-gray-600 hover:bg-gray-100';
+/** Local review drafts of a GitHub project live in browser storage. */
+const BROWSER_DRAFT_STORAGE: DraftStorage = {
+  get: async (key) => (typeof window === 'undefined' ? null : window.localStorage.getItem(key)),
+  set: async (key, value) => {
+    if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
+  },
+  delete: async (key) => {
+    if (typeof window !== 'undefined') window.localStorage.removeItem(key);
+  },
+};
+/** List every manuscript directory held by a workspace. */
+async function manuscriptDirs(workspace: WorkspaceAdapter): Promise<string[]> {
+  const dirs = new Set<string>();
+  for (const path of await workspace.listAll()) {
+    const match = /^manuscripts\/([^/]+)\//.exec(path);
+    if (match !== null) dirs.add(`manuscripts/${match[1]}`);
+  }
+  return [...dirs];
+}
+/** Wrap draft actions so review drafts reach the workspace before a save. */
+function withReviewFlush(
+  project: ProjectRecord,
+  workspace: WorkspaceAdapter | null,
+  session: BffSession | null,
+  deps: DraftSectionDeps,
+): DraftSectionDeps {
+  const flush = async (): Promise<void> => {
+    if (project.source.kind !== 'github' || workspace === null) return;
+    const login = session?.login ?? LOCAL_HANDLE;
+    const base = project.source.syncedSha;
+    for (const manuscriptDir of await manuscriptDirs(workspace)) {
+      const key = reviewDraftStorageKey(project.id, manuscriptDir);
+      await flushReviewDraft({ workspace, storage: BROWSER_DRAFT_STORAGE, key, manuscriptDir, login, base });
+    }
+  };
+  return {
+    ...deps,
+    save: async (context) => (await flush(), deps.save(context)),
+    send: async (context, input) => (await flush(), deps.send(context, input)),
+    update: async (context, input) => (await flush(), deps.update(context, input)),
+  };
+}
 /** Open the sign-in or install gate when the action needs one. */
 function hasAccess(context: SectionContext): boolean {
-  if (context.session === null) {
-    context.openGate('sign-in');
-    return false;
-  }
-  if (context.owners.length === 0) {
-    context.openGate('install');
-    return false;
-  }
-  return true;
+  if (context.session === null) context.openGate('sign-in');
+  else if (context.owners.length === 0) context.openGate('install');
+  return context.session !== null && context.owners.length > 0;
 }
 function runAction(context: SectionContext, label: string): void {
   if (label === 'View on GitHub') {
@@ -117,22 +157,10 @@ function actionNode(context: SectionContext | null): ReactNode {
 }
 function dialogDraft(project: ProjectRecord, session: BffSession | null): PublishDialogDraft {
   const source = project.source;
-  if (source.kind !== 'github') {
-    return { owner: '', repo: '', login: session?.login ?? '', branch: '', pushed: false };
-  }
-  return {
-    owner: source.owner,
-    repo: source.repo,
-    login: session?.login ?? source.owner,
-    branch: source.branch,
-    pushed: source.pushed,
-  };
+  if (source.kind !== 'github') return { owner: '', repo: '', login: session?.login ?? '', branch: '', pushed: false };
+  return { owner: source.owner, repo: source.repo, login: session?.login ?? source.owner, branch: source.branch, pushed: source.pushed };
 }
-async function submitDialog(
-  mode: 'send' | 'update',
-  draft: UseDraftResult,
-  input: PublishDialogInput,
-): Promise<void> {
+async function submitDialog(mode: 'send' | 'update', draft: UseDraftResult, input: PublishDialogInput): Promise<void> {
   if (mode === 'send') await draft.send({ name: input.draftName, note: input.note, title: input.change });
   else await draft.update({ message: input.note });
 }
@@ -152,32 +180,19 @@ function sendDialog(context: SectionContext, mode: 'send' | 'update', close: () 
 function publishForm(context: SectionContext, props: Pick<DialogNodesProps, 'running' | 'result' | 'closeDialog'>) {
   const { running, result, closeDialog } = props;
   const publish = async (input: PublishRepoInput): Promise<void> => {
-    await context.draft.publish({
-      owner: input.owner,
-      repo: input.name,
-      private: input.visibility === 'private',
-    });
+    await context.draft.publish({ owner: input.owner, repo: input.name, private: input.visibility === 'private' });
     closeDialog();
   };
   return h(PublishRepoForm, {
-    projectName: context.project.name,
-    owners: [...context.owners],
-    returnTo: window.location.pathname,
-    running,
-    result,
-    onOpenFile: context.deps.openFile ?? (() => undefined),
-    onPublish: publish,
+    projectName: context.project.name, owners: [...context.owners], returnTo: window.location.pathname,
+    running, result, onOpenFile: context.deps.openFile ?? (() => undefined), onPublish: publish,
   });
 }
 function publishDialog(context: SectionContext, props: Pick<DialogNodesProps, 'running' | 'result' | 'closeDialog'>) {
-  const close = props.closeDialog;
-  const panel = h(
-    'div',
-    { className: PANEL },
+  const panel = h('div', { className: PANEL },
     h('h2', { className: 'mb-3 text-base font-semibold text-gray-900' }, 'Publish to GitHub'),
     publishForm(context, props),
-    h('button', { type: 'button', onClick: close, className: CANCEL }, 'Cancel'),
-  );
+    h('button', { type: 'button', onClick: props.closeDialog, className: CANCEL }, 'Cancel'));
   return h('div', { role: 'dialog', 'aria-label': 'Publish to GitHub', className: MODAL }, panel);
 }
 function gatePopover(gate: Gate, context: SectionContext, close: () => void) {
@@ -250,7 +265,10 @@ function useLocalPreflight(
  * @returns The action node, header status and dialogs node.
  */
 export function useDraftSection({ project, workspace, session, owners, deps }: UseDraftSectionInput): DraftSection {
-  const draft = useDraft(project, deps);
+  const draftDeps = project === null
+    ? deps
+    : withReviewFlush(project, workspace, session, deps);
+  const draft = useDraft(project, draftDeps);
   const [mode, setMode] = useState<DialogMode | null>(null);
   const [gate, setGate] = useState<Gate | null>(null);
   const local = useLocalPreflight(mode === 'publish', workspace, deps.runPreflight);
