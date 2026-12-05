@@ -2,7 +2,6 @@
  * Reader page: reads a GitHub repository, renders the shared header and body,
  * and owns the conversion dialog. All GitHub, git and session work is injected.
  */
-
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { InitDecisions, ProjectDiscovery } from '@opendraft/manuscript';
@@ -10,36 +9,32 @@ import { normalizeManuscriptId } from '@opendraft/manuscript';
 import { ProjectRegistry } from '@opendraft/workspace';
 import type { BffSession, RepoPermissions, SessionState } from '../github/bff-client';
 import { createPullRequest, forkRepo, getRepoPermissions, getSession as fetchSession, getSessionState, logout as signOut } from '../github/bff-client';
-import { listProposals } from '../github/bff-review';
-import type { Proposal } from '../github/bff-review';
-import { loadDefaultBranchSessions } from '../review/main-sessions';
-import type { DefaultBranchSessions } from '../review/main-sessions';
-import { loadProposalContext } from '../review/proposal-review';
-import type { ProposalContext } from '../review/proposal-review';
+import { listProposals, type Proposal } from '../github/bff-review';
+import { loadDefaultBranchSessions, type DefaultBranchSessions } from '../review/main-sessions';
+import { loadProposalContext, type ProposalContext } from '../review/proposal-review';
 import { ReaderHeader } from './ReaderHeader';
 import { ReaderProposalsProvider, useReaderProposals } from './ReaderDetailsPanel';
 import { loadPublicSnapshot, resolveCommit } from './github-public';
-import { cloneViaRelay, loadRepo as loadReaderRepo } from './load-repo';
-import type { LoadedRepo, OnLoadPhase } from './load-repo';
+import { cloneViaRelay, loadRepo as loadReaderRepo, type LoadedRepo, type OnLoadPhase } from './load-repo';
 import { loadSnapshot, saveSnapshot } from './reader-cache';
 import type { ReaderRoute } from './route';
 import { ReaderContent, readerPath, useDiscovery, useEditIntentAutoStart, useReaderNavigation } from './ReaderContent';
-import { useReaderState } from './use-reader-state';
-import type { ReaderState } from './use-reader-state';
+import { useReaderState, type ReaderState } from './use-reader-state';
+import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
+import { useHorizontalSwipe } from '../hooks/use-horizontal-swipe';
+import { swipeAction } from '../hooks/swipe-gesture';
+import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
+import { useReviewSidebar } from '../review/review-sidebar-store';
 import { ConvertDialog } from './ConvertDialog';
-import { convertRepository } from './convert';
-import type { ConvertDeps, ConvertInput, ConvertResult } from './convert';
-import { registerManuscripts } from './register';
-import type { RegisterManuscriptsInput } from './register';
+import { convertRepository, type ConvertDeps, type ConvertInput, type ConvertResult } from './convert';
+import { registerManuscripts, type RegisterManuscriptsInput } from './register';
 import { ReaderAction } from './ReaderAction';
 import type { EditIntent } from '../suggest/edit-intent';
 import { useRepoAccess } from './use-repo-access';
-import { useSuggestEdit } from './use-suggest-edit';
+import { useSuggestEdit, type SuggestEditController } from './use-suggest-edit';
 import { PROTOCOL } from '../project/scaffold';
 import { purgePrivateProjects } from '../suggest/purge';
-import type { SuggestEditController } from './use-suggest-edit';
 import type { StartSuggestionInput, StartSuggestionResult } from '../suggest/start';
-
 export interface ReaderPageDeps {
   loadRepo: (
     route: ReaderRoute,
@@ -54,29 +49,19 @@ export interface ReaderPageDeps {
   start?: (input: StartSuggestionInput) => Promise<StartSuggestionResult>;
   navigate?: (path: string) => void;
   listProposals?: (owner: string, repo: string) => Promise<Proposal[]>;
-  loadProposalContext?: (
-    owner: string,
-    repo: string,
-    number: number,
-  ) => Promise<ProposalContext>;
-  loadDefaultBranchSessions?: (
-    owner: string,
-    repo: string,
-  ) => Promise<DefaultBranchSessions>;
+  loadProposalContext?: (owner: string, repo: string, number: number) => Promise<ProposalContext>;
+  loadDefaultBranchSessions?: (owner: string, repo: string) => Promise<DefaultBranchSessions>;
 }
 
 type ReaderPageBaseDeps = Omit<ReaderPageDeps, 'register'>;
-
 export interface ReaderPageProps {
   route: ReaderRoute;
   deps?: ReaderPageDeps;
   action?: ReactNode;
 }
-
 type GitModule = typeof import('@opendraft/git');
 type GitFs = Parameters<GitModule['commitFilesOnBranch']>[0];
 type GitRemoteOptions = ConstructorParameters<GitModule['RemoteGit']>[0];
-
 async function browserConvertDeps(): Promise<ConvertDeps> {
   await import('../github/buffer-polyfill');
   const git = await import('@opendraft/git');
@@ -143,7 +128,6 @@ function useReaderHandlers(
   };
   return { handleConvert, handleRegister };
 }
-
 /** Props of the conversion dialog controller. */
 interface ConvertActionState {
   open: boolean;
@@ -167,7 +151,6 @@ function useConvertAction(
   };
   return { open, intent, trigger, closeDialog: () => setOpen(false), closeIntent: () => setIntent(null) };
 }
-
 function buildHeaderAction(props: {
   repo: LoadedRepo | null;
   action: ReactNode;
@@ -193,7 +176,6 @@ function buildHeaderAction(props: {
       onConvert={() => undefined} onClose={suggest.reset} />
   );
 }
-
 /** Props shared by the reader page shell and its header/content split. */
 interface ReaderLayoutProps {
   route: ReaderRoute;
@@ -210,7 +192,6 @@ interface ReaderLayoutProps {
   convert: ConvertActionState;
   proposals: readonly Proposal[] | null;
 }
-
 /** Render the page shell: header, content and optional conversion dialog. */
 function ReaderLayout(props: ReaderLayoutProps) {
   const { route, state, current, manuscripts, navigateTo, headerAction } = props;
@@ -242,6 +223,24 @@ function ReaderLayout(props: ReaderLayoutProps) {
       </div>
     </ReaderProposalsProvider>
   );
+}
+
+/**
+ * Wire narrow-viewport horizontal swipes to the reader's review sidebar.
+ * The reader has no project drawer, so left swipes open the sidebar and right
+ * swipes close it when it is open.
+ *
+ * @returns Nothing.
+ */
+function useReaderSwipe(): void {
+  const review = useReviewSidebar();
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const keyboardOpen = useVirtualKeyboard().open;
+  useHorizontalSwipe({ enabled: narrow, keyboardOpen, onSwipe: (direction) => {
+    const action = swipeAction({ direction, leftOpen: false, rightOpen: review.open });
+    if (action === 'open-right') review.openReviewSidebar();
+    else if (action === 'close-right') review.closeReviewSidebar();
+  } });
 }
 
 /** Compose the reader page state, handlers and header action for a route. */
@@ -286,6 +285,7 @@ function useReaderPageModel(route: ReaderRoute, deps: ReaderPageDeps | undefined
 
 /** Render the reader page for a repository, with its main action in the header. */
 export function ReaderPage({ route, deps, action }: ReaderPageProps) {
+  useReaderSwipe();
   const model = useReaderPageModel(route, deps, action);
   return (
     <ReaderLayout route={route} state={model.state} current={model.current}

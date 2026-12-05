@@ -15,6 +15,11 @@ import { ProjectSidebar } from './components/project-drawer/ProjectSidebar';
 import { useProjects, projectRegistry } from './hooks/useProjects';
 import { useActiveFile } from './hooks/useActiveFile';
 import { useSession } from './hooks/use-session';
+import { useMediaQuery, NARROW_QUERY } from './hooks/use-media-query';
+import { useHorizontalSwipe } from './hooks/use-horizontal-swipe';
+import { swipeAction } from './hooks/swipe-gesture';
+import { useVirtualKeyboard } from './hooks/useVirtualKeyboard';
+import { useReviewSidebar } from './review/review-sidebar-store';
 import { loadFile } from './persistence';
 import { createOpenManuscriptRenamer } from './project/rename-manuscript';
 
@@ -96,6 +101,33 @@ function useWorkspacePaths(workspace: WorkspaceAdapter | null, active: ProjectRe
 
   return paths;
 }
+
+/**
+ * Wire narrow-viewport horizontal swipes to the project drawer and review sidebar.
+ *
+ * @param drawer - Drawer state and its open/close handlers.
+ * @param review - Review-sidebar state and its open/close handlers.
+ * @returns Nothing.
+ */
+function useSwipeNavigation(
+  drawer: ReturnType<typeof useDrawerState>,
+  review: ReturnType<typeof useReviewSidebar>,
+): void {
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const { open: keyboardOpen } = useVirtualKeyboard();
+  useHorizontalSwipe({
+    enabled: narrow,
+    keyboardOpen,
+    onSwipe: (direction) => {
+      const action = swipeAction({ direction, leftOpen: drawer.open, rightOpen: review.open });
+      if (action === 'open-left' && !drawer.open) drawer.toggle();
+      else if (action === 'close-left') drawer.close();
+      else if (action === 'open-right') review.openReviewSidebar();
+      else review.closeReviewSidebar();
+    },
+  });
+}
+
 /** Props for {@link HeaderSection}. */
 interface HeaderSectionProps {
   active: ProjectRecord | null;
@@ -202,6 +234,8 @@ export function App() {
   const { isDir, contentPath } = resolveContentPath(activePath, paths);
   const file = useActiveFileContent(workspace, contentPath);
   const drawer = useDrawerState();
+  const review = useReviewSidebar();
+  useSwipeNavigation(drawer, review);
   const draft = useDraftSection({ project: active, workspace, session, owners, pendingReview, deps: createDraftSectionDeps(session) });
   const returnTo = `${window.location.pathname}${window.location.search}`;
 
