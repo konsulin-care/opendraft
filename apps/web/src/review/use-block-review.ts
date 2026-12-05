@@ -24,7 +24,7 @@ import { requestComment } from './review-sidebar-store';
 import { authorOfItemId } from './suggest-coalesce';
 import type { CoalesceItem } from './suggest-coalesce';
 import { createSuggestPlugin } from './suggest-plugin';
-import { createSuggestSession } from './suggest-session';
+import { createSuggestSession, inferLogin } from './suggest-session';
 import { createSuggestTrackPlugin } from './suggest-track';
 
 const reviewKey = new PluginKey('od-block-review');
@@ -71,7 +71,7 @@ function syncView(sync: ReviewSync, view: EditorView): void {
 /** Mutable Suggesting state shared with the installed plugins. */
 interface SuggestRuntime {
   enabled: boolean; mode: EditorMode; body: string; rawText: string; file: string; login: string;
-  threads: readonly Thread[];
+  threads: readonly Thread[]; ownSuggestions: readonly SuggestionRawRange[];
   addItem: (input: DraftItemInput) => unknown;
   updateItem: (id: string, patch: Partial<DraftItemInput>) => unknown;
   removeItem: (id: string) => unknown;
@@ -80,7 +80,7 @@ interface SuggestRuntime {
 function createSuggestRuntime(): SuggestRuntime {
   return {
     enabled: false, mode: 'editing', body: '', rawText: '', file: '', login: '',
-    threads: [], addItem: () => undefined, updateItem: () => undefined,
+    threads: [], ownSuggestions: [], addItem: () => undefined, updateItem: () => undefined,
     removeItem: () => undefined, toggleMode: () => undefined, onBlocked: () => undefined,
   };
 }
@@ -203,6 +203,7 @@ function useSuggestSession(options: {
       getBody: () => suggestRef.current.body,
       getRawText: () => suggestRef.current.rawText,
       getOwnItems: () => ownItemsOf(suggestRef.current),
+      getOwnRanges: () => suggestRef.current.ownSuggestions,
       addItem: (input) => {
         const item = suggestRef.current.addItem(input);
         const id = (item as { id?: unknown } | undefined)?.id;
@@ -217,7 +218,9 @@ function useSuggestSession(options: {
     view.updateState(view.state.reconfigure({
       plugins: [...view.state.plugins, trackPlugin, flushPlugin],
     }));
+    session.start();
     return () => {
+      session.end();
       session.dispose();
       if (view.isDestroyed) return;
       view.updateState(view.state.reconfigure({
@@ -257,15 +260,21 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   const split = useMemo(() => (rawText === null ? null : splitBlock(rawText)), [rawText]);
   const suggestRef = useRef<SuggestRuntime>(createSuggestRuntime());
   const runtime = suggestRef.current;
+  if (runtime.login === '') runtime.login = inferLogin(threads, file);
   const viewer = runtime.login;
   const ranges = useMemo(
     () => (rawText === null || !showComments ? [] : rawRanges(threads, file, rawText)),
     [threads, file, rawText, showComments]);
-  const suggestions = useMemo(() => {
-    if (rawText === null) return [];
-    const all = suggestionRawRanges(threads, file, rawText, viewer);
-    return mode === 'suggesting' ? all.filter((range) => !range.own) : all;
-  }, [threads, file, rawText, viewer, mode]);
+  const allSuggestions = useMemo(
+    () => (rawText === null ? [] : suggestionRawRanges(threads, file, rawText, viewer)),
+    [threads, file, rawText, viewer],
+  );
+  const suggestions = useMemo(
+    () => (mode === 'suggesting'
+      ? allSuggestions.filter((range) => !range.own)
+      : allSuggestions),
+    [allSuggestions, mode],
+  );
   const syncRef = useReviewSync({ split, rawText, file, ranges, suggestions, setAnchor });
   runtime.enabled = review !== null && rawText !== null && split !== null && split.body !== '';
   runtime.mode = mode;
@@ -273,6 +282,7 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   runtime.rawText = rawText ?? '';
   runtime.file = file;
   runtime.threads = threads;
+  runtime.ownSuggestions = allSuggestions.filter((range) => range.own);
   runtime.addItem = (input) => review?.addItem(input);
   runtime.updateItem = (id, patch) => review?.updateItem(id, patch);
   runtime.removeItem = (id) => review?.removeItem(id);
