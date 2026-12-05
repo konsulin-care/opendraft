@@ -9,6 +9,7 @@ import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import { ReaderMetadata } from '../reader/ReaderMetadata';
 import type { DraftStorage } from '../review/draft-store';
 import { ReviewPanel } from '../review/ReviewPanel';
+import type { ReviewSaveDeps } from '../review/save-review';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
 import { ReviewSaveBar } from '../review/ReviewSaveBar';
 import { BottomSheet } from './BottomSheet';
@@ -43,6 +44,8 @@ export interface ManuscriptViewProps {
   reviewScope?: string;
   /** Base commit SHA for newly created review items. */
   reviewBase?: string;
+  /** Delivery dependencies of the reader save; absent when saving is unavailable. */
+  reviewSaveDeps?: ReviewSaveDeps;
   /** Render the reader save bar; the editor hides it because its header saves. */
   reviewSaveBar?: boolean;
   /** Called with the unsaved review count whenever staged work changes. */
@@ -113,6 +116,21 @@ interface ReviewDockProps {
   saveBar: ReactNode;
 }
 
+/** Shared scrollport guarding focus-scroll jumps. */
+function ScrollContainer({
+  innerRef,
+  children,
+}: {
+  innerRef: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <div ref={innerRef} tabIndex={-1} style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+      {children}
+    </div>
+  );
+}
+
 /** Side review column on wide screens, bottom sheet on narrow ones. */
 function ReviewDock({ narrow, open, onToggle, panel, saveBar }: ReviewDockProps): ReactNode {
   if (narrow) {
@@ -169,8 +187,9 @@ function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
       onDecide={review.stageDecision}
     />
   );
-  const saveBar = reviewLogin === '' || !reviewSaveBar ? null : (
+  const saveBar = !reviewSaveBar ? null : (
     <ReviewSaveBar
+      login={reviewLogin}
       unsavedCount={review.unsavedCount}
       canPush={reviewCanPush}
       saving={review.saving}
@@ -218,6 +237,7 @@ export function ManuscriptView({
   reviewStorage = BROWSER_DRAFT_STORAGE,
   reviewScope = projectKey,
   reviewBase = '',
+  reviewSaveDeps,
   reviewSaveBar = true,
   onReviewUnsavedChange,
 }: ManuscriptViewProps) {
@@ -234,14 +254,11 @@ export function ManuscriptView({
       canPush={reviewCanPush}
       storage={reviewStorage}
       base={reviewBase}
+      {...(reviewSaveDeps !== undefined ? { saveDeps: reviewSaveDeps } : {})}
     >
       <div className="manuscript-editor" data-testid="manuscript-view">
         {!readOnly && <EditorToolbars commands={commands} />}
-        <div
-          ref={scrollContainerRef}
-          tabIndex={-1}
-          style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
-        >
+        <ScrollContainer innerRef={scrollContainerRef}>
           <ManuscriptContent
             workspace={workspace}
             dir={dir}
@@ -253,7 +270,7 @@ export function ManuscriptView({
             {...(onReviewUnsavedChange !== undefined ? { onReviewUnsavedChange } : {})}
             editorFocusRef={scrollContainerRef}
           />
-        </div>
+        </ScrollContainer>
       </div>
     </ReviewProvider>
   );

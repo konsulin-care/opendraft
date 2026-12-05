@@ -10,6 +10,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { ReviewSaveBar } from './ReviewSaveBar';
 import type { SaveBarResult } from './ReviewSaveBar';
+import { loginUrl } from '../github/bff-client';
 
 describe('ReviewSaveBar saving', () => {
   it('shows the number of unsaved changes and calls save on Save', async () => {
@@ -59,6 +60,31 @@ describe('ReviewSaveBar publish', () => {
     render(<ReviewSaveBar unsavedCount={1} canPush textChangesStaged={false} onSave={vi.fn()} />);
 
     expect(screen.queryByTestId('save-bar-publish')).not.toBeInTheDocument();
+  });
+});
+
+describe('ReviewSaveBar anonymous', () => {
+  it('offers a Sign in to save link back to the current path while work is unsaved', () => {
+    window.history.replaceState({}, '', '/konsulin-care/citizen-science?manuscript=intro');
+    render(<ReviewSaveBar login="" unsavedCount={2} canPush={false} onSave={vi.fn()} />);
+
+    const link = screen.getByTestId('save-bar-sign-in');
+    expect(link).toHaveTextContent('Sign in to save');
+    expect(link).toHaveAttribute(
+      'href',
+      loginUrl('/konsulin-care/citizen-science?manuscript=intro'),
+    );
+    expect(screen.queryByTestId('save-bar-save')).toBeNull();
+    expect(screen.queryByTestId('save-bar-publish')).toBeNull();
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('renders no controls for an anonymous reader without unsaved work', () => {
+    const { container } = render(
+      <ReviewSaveBar login="" unsavedCount={0} canPush={false} onSave={vi.fn()} />,
+    );
+
+    expect(container).toBeEmptyDOMElement();
   });
 });
 

@@ -10,6 +10,8 @@
 
 import { useState } from 'react';
 
+import { loginUrl } from '../github/bff-client';
+
 /** Successful save; the caller has already delivered the changes. */
 export interface SaveBarSuccess {
   /** Discriminant for a delivered save. */
@@ -59,6 +61,11 @@ export type SaveBarResult =
 
 /** Props for {@link ReviewSaveBar}. */
 export interface ReviewSaveBarProps {
+  /**
+   * GitHub login of the viewer; an empty string renders the anonymous
+   * sign-in prompt. Omit it when the caller is not a reader.
+   */
+  login?: string;
   /** Number of staged decisions, replies and new items. */
   unsavedCount: number;
   /** Whether the viewer has push access to the repository. */
@@ -90,6 +97,8 @@ const COUNT = 'text-sm font-medium text-gray-700';
 const ACTIONS = 'flex items-center gap-2';
 const PRIMARY_BUTTON =
   'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50';
+const SIGN_IN_LINK =
+  'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900';
 const SECONDARY_BUTTON =
   'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50';
 const ERRORS = 'flex flex-col gap-1 rounded-md border border-red-300 bg-red-50 px-3 py-2';
@@ -125,6 +134,30 @@ export function describeSaveFailure(
     return [`Could not push changes to ${result.branch} (${result.outcome})`];
   }
   return [...result.errors];
+}
+
+/** Return-to path of a sign-in started from the save bar. */
+function currentPath(): string {
+  if (typeof window === 'undefined') return '/';
+  return `${window.location.pathname}${window.location.search}`;
+}
+
+/** Anonymous prompt linking to sign-in while keeping the staged draft. */
+function SignInPrompt({ count }: { count: number }) {
+  return (
+    <div data-testid="review-save-bar" className={BAR}>
+      <div className={ROW}>
+        <SaveCount count={count} />
+        <a
+          data-testid="save-bar-sign-in"
+          className={SIGN_IN_LINK}
+          href={loginUrl(currentPath())}
+        >
+          Sign in to save
+        </a>
+      </div>
+    </div>
+  );
 }
 
 /** Count label of the staged work. */
@@ -191,12 +224,15 @@ function SaveActions({ publish, disabled, run, onSave }: SaveActionsProps) {
 }
 
 /**
- * Review save bar with the unsaved counter, Save and Save & publish.
+ * Review save bar with the unsaved counter, Save and Save & publish. For an
+ * anonymous reader it becomes a sign-in prompt while work is unsaved and
+ * disappears when nothing is staged.
  *
- * @param props - Staged count, access, staged text changes and save actions.
- * @returns The save bar of the review reader.
+ * @param props - Viewer login, staged count, access, staged text changes and save actions.
+ * @returns The save bar of the review reader, or null for an idle anonymous reader.
  */
 export function ReviewSaveBar({
+  login,
   unsavedCount,
   canPush,
   textChangesStaged = false,
@@ -206,6 +242,9 @@ export function ReviewSaveBar({
 }: ReviewSaveBarProps) {
   const [errors, setErrors] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
+  if (login === '') {
+    return unsavedCount === 0 ? null : <SignInPrompt count={unsavedCount} />;
+  }
   const disabled = busy || saving || unsavedCount === 0;
 
   const run = (action: () => Promise<SaveBarResult | void>) => {

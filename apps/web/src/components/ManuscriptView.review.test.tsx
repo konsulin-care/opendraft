@@ -10,6 +10,8 @@ import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import { serializeSession } from '@opendraft/review';
 import type { DraftStorage } from '../review/draft-store';
+import type { ReviewSaveDeps } from '../review/save-review';
+import { loginUrl } from '../github/bff-client';
 import { ManuscriptView } from './ManuscriptView';
 import type { ManuscriptViewProps } from './ManuscriptView';
 
@@ -118,6 +120,34 @@ async function renderReviewed(
   );
 }
 
+/** Recording save dependencies backed by an in-memory file map. */
+function makeSaveDeps(): {
+  deps: ReviewSaveDeps;
+  written: Map<string, string>;
+  commit: ReturnType<typeof vi.fn>;
+  push: ReturnType<typeof vi.fn>;
+} {
+  const written = new Map<string, string>();
+  const commit = vi.fn(async () => 'b'.repeat(40));
+  const push = vi.fn(async () => 'ok' as const);
+  return {
+    written,
+    commit,
+    push,
+    deps: {
+      readPrevious: async (path) => written.get(path) ?? null,
+      writeFiles: async (files) => {
+        for (const [path, content] of files) written.set(path, content);
+      },
+      commit,
+      push,
+      createReviewBranch: async () => undefined,
+      openPullRequest: async () => undefined,
+      clearDraft: async () => undefined,
+    },
+  };
+}
+
 describe('ManuscriptView review threads', () => {
   it('lists threads from the manuscript _review session files', async () => {
     await renderReviewed();
@@ -157,5 +187,44 @@ describe('ManuscriptView review threads', () => {
     });
 
     await waitFor(() => expect(onReviewUnsavedChange).toHaveBeenCalledWith(1));
+  });
+});
+
+describe('ManuscriptView review saving', () => {
+  it('delivers a signed-in reader save through the provided save dependencies', async () => {
+    const { deps, written, commit, push } = makeSaveDeps();
+    await renderReviewed('budi', {
+      reviewStorage: DRAFT_STORAGE,
+      reviewSaveDeps: deps,
+      reviewBase: BASE,
+    });
+
+    fireEvent.click(await screen.findByTestId('save-bar-save'));
+
+    await waitFor(() => expect(commit).toHaveBeenCalled());
+    expect(push).toHaveBeenCalled();
+    const sessionPath = [...written.keys()].find((path) => path.includes('/_review/'));
+    expect(sessionPath).toMatch(/^manuscripts\/reviewed\/_review\/.*-budi\.yml$/);
+  });
+
+  it('offers an anonymous reader a Sign in to save link while work is unsaved', async () => {
+    window.history.replaceState({}, '', '/konsulin-care/citizen-science?manuscript=intro');
+    await renderReviewed('', { reviewStorage: DRAFT_STORAGE });
+
+    const link = await screen.findByTestId('save-bar-sign-in');
+    expect(link).toHaveTextContent('Sign in to save');
+    expect(link).toHaveAttribute(
+      'href',
+      loginUrl('/konsulin-care/citizen-science?manuscript=intro'),
+    );
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('shows no save controls to an anonymous reader without unsaved work', async () => {
+    await renderReviewed('');
+
+    expect(await screen.findByTestId('thread-row')).toBeInTheDocument();
+    expect(screen.queryByTestId('review-save-bar')).toBeNull();
+    expect(screen.queryByTestId('save-bar-sign-in')).toBeNull();
   });
 });

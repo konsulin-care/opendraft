@@ -1,16 +1,12 @@
-/**
- * Reader content for a loaded repository.
- *
- * Renders the loading indicator, load error, non-compliant notice or read-only
- * manuscript view. Plain repositories are discovered read-only so the notice
- * can list the detected manuscripts as candidates.
- */
+/** Reader content for a loaded repository. */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectDiscovery } from '@opendraft/manuscript';
 import type { BffSession } from '../github/bff-client';
-import { loginUrl } from '../github/bff-client';
+import { createPullRequest, forkRepo, loginUrl } from '../github/bff-client';
 import { ManuscriptView } from '../components/ManuscriptView';
+import type { ReviewSaveDeps } from '../review/save-review';
+import { createTransientReviewDeps } from '../review/temp-clone';
 import { ManuscriptIndex } from './ManuscriptIndex';
 import { NonCompliantNotice } from './NonCompliantNotice';
 import type { ConvertResult } from './convert';
@@ -30,17 +26,11 @@ export type { ReaderState } from './use-reader-state';
 
 /** Props for {@link ReaderContent}. */
 export interface ReaderContentProps {
-  /** Repository owner, name and optional ref from the URL. */
   route: ReaderRoute;
-  /** Reader state loaded from the route and dependencies. */
   state: ReaderState;
-  /** Register unlisted manuscript ids in the project configuration. */
   register: (ids: string[]) => Promise<ConvertResult>;
-  /** Read-only discovery result, or null while it is still loading. */
   discovery: ProjectDiscovery | null;
-  /** Discovery error, or null when discovery succeeded. */
   discoveryError: unknown;
-  /** Whether the viewer may push to the repository. */
   canWrite: boolean;
 }
 
@@ -50,12 +40,9 @@ export function readerPath(route: ReaderRoute): string {
   return route.ref === undefined ? base : `${base}/tree/${route.ref}`;
 }
 
-/** Read the manuscript id from the browser URL query. */
-function locationManuscript(): string | undefined {
-  return typeof window === 'undefined' ? undefined : readerManuscript(window.location.search);
-}
+const locationManuscript = (): string | undefined =>
+  typeof window === 'undefined' ? undefined : readerManuscript(window.location.search);
 
-/** Resolve the manuscript requested by the route, if any. */
 function resolveCurrent(
   manuscripts: LoadedRepo['manuscripts'],
   requested: string | undefined,
@@ -78,7 +65,6 @@ export function useReaderNavigation(
     ? route.manuscript ?? locationManuscript()
     : override ?? undefined;
   const current = resolveCurrent(manuscripts, requested);
-
   useEffect(() => {
     setOverride(undefined);
   }, [route.owner, route.repo, route.ref, route.manuscript]);
@@ -119,6 +105,46 @@ export function useEditIntentAutoStart(
   }, [enabled, session, trigger]);
 }
 
+/** Lazy transient-clone save dependencies for a signed-in reader. */
+function readerReviewSaveDeps(
+  session: BffSession | null,
+  owner: string,
+  repo: string,
+): ReviewSaveDeps | undefined {
+  if (session === null) return undefined;
+  let pending: Promise<ReviewSaveDeps> | null = null;
+  const load = (): Promise<ReviewSaveDeps> => {
+    pending ??= (async () => {
+      await import('../github/buffer-polyfill');
+      const git = await import('@opendraft/git');
+      const http = (await import('../../../../packages/git/node_modules/isomorphic-git/http/web/index.js')).default;
+      return createTransientReviewDeps({
+        session, owner, repo, defaultBranch: 'main',
+        git: {
+          createFs: () => new git.MemoryFS(),
+          LocalRepo: git.LocalRepo,
+          relayUrl: (target, name) => git.relayUrl(window.location.origin, target, name),
+          createPullRequest, forkRepo, http,
+          ensureBranch: async (fs, dir, name) => {
+            await git.ensureBranch(fs, dir, name);
+          },
+        },
+      });
+    })();
+    return pending;
+  };
+  return {
+    readPrevious: async (path) => (await load()).readPrevious(path),
+    writeFiles: async (files) => (await load()).writeFiles(files),
+    commit: async (message) => (await load()).commit(message),
+    push: async (ref) => (await load()).push(ref),
+    createReviewBranch: async (name) => (await load()).createReviewBranch(name),
+    ensureFork: async () => (await load()).ensureFork?.(),
+    openPullRequest: async (title, head) => (await load()).openPullRequest(title, head),
+    clearDraft: async () => (await load()).clearDraft(),
+  };
+}
+
 /** Render the rate-limit, not-found or generic load error. */
 function LoadError({ error, returnTo }: { error: unknown; returnTo: string }) {
   if (error instanceof RateLimitedError) {
@@ -133,11 +159,9 @@ function LoadError({ error, returnTo }: { error: unknown; returnTo: string }) {
       </section>
     );
   }
-
   if (error instanceof NotFoundError) {
     return <p className="text-sm text-black">Repository not found or private.</p>;
   }
-
   return (
     <p role="alert" className="text-sm text-error">
       {error instanceof Error ? error.message : String(error)}
@@ -145,26 +169,15 @@ function LoadError({ error, returnTo }: { error: unknown; returnTo: string }) {
   );
 }
 
-/**
- * Resolve the manuscript selected by the route.
- *
- * A single manuscript is always shown directly; with several manuscripts the
- * `?manuscript=<id>` value picks one and an absent or unknown id shows the index.
- *
- * @param manuscripts - Manuscripts declared by the repository.
- * @param requested - Manuscript id from the URL, when present.
- * @returns The selected manuscript, or undefined for the index.
- */
-function resolveManuscript(
-  manuscripts: LoadedRepo['manuscripts'],
-  requested: string | undefined,
-): LoadedRepo['manuscripts'][number] | undefined {
-  if (manuscripts.length === 1) return manuscripts[0];
-  if (requested === undefined) return undefined;
-  return manuscripts.find((manuscript) => manuscript.id === requested);
+interface OpenDraftContentProps {
+  route: ReaderRoute;
+  state: ReaderState;
+  repo: LoadedRepo;
+  discovery: ProjectDiscovery | null;
+  register: (ids: string[]) => Promise<ConvertResult>;
+  canWrite: boolean;
 }
 
-/** Render the unlisted banner, index or manuscript. */
 function OpenDraftContent({
   route,
   state,
@@ -172,15 +185,11 @@ function OpenDraftContent({
   discovery,
   register,
   canWrite,
-}: {
-  route: ReaderRoute;
-  state: ReaderState;
-  repo: LoadedRepo;
-  discovery: ProjectDiscovery | null;
-  register: (ids: string[]) => Promise<ConvertResult>;
-  canWrite: boolean;
-}) {
-  const manuscript = resolveManuscript(repo.manuscripts, route.manuscript);
+}: OpenDraftContentProps) {
+  const manuscript = resolveCurrent(repo.manuscripts, route.manuscript);
+  const reviewSaveDeps = useMemo(
+    () => readerReviewSaveDeps(state.session, route.owner, route.repo), [state.session, route.owner, route.repo],
+  );
   return (
     <>
       {discovery !== null && discovery.unlisted.length > 0 && state.session !== null ? (
@@ -205,6 +214,7 @@ function OpenDraftContent({
           reviewLogin={state.session?.login ?? ''}
           reviewCanPush={canWrite}
           reviewBase={state.reviewBase === '' ? repo.sha : state.reviewBase}
+          {...(reviewSaveDeps !== undefined ? { reviewSaveDeps } : {})}
           readOnly
         />
       )}
@@ -212,7 +222,6 @@ function OpenDraftContent({
   );
 }
 
-/** Render the discovery, loading or notice branch for a non-OpenDraft repository. */
 function PlainRepositoryContent({
   route,
   discovery,
@@ -238,12 +247,7 @@ function PlainRepositoryContent({
   );
 }
 
-/**
- * Render the loading indicator, load error, conversion panel or reader view.
- *
- * @param props - See {@link ReaderContentProps}.
- * @returns The content for the current reader state.
- */
+/** Render the loading indicator, load error, conversion panel or reader view. */
 export function ReaderContent({
   route,
   state,
@@ -265,7 +269,6 @@ export function ReaderContent({
   }
   if (error !== null) return <LoadError error={error} returnTo={readerPath(route)} />;
   if (repo === null) return null;
-
   const banner = state.updateAvailable === null
     ? null
     : <ReaderUpdateBanner onRefresh={state.refresh} />;
