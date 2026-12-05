@@ -45,34 +45,61 @@ function thread(spec: ThreadSpec = {}): ViewThread {
   return result;
 }
 
+/** Suggestion thread with a comment and one reply. */
+function threadWithReply(): ViewThread {
+  return thread({
+    kind: 'suggestion',
+    exact: 'the old sentence',
+    comment: 'Please tighten this.',
+    replace: 'the new sentence',
+    replies: [
+      {
+        author: 'sari',
+        comment: 'Good point.',
+        at: '2026-11-28T09:00:00Z',
+        applied: false,
+      },
+    ],
+  });
+}
+
 describe('ThreadCard content', () => {
   it('shows the quote, the comment, the suggested replacement and the replies', () => {
-    render(
-      <ThreadCard
-        thread={thread({
-          kind: 'suggestion',
-          exact: 'the old sentence',
-          comment: 'Please tighten this.',
-          replace: 'the new sentence',
-          replies: [
-            {
-              author: 'sari',
-              comment: 'Good point.',
-              at: '2026-11-28T09:00:00Z',
-              applied: false,
-            },
-          ],
-        })}
-        viewer="budi"
-        canPush
-      />,
-    );
+    render(<ThreadCard thread={threadWithReply()} viewer="budi" canPush />);
 
     expect(screen.getByTestId('thread-quote')).toHaveTextContent('the old sentence');
     expect(screen.getByTestId('thread-replace')).toHaveTextContent('the new sentence');
     expect(screen.getByText('Please tighten this.')).toBeInTheDocument();
     expect(screen.getByText('Good point.')).toBeInTheDocument();
     expect(screen.getByTestId('thread-state')).toHaveTextContent('open');
+  });
+
+  it('renders no quote for an insertion suggestion and shows the replacement', () => {
+    render(
+      <ThreadCard
+        thread={thread({ kind: 'suggestion', exact: '', replace: 'inserted text' })}
+        viewer="budi"
+        canPush
+      />,
+    );
+
+    expect(screen.queryByTestId('thread-quote')).not.toBeInTheDocument();
+    expect(screen.getByTestId('thread-replace')).toHaveTextContent('inserted text');
+  });
+
+  it('styles the replacement with the editor insert tint', () => {
+    render(
+      <ThreadCard
+        thread={thread({ kind: 'suggestion', exact: 'old', replace: 'new' })}
+        viewer="budi"
+        canPush
+      />,
+    );
+
+    const replace = screen.getByTestId('thread-replace');
+    expect(replace).toHaveClass('bg-green-50', 'text-green-800', 'border-green-700');
+    expect(replace).not.toHaveClass('bg-green-700');
+    expect(replace).not.toHaveClass('text-white');
   });
 });
 

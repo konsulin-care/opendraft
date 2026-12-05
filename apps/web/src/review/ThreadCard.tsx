@@ -35,7 +35,7 @@ const QUOTE =
   'whitespace-pre-wrap break-words rounded-sm border-l border-gray-300 bg-gray-50 px-2 py-1 font-serif text-sm text-gray-700';
 const DELETED = `${QUOTE} line-through decoration-red-600`;
 const INSERTED =
-  'whitespace-pre-wrap break-words rounded-sm border-l border-green-700 bg-green-700 px-2 py-1 font-serif text-sm text-white';
+  'whitespace-pre-wrap break-words rounded-sm border-l border-green-700 bg-green-50 px-2 py-1 font-serif text-sm text-green-800';
 const COMMENT = 'whitespace-pre-wrap break-words text-sm text-gray-800';
 const REPLY_LIST = 'flex flex-col gap-2 border-t border-gray-200 pt-3';
 const REPLY = 'flex flex-col gap-1 text-sm text-gray-700';
@@ -169,22 +169,25 @@ function ReplyList({ replies }: { replies: readonly ThreadReply[] }) {
  * @returns Quote block or the suggestion diff.
  */
 function AnchorText({ thread }: { thread: ViewThread }) {
-  if (thread.exact === undefined) return null;
+  const exact = thread.exact ?? '';
   if (thread.kind === 'suggestion') {
     return (
       <p className="flex flex-wrap items-baseline gap-1">
-        <del data-testid="thread-quote" className={DELETED}>
-          {thread.exact}
-        </del>
+        {exact !== '' ? (
+          <del data-testid="thread-quote" className={DELETED}>
+            {exact}
+          </del>
+        ) : null}
         <ins data-testid="thread-replace" className={INSERTED}>
           {thread.replace ?? ''}
         </ins>
       </p>
     );
   }
+  if (exact === '') return null;
   return (
     <blockquote data-testid="thread-quote" className={QUOTE}>
-      {thread.exact}
+      {exact}
     </blockquote>
   );
 }
