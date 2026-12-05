@@ -20,9 +20,16 @@ import type { BlockHeading } from './heading';
 import { captureLoadedHeading } from './heading-capture';
 import { useBlockFileText } from './use-block-file-text';
 import { useLazyMount } from './use-lazy-mount';
-import { countWords, useBodySaver, useLatestRef, useReadOnly } from './read-only-context';
+import {
+  countWords,
+  useBodySaver,
+  useLatestRef,
+  useReadOnly,
+  useSuggestingAllowed,
+} from './read-only-context';
 import type { WordCountSink } from './read-only-context';
 import { useBlockReview } from '../review/use-block-review';
+import { useEditorMode } from '../review/editor-mode';
 import { useReviewContext } from '../review/review-context';
 import { sharedBibPath } from '../citation/references-source';
 import type { CrossrefIndexHandle } from '../crossref/use-crossref-index';
@@ -36,12 +43,13 @@ const NOOP_SYNC = () => undefined;
 /** Registered autosave flush hooks of mounted bodies, keyed by block short. */
 const bodyFlushers = new Map<string, () => void>();
 
-/** Review revision of one block file; 0 outside a review provider. */
-function useReviewRevision(file: string): number {
+/** Review revision of one block file plus whether a provider is present. */
+function useReviewState(file: string): { revision: number; available: boolean } {
   try {
-    return useReviewContext().fileRevision(file);
+    const review = useReviewContext();
+    return { revision: review.fileRevision(file), available: true };
   } catch {
-    return 0;
+    return { revision: 0, available: false };
   }
 }
 
@@ -84,31 +92,18 @@ export interface BlockBodyProps {
 
 /** Options for {@link useCrepeEditor}. */
 interface CrepeEditorOptions {
-  /** Whether the block has earned mounting. */
   mounted: boolean;
-  /** Loaded block file text; `null` while the load is pending. */
   fileText: string | null;
-  /** Workspace holding the block file. */
   ws: WorkspaceAdapter;
-  /** Shared bib path handed to the citation plugin. */
   bibPath: string;
-  /** Short name used as the fallback anchor. */
   short: string;
-  /** Title used as the fallback heading title. */
   title: string;
-  /** Root element the Crepe instance mounts into. */
   rootRef: RefObject<HTMLDivElement | null>;
-  /** Receives the created editor; cleared when the editor tears down. */
   editorRef: RefObject<Editor | null>;
-  /** Heading rewritten from the loaded file, reused by every save. */
   headingRef: RefObject<BlockHeading>;
-  /** Citation state sink handed to the Crepe configuration. */
   citationStateRef: RefObject<(state: CitationState) => void>;
-  /** Receives the loaded body's word count. */
   onWordCountRef: RefObject<WordCountSink>;
-  /** Cross-reference index read by the citation plugin. */
   crossrefsRef: RefObject<CrossrefIndexHandle | undefined>;
-  /** Renders the editor without editing (reader view). */
   readOnly: boolean;
 }
 
@@ -158,11 +153,12 @@ function useCrepeEditor(options: CrepeEditorOptions): boolean {
   const { mounted, fileText, ws, short, bibPath, readOnly, title } = options;
   const { rootRef, editorRef } = options;
   const [ready, setReady] = useState(false);
-  // Title is only a fallback for heading-less files; a retitle must not recreate the editor from stale text.
   const titleRef = useRef(title);
   titleRef.current = title;
-  // A reload waits for the previous teardown before mounting the replacement.
   const teardownRef = useRef<Promise<unknown> | null>(null);
+  const crepeRef = useRef<CrepeInstance | null>(null);
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   useEffect(() => {
     if (!mounted || fileText === null || rootRef.current === null) return undefined;
     let cancelled = false;
@@ -170,29 +166,35 @@ function useCrepeEditor(options: CrepeEditorOptions): boolean {
     let created: Promise<unknown> | null = null;
     const previous = teardownRef.current;
     teardownRef.current = null;
-    void (async () => {
+    const create = async () => {
       if (previous !== null) await previous;
       if (cancelled) return;
       const instance = buildBlockEditor(options, fileText, titleRef.current);
       if (instance === null) return;
       crepe = instance;
+      crepeRef.current = instance;
       created = instance.create();
       await created;
       if (cancelled) return;
-      if (readOnly) instance.setReadonly(true);
+      instance.setReadonly(readOnlyRef.current);
       editorRef.current = instance.editor;
       setReady(true);
-    })();
+    };
+    void create();
     return () => {
       cancelled = true;
       editorRef.current = null;
       setReady(false);
+      if (crepe === null) return;
       const instance = crepe;
-      if (instance !== null) {
-        teardownRef.current = (created ?? Promise.resolve()).then(() => deferDestroy(instance));
-      }
+      if (crepeRef.current === instance) crepeRef.current = null;
+      teardownRef.current = (created ?? Promise.resolve()).then(() => deferDestroy(instance));
     };
-  }, [mounted, fileText, ws, short, bibPath, readOnly]);
+  }, [mounted, fileText, ws, short, bibPath]);
+  useEffect(() => {
+    const instance = crepeRef.current;
+    if (instance !== null && instance.readonly !== readOnly) instance.setReadonly(readOnly);
+  }, [readOnly, ready]);
   return ready;
 }
 
@@ -212,9 +214,6 @@ function useBodyFlush(short: string, joinedSaver: DebouncedSaver): void {
 /**
  * Create the refs shared by the block body's editor, save and wiring hooks.
  *
- * Callbacks live in refs so their identity never retriggers effects, and
- * the heading captured at load is reused by every save.
- *
  * @param props - See {@link BlockBodyProps}.
  * @returns Refs for the mount host, editor, heading and callback sinks.
  */
@@ -233,9 +232,8 @@ function useBlockRefs(props: BlockBodyProps) {
 
 /**
  * One lazily mounted visual editor for a block body: loads the block
- * file (split at its canonical heading), mounts Crepe once the block
- * has earned mounting, autosaves user edits joined back onto the
- * canonical heading, and reports word count and save status upward.
+ * file, mounts Crepe once the block has earned mounting, autosaves user
+ * edits joined back onto the canonical heading, and reports word count.
  *
  * @param props - See {@link BlockBodyProps}.
  * @returns The mount host; the editor root appears once mounted.
@@ -248,39 +246,30 @@ export function BlockBody(props: BlockBodyProps) {
   const fileName = file ?? blockFileName(short);
   const path = `${dir}/blocks/${fileName}`;
   const readOnly = useReadOnly();
-  const revision = useReviewRevision(`blocks/${fileName}`);
+  const suggestingAllowed = useSuggestingAllowed();
+  const { mode } = useEditorMode();
+  const { revision, available } = useReviewState(`blocks/${fileName}`);
+  // A read-only block becomes editable only while Suggesting and a review
+  // provider can intercept every edit; its saver stays inert.
+  const accepting = readOnly && suggestingAllowed && available && mode === 'suggesting';
+  const editorReadOnly = readOnly && !accepting;
   const fileText = useBlockFileText(ws, path, mounted, revision);
   const ready = useCrepeEditor({
     mounted, fileText, ws, short, title, rootRef, bibPath: sharedBibPath(dir),
-    editorRef, headingRef, citationStateRef, onWordCountRef, crossrefsRef, readOnly,
+    editorRef, headingRef, citationStateRef, onWordCountRef, crossrefsRef, readOnly: editorReadOnly,
   });
   const joinedSaver = useBodySaver({
     ws, path, file: fileName, readOnly, headingRef, onWordCountRef, crossrefsRef, onSaveStatus,
   });
   useBodyFlush(short, joinedSaver);
-
-  // Review decorations plus the selection "Comment" action; a no-op
-  // outside a ReviewProvider and independent of read-only mode.
   const review = useBlockReview({
-    editorRef,
-    ready,
-    file: `blocks/${fileName}`,
-    rawText: fileText,
+    editorRef, ready, file: `blocks/${fileName}`, rawText: fileText,
   });
-
-  // Register autosave + the block-editor registry so toolbar commands
-  // reach this body's editor.
   useEditorWiring({
-    loading: !ready,
-    short,
-    get: () => editorRef.current,
-    workspace: ws,
-    editorRef,
-    saver: joinedSaver,
-    syncContent: NOOP_SYNC,
+    loading: !ready, short, get: () => editorRef.current, workspace: ws, editorRef,
+    saver: joinedSaver, syncContent: NOOP_SYNC,
     onEditorReady: (api) => onEditorReadyRef.current?.(api),
   });
-
   return (
     <div ref={hostRef} data-testid="block-body-host" data-block-file={fileName}>
       {mounted && fileText !== null && (

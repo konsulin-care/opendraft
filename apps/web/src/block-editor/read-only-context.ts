@@ -18,6 +18,13 @@ import type { BlockHeading } from './heading';
 export const ReadOnlyContext = createContext(false);
 
 /**
+ * Whether a read-only surface may still accept edits as suggestions.
+ * Defaults to true; a surface that must stay fully inert (for example a
+ * plain document preview) can provide false.
+ */
+export const SuggestingAllowedContext = createContext(true);
+
+/**
  * Read the read-only flag from the nearest {@link ReadOnlyContext}
  * provider.
  *
@@ -26,6 +33,15 @@ export const ReadOnlyContext = createContext(false);
  */
 export function useReadOnly(): boolean {
   return useContext(ReadOnlyContext);
+}
+
+/**
+ * Read whether a read-only surface may accept Suggesting-mode edits.
+ *
+ * @returns True when suggestions are allowed; true without a provider.
+ */
+export function useSuggestingAllowed(): boolean {
+  return useContext(SuggestingAllowedContext);
 }
 
 /**

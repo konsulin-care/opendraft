@@ -17,6 +17,7 @@ import { createMemoryDraftStorage } from '../review/draft-store';
 import { setEditorMode, useEditorMode } from '../review/editor-mode';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
 import { BlockBody } from './BlockBody';
+import { ReadOnlyContext } from './read-only-context';
 import { DIR, installBlockBodyHarness, uninstallBlockBodyHarness } from './block-body-harness';
 
 /** Block file of the fixture body. */
@@ -60,12 +61,18 @@ afterEach(uninstallBlockBodyHarness);
 /**
  * Render a block body inside a review provider over the fixture text.
  *
+ * @param readOnly - Whether to wrap the body in a true read-only provider.
  * @returns The workspace seeded with the block file and its path.
  */
-async function mountSuggestBody(): Promise<{ ws: MemoryWorkspace; path: string }> {
+async function mountSuggestBody(
+  readOnly = false,
+): Promise<{ ws: MemoryWorkspace; path: string }> {
   const ws = new MemoryWorkspace();
   const path = `${DIR}/blocks/${FILE}`;
   await ws.writeFile(path, RAW);
+  const body = (
+    <BlockBody ws={ws} dir={DIR} short="methods" file={FILE} title="Methods" collapsed={false} />
+  );
   render(
     <ReviewProvider
       workspace={ws}
@@ -75,7 +82,7 @@ async function mountSuggestBody(): Promise<{ ws: MemoryWorkspace; path: string }
       storage={createMemoryDraftStorage()}
       base={BASE}
     >
-      <BlockBody ws={ws} dir={DIR} short="methods" file={FILE} title="Methods" collapsed={false} />
+      {readOnly ? <ReadOnlyContext.Provider value={true}>{body}</ReadOnlyContext.Provider> : body}
       <Probe />
     </ReviewProvider>,
   );
@@ -136,6 +143,15 @@ function suggestions(): Thread[] {
   return probeThreads.filter((thread) => thread.kind === 'suggestion');
 }
 
+/** The mounted ProseMirror surface of the block editor. */
+function surface(): HTMLElement {
+  const element = document.querySelector<HTMLElement>(
+    '[data-testid="block-body-editor"] .ProseMirror',
+  );
+  if (element === null) throw new Error('no editor surface mounted');
+  return element;
+}
+
 describe('BlockBody Suggesting mode', () => {
   it('adds a draft suggestion and leaves the file text unchanged', async () => {
     const { ws, path } = await mountSuggestBody();
@@ -173,5 +189,33 @@ describe('BlockBody Suggesting mode', () => {
 
     pressKey({ key: 'z', code: 'KeyZ', metaKey: true });
     await waitFor(() => expect(suggestions()[0]?.replace).toBe('X'));
+  }, 20000);
+});
+
+describe('BlockBody read-only Suggesting mode', () => {
+  it('accepts typed suggestions in a read-only block while Suggesting', async () => {
+    const { ws, path } = await mountSuggestBody(true);
+    expect(surface()).toHaveAttribute('contenteditable', 'false');
+
+    await act(async () => setEditorMode('suggesting'));
+    await waitFor(() => expect(probeMode).toBe('suggesting'));
+    await waitFor(() => expect(surface()).toHaveAttribute('contenteditable', 'true'));
+
+    typeAtEnd('X');
+
+    await waitFor(() => expect(suggestions()).toHaveLength(1));
+    expect(suggestions()[0]).toMatchObject({ kind: 'suggestion', replace: 'X' });
+    withView((view) => expect(view.state.doc.textContent).not.toContain('X'));
+    expect(await ws.readFile(path)).toBe(RAW);
+  }, 20000);
+
+  it('keeps a read-only block non-editable outside Suggesting mode', async () => {
+    await mountSuggestBody(true);
+    await waitFor(() => expect(probeMode).toBe('editing'));
+    expect(surface()).toHaveAttribute('contenteditable', 'false');
+
+    typeAtEnd('X');
+    await act(async () => undefined);
+    expect(suggestions()).toHaveLength(0);
   }, 20000);
 });
