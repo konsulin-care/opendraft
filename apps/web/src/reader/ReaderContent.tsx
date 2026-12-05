@@ -201,6 +201,7 @@ function OpenDraftContent({
           workspace={repo.workspace}
           dir={manuscript.path}
           projectKey={`reader:${route.owner}/${route.repo}@${repo.sha}`}
+          reviewScope={`${route.owner}/${route.repo}`}
           reviewLogin={state.session?.login ?? ''}
           reviewCanPush={canWrite}
           reviewBase={repo.sha}

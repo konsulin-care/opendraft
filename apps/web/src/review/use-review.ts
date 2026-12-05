@@ -32,6 +32,8 @@ import { decideReviewRoute } from './save-route';
 export interface UseReviewOptions {
   workspace: WorkspaceAdapter;
   manuscriptDir: string;
+  /** Repository or project key scoping the local draft; defaults to the manuscript dir. */
+  scope?: string;
   login: string;
   canPush: boolean;
   storage: DraftStorage;
@@ -101,7 +103,7 @@ async function loadDraft(
   sessions: readonly LoadedReviewSession[],
   base: string,
 ): Promise<ReviewDraftStore> {
-  const key = reviewDraftStorageKey(options.manuscriptDir, options.manuscriptDir);
+  const key = reviewDraftStorageKey(options.scope ?? options.manuscriptDir, options.manuscriptDir);
   const store = createReviewDraftStore(options.storage, key, {
     login: options.login,
     base,
@@ -146,6 +148,7 @@ function useLoadedReview(options: UseReviewOptions) {
   const latest = useRef(options);
   latest.current = options;
   const { workspace, manuscriptDir, login, storage } = options;
+  const scope = options.scope ?? manuscriptDir;
   const [sessions, setSessions] = useState<LoadedReviewSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
@@ -179,7 +182,7 @@ function useLoadedReview(options: UseReviewOptions) {
     return () => {
       cancelled = true;
     };
-  }, [workspace, manuscriptDir, login, storage, bump]);
+  }, [workspace, manuscriptDir, scope, login, storage, bump]);
 
   return { sessions, loading, version, storeRef, baseRef, reload, bump };
 }
@@ -276,15 +279,10 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
     [loaded.version],
   );
   const saver = useSaver({
-    workspace: options.workspace,
-    manuscriptDir: options.manuscriptDir,
-    login: options.login,
-    canPush: options.canPush,
+    ...options,
     threads,
     now: options.now?.() ?? new Date(),
-    ...(options.random !== undefined ? { random: options.random } : {}),
     loaded,
-    ...(options.saveDeps !== undefined ? { saveDeps: options.saveDeps } : {}),
   });
 
   return {

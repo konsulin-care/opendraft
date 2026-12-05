@@ -86,6 +86,35 @@ function saveDeps(workspace: MemoryWorkspace): {
   };
 }
 
+/**
+ * Build draft storage that records every key it is asked to write.
+ *
+ * @returns Storage plus the set of written keys.
+ */
+function recordingStorage(): {
+  storage: ReturnType<typeof createMemoryDraftStorage>;
+  keys: Set<string>;
+} {
+  const inner = createMemoryDraftStorage();
+  const keys = new Set<string>();
+  return {
+    keys,
+    storage: {
+      async get(key) {
+        return inner.get(key);
+      },
+      async set(key, value) {
+        keys.add(key);
+        await inner.set(key, value);
+      },
+      async delete(key) {
+        keys.delete(key);
+        await inner.delete(key);
+      },
+    },
+  };
+}
+
 describe('useReview loading', () => {
   it('returns threads folded from the manuscript _review files', async () => {
     const workspace = await workspaceWithSession();
@@ -139,6 +168,76 @@ describe('useReview staging', () => {
     expect(result.current.unsavedCount).toBe(1);
     expect(calls.commits).toBe(0);
     expect(await workspace.readFile(SESSION_PATH)).toBe(SESSION);
+  });
+});
+
+describe('useReview draft storage key', () => {
+  it('stores the draft under review-draft:<scope>:<manuscriptDir>', async () => {
+    const workspace = await workspaceWithSession();
+    const { storage, keys } = recordingStorage();
+    const { result } = renderHook(() =>
+      useReview({
+        workspace,
+        manuscriptDir: DIR,
+        scope: 'acme/paper',
+        login: 'budi',
+        canPush: true,
+        storage,
+        base: BASE,
+        now: () => NOW,
+      }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => {
+      result.current.addItem({ comment: 'Draft note.' });
+    });
+
+    await waitFor(() =>
+      expect(keys).toContain(`review-draft:acme/paper:${DIR}`),
+    );
+  });
+});
+
+describe('useReview draft scope isolation', () => {
+  it('does not share draft items between scopes for the same manuscriptDir', async () => {
+    const workspace = await workspaceWithSession();
+    const storage = createMemoryDraftStorage();
+    const first = renderHook(() =>
+      useReview({
+        workspace,
+        manuscriptDir: DIR,
+        scope: 'acme/one',
+        login: 'budi',
+        canPush: true,
+        storage,
+        base: BASE,
+        now: () => NOW,
+      }),
+    );
+    await waitFor(() => expect(first.result.current.loading).toBe(false));
+    act(() => {
+      first.result.current.addItem({ comment: 'Scoped to one.' });
+    });
+    await waitFor(() => expect(first.result.current.unsavedCount).toBe(1));
+
+    const second = renderHook(() =>
+      useReview({
+        workspace,
+        manuscriptDir: DIR,
+        scope: 'acme/two',
+        login: 'budi',
+        canPush: true,
+        storage,
+        base: BASE,
+        now: () => NOW,
+      }),
+    );
+    await waitFor(() => expect(second.result.current.loading).toBe(false));
+
+    expect(first.result.current.threads).toHaveLength(2);
+    expect(second.result.current.threads).toHaveLength(1);
+    expect(second.result.current.unsavedCount).toBe(0);
   });
 });
 

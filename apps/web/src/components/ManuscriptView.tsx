@@ -39,6 +39,8 @@ export interface ManuscriptViewProps {
   reviewCanPush?: boolean;
   /** Draft storage for local review work; defaults to browser localStorage. */
   reviewStorage?: DraftStorage;
+  /** Repository or project key scoping the review draft; defaults to `projectKey`. */
+  reviewScope?: string;
   /** Base commit SHA for newly created review items. */
   reviewBase?: string;
 }
@@ -202,6 +204,7 @@ export function ManuscriptView({
   reviewLogin = '',
   reviewCanPush = false,
   reviewStorage = BROWSER_DRAFT_STORAGE,
+  reviewScope = projectKey,
   reviewBase = '',
 }: ManuscriptViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -212,6 +215,7 @@ export function ManuscriptView({
     <ReviewProvider
       workspace={workspace}
       manuscriptDir={dir}
+      scope={reviewScope}
       login={reviewLogin}
       canPush={reviewCanPush}
       storage={reviewStorage}
