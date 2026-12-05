@@ -7,7 +7,7 @@
  * compact rows; keys go through `reduceReviewKey`.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, UIEvent } from 'react';
 import { canDecide } from '@opendraft/review';
 import type { ReviewDecision } from '@opendraft/review';
@@ -28,6 +28,10 @@ export interface ReviewPanelProps {
   /** Manuscript block paths in reading order. */
   blockOrder: readonly string[];
   filter?: ThreadFilter;
+  /** Thread that should be scrolled into view and marked as current. */
+  focusedThreadId?: string | null;
+  /** Called when a thread row is clicked. */
+  onSelect?: (threadId: string) => void;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
   rowHeight?: number;
   headerHeight?: number;
@@ -73,10 +77,9 @@ interface ScrollerProps {
   focus: ReturnType<typeof usePanelFocus>;
   me: string;
   canPush: boolean;
+  onSelect?: (threadId: string) => void;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
 }
-
-/** Flatten grouped threads into rows with absolute offsets and a total height. */
 function buildRows(
   groups: { key: string; threads: readonly ViewThread[] }[],
   rowHeight: number,
@@ -96,8 +99,6 @@ function buildRows(
   }
   return { rows, total: top };
 }
-
-/** Half-open index range of the rows intersecting viewport plus overscan. */
 function computeWindow(
   rows: readonly PanelRow[],
   top: number,
@@ -111,13 +112,9 @@ function computeWindow(
   const end = rows.findIndex((row, index) => index >= start && row.top >= to);
   return { start, end: end === -1 ? rows.length : end };
 }
-
-/** Inline style pinning a row to its absolute offset. */
 function styleOf(row: PanelRow): CSSProperties {
   return { position: 'absolute', top: row.top, left: 0, right: 0, height: row.height };
 }
-
-/** Track the scroll offset and viewport height of the list container. */
 function usePanelScroll(viewportHeight?: number) {
   const [top, setTop] = useState(0);
   const [measured, setMeasured] = useState(0);
@@ -129,33 +126,41 @@ function usePanelScroll(viewportHeight?: number) {
   };
   const toRow = (rows: readonly PanelRow[], threadId: string): void => {
     const row = rows.find((entry) => entry.thread?.id === threadId);
-    const scroller = ref.current;
-    if (row === undefined || scroller === null) return;
-    if (row.top < scroller.scrollTop || row.top + row.height > scroller.scrollTop + height) {
-      scroller.scrollTop = Math.max(0, row.top - height / 3);
+    if (row === undefined) return;
+    const target = Math.max(0, row.top - height / 3);
+    if (row.top < top || row.top + row.height > top + height) {
+      setTop(target);
+      if (ref.current !== null) ref.current.scrollTop = target;
     }
   };
   return { top, height, ref, handleScroll, toRow };
 }
-
-/** Focus state and key handler of the review list. */
 function usePanelFocus(ctx: {
   visibleIds: readonly string[];
+  focusedThreadId?: string | null;
   canDecideOn: (threadId: string, decision: ReviewDecision) => boolean;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
   scrollToThread: (threadId: string) => void;
 }) {
   const [focusId, setFocusId] = useState<string | null>(null);
+  const scrollRef = useRef(ctx.scrollToThread);
+  scrollRef.current = ctx.scrollToThread;
+  const activeId = ctx.focusedThreadId ?? focusId;
+
+  useEffect(() => {
+    if (ctx.focusedThreadId != null) scrollRef.current(ctx.focusedThreadId);
+  }, [ctx.focusedThreadId]);
+
   const handleKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     const target = event.target;
     const isTyping =
       target instanceof HTMLElement &&
       (target.isContentEditable || ['INPUT', 'TEXTAREA'].includes(target.tagName));
-    const result = reduceReviewKey({ focusId, visibleIds: ctx.visibleIds }, event.key, {
+    const result = reduceReviewKey({ focusId: activeId, visibleIds: ctx.visibleIds }, event.key, {
       isTyping,
       canDecide: ctx.canDecideOn,
     });
-    if (result.focusId !== focusId) {
+    if (result.focusId !== activeId) {
       event.preventDefault();
       setFocusId(result.focusId);
       if (result.focusId !== null) ctx.scrollToThread(result.focusId);
@@ -164,10 +169,8 @@ function usePanelFocus(ctx: {
       ctx.onDecide?.(result.focusId, result.action.decision);
     }
   };
-  return { focusId, setFocusId, handleKey };
+  return { focusId: activeId, setFocusId, handleKey };
 }
-
-/** Decision predicate of the viewer, narrowed to the thread's author and kind. */
 function decider(threads: readonly ViewThread[], me: string, canPush: boolean) {
   return (threadId: string, decision: ReviewDecision): boolean => {
     const thread = threads.find((entry) => entry.id === threadId);
@@ -175,8 +178,6 @@ function decider(threads: readonly ViewThread[], me: string, canPush: boolean) {
     return canDecide({ login: me, canPush }, { author: thread.author, kind: thread.kind }, decision);
   };
 }
-
-/** Filter chips of the review list. */
 function FilterChips({ filter, onChange }: { filter: ThreadFilter; onChange: (filter: ThreadFilter) => void }) {
   return (
     <div className="flex flex-wrap gap-1">
@@ -194,8 +195,6 @@ function FilterChips({ filter, onChange }: { filter: ThreadFilter; onChange: (fi
     </div>
   );
 }
-
-/** Focused card or compact row of one thread. */
 function ThreadRow(props: {
   thread: ViewThread;
   focused: boolean;
@@ -214,9 +213,7 @@ function ThreadRow(props: {
     </button>
   );
 }
-
-/** Scrolled content of the list, rendering only the windowed rows. */
-function PanelScroller({ rows, total, slice, scroll, focus, me, canPush, onDecide }: ScrollerProps) {
+function PanelScroller({ rows, total, slice, scroll, focus, me, canPush, onSelect, onDecide }: ScrollerProps) {
   const rowProps = { me, canPush, onDecide, onFocus: focus.setFocusId };
   return (
     <div
@@ -242,7 +239,14 @@ function PanelScroller({ rows, total, slice, scroll, focus, me, canPush, onDecid
           if (row.thread === undefined) return null;
           const focused = row.thread.id === focus.focusId;
           return (
-            <div key={row.key} data-testid="thread-row" data-thread-id={row.thread.id} style={styleOf(row)}>
+            <div
+              key={row.key}
+              data-testid="thread-row"
+              data-thread-id={row.thread.id}
+              aria-current={focused ? 'true' : undefined}
+              style={styleOf(row)}
+              onClick={() => onSelect?.(row.thread!.id)}
+            >
               <ThreadRow thread={row.thread} focused={focused} {...rowProps} />
             </div>
           );
@@ -259,7 +263,7 @@ function PanelScroller({ rows, total, slice, scroll, focus, me, canPush, onDecid
  * @returns The filter chips, the progress line and the windowed thread list.
  */
 export function ReviewPanel({
-  threads, me, canPush, blockOrder, filter: initialFilter = 'open', onDecide,
+  threads, me, canPush, blockOrder, filter: initialFilter = 'open', focusedThreadId, onSelect, onDecide,
   rowHeight = DEFAULT_ROW_HEIGHT, headerHeight = DEFAULT_HEADER_HEIGHT, overscan = DEFAULT_OVERSCAN,
   viewportHeight,
 }: ReviewPanelProps) {
@@ -273,6 +277,7 @@ export function ReviewPanel({
   const slice = computeWindow(rows, scroll.top, scroll.height, overscan);
   const focus = usePanelFocus({
     visibleIds: view.groups.flatMap((group) => group.threads.map((thread) => thread.id)),
+    focusedThreadId,
     canDecideOn: decider(threads, me, canPush),
     onDecide,
     scrollToThread: (threadId) => scroll.toRow(rows, threadId),
@@ -283,7 +288,7 @@ export function ReviewPanel({
       <p data-testid="review-progress" className={PROGRESS}>
         {view.counts.open} of {view.counts.total} open
       </p>
-      <PanelScroller rows={rows} total={total} slice={slice} scroll={scroll} focus={focus} me={me} canPush={canPush} onDecide={onDecide} />
+      <PanelScroller rows={rows} total={total} slice={slice} scroll={scroll} focus={focus} me={me} canPush={canPush} onSelect={onSelect} onDecide={onDecide} />
     </section>
   );
 }

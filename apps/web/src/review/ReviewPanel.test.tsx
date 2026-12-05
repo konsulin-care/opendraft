@@ -129,6 +129,47 @@ describe('ReviewPanel filters', () => {
   });
 });
 
+describe('ReviewPanel focus', () => {
+  it('renders the row of a deeply focused thread with aria-current', () => {
+    render(
+      <ReviewPanel
+        threads={manyThreads(300)}
+        me="budi"
+        canPush
+        blockOrder={BLOCK_ORDER}
+        focusedThreadId="t-299"
+        rowHeight={ROW_HEIGHT}
+        viewportHeight={VIEWPORT_HEIGHT}
+      />,
+    );
+
+    expect(renderedIds()).toContain('t-299');
+    const row = document.querySelector('[data-thread-id="t-299"]');
+    expect(row).toHaveAttribute('aria-current', 'true');
+  });
+});
+
+describe('ReviewPanel selection', () => {
+  it('calls onSelect with the thread id when its card is clicked', () => {
+    const selected: string[] = [];
+    render(
+      <ReviewPanel
+        threads={manyThreads(3)}
+        me="budi"
+        canPush
+        blockOrder={BLOCK_ORDER}
+        focusedThreadId="t-0"
+        onSelect={(threadId) => selected.push(threadId)}
+        rowHeight={ROW_HEIGHT}
+        viewportHeight={VIEWPORT_HEIGHT}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('thread-card'));
+    expect(selected).toEqual(['t-0']);
+  });
+});
+
 describe('ReviewPanel progress', () => {
   it('shows the open and total thread counts', () => {
     const threads: Thread[] = Array.from({ length: 142 }, (_, index) =>
