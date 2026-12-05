@@ -9,6 +9,7 @@ import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
+import { setEditorMode } from '../review/editor-mode';
 import { ManuscriptView } from './ManuscriptView';
 
 /** Gate controlling when the lazy block-editor module resolves. */
@@ -20,8 +21,8 @@ const originalDescriptors: Record<string, PropertyDescriptor | undefined> = {
   visualViewport: Object.getOwnPropertyDescriptor(window, 'visualViewport'),
   matchMedia: Object.getOwnPropertyDescriptor(window, 'matchMedia'),
 };
-
 afterEach(() => {
+  setEditorMode('editing');
   vi.unstubAllGlobals();
   for (const [key, descriptor] of Object.entries(originalDescriptors)) {
     if (descriptor) {
@@ -69,7 +70,6 @@ function stubVisualViewport(height: number): void {
 function stubInnerHeight(value: number): void {
   Object.defineProperty(window, 'innerHeight', { value, configurable: true, writable: true });
 }
-
 vi.mock('../block-editor/BlockEditor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../block-editor/BlockEditor')>();
   if (blockEditorGate.pending) await blockEditorGate.pending;
@@ -110,6 +110,12 @@ function blockFile(short: string, title: string): string {
   return `# ${title} {#sec-${short} .deo-section}\n`;
 }
 
+/** Intro-only manuscript fixture files. */
+const INTRO_FILES: Record<string, string> = {
+  [`${DIR}/article.qmd`]: articleWith('intro'),
+  [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
+};
+
 /**
  * Render the view over a freshly seeded workspace.
  *
@@ -135,12 +141,9 @@ describe('ManuscriptView lazy chunks', () => {
     });
     try {
       const ws = new MemoryWorkspace();
-      await ws.writeFile(`${DIR}/article.qmd`, articleWith('intro'));
-      await ws.writeFile(`${DIR}/blocks/_intro.qmd`, blockFile('intro', 'Introduction'));
+      for (const [path, content] of Object.entries(INTRO_FILES)) await ws.writeFile(path, content);
       render(<ManuscriptView workspace={ws} dir={DIR} projectKey={PROJECT} />);
-
       expect(await screen.findByTestId('block-editor-skeleton')).toBeInTheDocument();
-
       release();
       expect(
         await screen.findByRole('button', { name: '+ Add section' }, { timeout: 10000 }),
@@ -181,10 +184,7 @@ describe('ManuscriptView metadata panel placement', () => {
 
 describe('ManuscriptView toolbar placement', () => {
   it('renders the formatting toolbar as the first child, outside the scroll container', async () => {
-    await renderView({
-      [`${DIR}/article.qmd`]: articleWith('intro'),
-      [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
-    });
+    await renderView(INTRO_FILES);
     const surface = screen.getByTestId('manuscript-view');
     const toolbar = await screen.findByRole('toolbar', { name: 'Formatting' });
     // The toolbar is the surface's first child, never inside the scroller,
@@ -216,10 +216,7 @@ describe('ManuscriptView formatting toolbar', () => {
       JSON.stringify({ v: 2, formattingToolbar: false }),
     );
     try {
-      await renderView({
-        [`${DIR}/article.qmd`]: articleWith('intro'),
-        [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
-      });
+      await renderView(INTRO_FILES);
       expect(
         await screen.findByRole('toolbar', { name: 'Formatting' }),
       ).toBeInTheDocument();
@@ -231,10 +228,7 @@ describe('ManuscriptView formatting toolbar', () => {
 
 describe('ManuscriptView add section button', () => {
   it("shows an always-visible '+ Add section' without hover classes", async () => {
-    await renderView({
-      [`${DIR}/article.qmd`]: articleWith('intro'),
-      [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
-    });
+    await renderView(INTRO_FILES);
     const add = await screen.findByRole('button', { name: '+ Add section' });
     expect(add.className).not.toContain('opacity-0');
     expect(add.className).not.toContain('hidden');
@@ -248,17 +242,28 @@ describe('ManuscriptView virtual keyboard', () => {
     stubInnerHeight(800);
     stubMatchMedia(true);
     stubVisualViewport(500);
-    await renderView({
-      [`${DIR}/article.qmd`]: articleWith('intro'),
-      [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
-    });
-
+    await renderView(INTRO_FILES);
     const keyboardBar = await screen.findByRole('toolbar', { name: 'Keyboard bar' });
     expect(keyboardBar.style.bottom).toBe('300px');
     expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
   });
 });
 
+describe('ManuscriptView reader virtual keyboard', () => {
+  it('renders the reader keyboard bar in Suggesting mode and never the formatting toolbar', async () => {
+    stubInnerHeight(800);
+    stubMatchMedia(true);
+    stubVisualViewport(500);
+    setEditorMode('suggesting');
+    await renderView(INTRO_FILES, true);
+    const keyboardBar = await screen.findByRole('toolbar', { name: 'Keyboard bar' });
+    expect(keyboardBar.style.bottom).toBe('300px');
+    expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
+    // The reader variant omits Undo and Redo.
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Redo' })).toBeNull();
+  });
+});
 describe('ManuscriptView read-only mode', () => {
   it('renders no editor toolbars and shows ReaderMetadata instead of the metadata panel', async () => {
     await renderView(
@@ -277,10 +282,7 @@ describe('ManuscriptView read-only mode', () => {
   });
 
   it('renders blocks without add-block controls, while the default view is unchanged', async () => {
-    const files = {
-      [`${DIR}/article.qmd`]: articleWith('intro'),
-      [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
-    };
+    const files = INTRO_FILES;
     const ws = new MemoryWorkspace();
     for (const [path, content] of Object.entries(files)) await ws.writeFile(path, content);
     const readOnlyView = render(
@@ -290,7 +292,6 @@ describe('ManuscriptView read-only mode', () => {
     expect(screen.queryByRole('button', { name: '+ Add section' })).toBeNull();
     expect(screen.queryAllByRole('button', { name: 'Insert block here' })).toHaveLength(0);
     readOnlyView.unmount();
-
     await renderView(files);
     expect(await screen.findByRole('button', { name: '+ Add section' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Insert block here' })).toHaveLength(1);

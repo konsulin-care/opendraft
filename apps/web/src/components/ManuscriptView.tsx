@@ -9,6 +9,7 @@ import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
 import { ReaderMetadata } from '../reader/ReaderMetadata';
 import type { DraftStorage } from '../review/draft-store';
 import { useEditorMode } from '../review/editor-mode';
+import type { EditorMode } from '../review/editor-mode';
 import { ReviewPanel } from '../review/ReviewPanel';
 import type { ReviewSaveDeps } from '../review/save-review';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
@@ -18,7 +19,9 @@ import { ThreadPopover } from '../review/ThreadPopover';
 import type { ViewThread } from '../review/thread-view';
 import type { UseReviewResult } from '../review/use-review';
 import '../review/review.css';
+import type { EditorCommands } from '../editor-commands/types';
 import { EditorToolbars } from './EditorToolbars';
+import { KeyboardBar } from './KeyboardBar';
 import { ReadingColumn } from './ReadingColumn';
 import { ReviewSidebar } from './ReviewSidebar';
 // React.lazy requires a default export; both components are named exports.
@@ -203,6 +206,40 @@ function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
   );
 }
 
+interface ManuscriptToolbarsProps {
+  readOnly: boolean;
+  mode: EditorMode;
+  keyboardOpen: boolean;
+  bottomOffset: number;
+  commands: EditorCommands;
+}
+
+/**
+ * Render the toolbar row for the editor or reader surface. Editors get the
+ * formatting toolbar (or the keyboard bar while typing); readers get the
+ * reader keyboard bar only in Suggesting mode while the keyboard is open.
+ *
+ * @param props - Surface flags and the bound command set.
+ * @returns The toolbar element, or null when no toolbar applies.
+ */
+function ManuscriptToolbars({
+  readOnly,
+  mode,
+  keyboardOpen,
+  bottomOffset,
+  commands,
+}: ManuscriptToolbarsProps): ReactNode {
+  if (!readOnly) {
+    return <EditorToolbars commands={commands} open={keyboardOpen} bottomOffset={bottomOffset} />;
+  }
+  if (mode === 'suggesting' && keyboardOpen) {
+    return (
+      <KeyboardBar commands={commands} open bottomOffset={bottomOffset} surface="reader" />
+    );
+  }
+  return null;
+}
+
 /**
  * Reading view for one manuscript: toolbars, the block editor inside one
  * scroll container, and the fixed review sidebar with its comments chip.
@@ -243,9 +280,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
         className={mode === 'suggesting' ? 'manuscript-editor od-suggesting' : 'manuscript-editor'}
         data-testid="manuscript-view"
       >
-        {!readOnly && (
-          <EditorToolbars commands={commands} open={keyboardOpen} bottomOffset={bottomOffset} />
-        )}
+        <ManuscriptToolbars {...{ readOnly, mode, keyboardOpen, bottomOffset, commands }} />
         <ScrollContainer innerRef={scrollContainerRef}>
           <ManuscriptContent {...props} editorFocusRef={scrollContainerRef} />
         </ScrollContainer>

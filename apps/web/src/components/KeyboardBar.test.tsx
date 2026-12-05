@@ -8,7 +8,7 @@ import { EditorToolbars } from './EditorToolbars';
 import { getActiveBlockEditor } from '../caret-mode-switch';
 import { triggerComment } from '../review/comment-command';
 import { INACTIVE_STATE } from '../editor-commands/types';
-import { setEditorMode } from '../review/editor-mode';
+import { setEditorMode, useEditorMode } from '../review/editor-mode';
 import type { ActiveState, EditorCommands } from '../editor-commands/types';
 
 vi.mock('../caret-mode-switch', () => ({ getActiveBlockEditor: vi.fn() }));
@@ -100,6 +100,42 @@ describe('KeyboardBar mode button', () => {
 
     fireEvent.click(mode);
     expect(mode).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+/**
+ * Render the shared mode as text so reader-mode transitions are observable.
+ *
+ * @returns The current mode inside a test id.
+ */
+function ModeProbe() {
+  const { mode } = useEditorMode();
+  return <span data-testid="mode-probe">{mode}</span>;
+}
+
+describe('KeyboardBar reader surface', () => {
+  it('renders Mode and Comment only and toggles suggesting and commenting, never editing', () => {
+    setEditorMode('suggesting');
+    render(
+      <>
+        <KeyboardBar commands={fakeCommands()} open bottomOffset={0} surface="reader" />
+        <ModeProbe />
+      </>,
+    );
+    const bar = screen.getByRole('toolbar', { name: 'Keyboard bar' });
+    const names = within(bar)
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label'));
+    expect(names).toEqual(['Mode', 'Comment']);
+
+    const mode = screen.getByRole('button', { name: 'Mode' });
+    expect(screen.getByTestId('mode-probe')).toHaveTextContent('suggesting');
+
+    fireEvent.click(mode);
+    expect(screen.getByTestId('mode-probe')).toHaveTextContent('commenting');
+
+    fireEvent.click(mode);
+    expect(screen.getByTestId('mode-probe')).toHaveTextContent('suggesting');
   });
 });
 
