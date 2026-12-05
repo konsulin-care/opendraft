@@ -1,10 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import type { Editor } from '@milkdown/kit/core';
+import type { EditorView } from '@milkdown/kit/prose/view';
 import { KeyboardBar } from './KeyboardBar';
 import { EditorToolbars } from './EditorToolbars';
+import { getActiveBlockEditor } from '../caret-mode-switch';
+import { triggerComment } from '../review/comment-command';
 import { INACTIVE_STATE } from '../editor-commands/types';
+import { setEditorMode } from '../review/editor-mode';
 import type { ActiveState, EditorCommands } from '../editor-commands/types';
+
+vi.mock('../caret-mode-switch', () => ({ getActiveBlockEditor: vi.fn() }));
+vi.mock('../review/comment-command', () => ({ triggerComment: vi.fn() }));
 
 /**
  * Build a fake {@link EditorCommands} with a spy per action.
@@ -39,17 +47,15 @@ function fakeCommands(active: ActiveState = INACTIVE_STATE, canFormat = true): E
 }
 
 /** Accessible names of the keyboard bar buttons whenever the bar is open. */
-const BAR_NAMES = ['Undo', 'Redo', 'Paragraph style', 'Bullet list', 'Citation', 'Insert'];
-
-/** Formatting button names that must be disabled in source mode. */
-const FORMATTING_NAMES = ['Paragraph style', 'Bullet list', 'Citation'];
+const BAR_NAMES = ['Mode', 'Undo', 'Redo', 'Comment'];
 
 beforeEach(() => {
   vi.clearAllMocks();
+  setEditorMode('editing');
 });
 
 describe('KeyboardBar buttons', () => {
-  it('renders the formatting controls alongside Undo and Redo whenever it is open', () => {
+  it('renders exactly Mode, Undo, Redo and Comment in that order whenever it is open', () => {
     render(<KeyboardBar commands={fakeCommands()} open bottomOffset={0} />);
     const bar = screen.getByRole('toolbar', { name: 'Keyboard bar' });
     const names = within(bar)
@@ -82,49 +88,44 @@ describe('KeyboardBar buttons', () => {
   });
 });
 
+describe('KeyboardBar mode button', () => {
+  it('toggles editing and suggesting in one tap and is pressed while suggesting', () => {
+    render(<KeyboardBar commands={fakeCommands()} open bottomOffset={0} />);
+    const mode = screen.getByRole('button', { name: 'Mode' });
+    expect(mode).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(mode);
+    expect(mode).toHaveAttribute('aria-pressed', 'true');
+    expect(mode).toHaveClass('text-green-600');
+
+    fireEvent.click(mode);
+    expect(mode).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
 describe('KeyboardBar command wiring', () => {
-  it('runs commands from its buttons and menus', () => {
+  it('runs Undo and Redo from its buttons', () => {
     const commands = fakeCommands();
     render(<KeyboardBar commands={commands} open bottomOffset={0} />);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bullet list' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Citation' }));
     expect(commands.undo).toHaveBeenCalledTimes(1);
     expect(commands.redo).toHaveBeenCalledTimes(1);
-    expect(commands.bulletList).toHaveBeenCalledTimes(1);
-    expect(commands.insertCitation).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Paragraph style' }));
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Heading 2' }));
-    expect(commands.setHeading).toHaveBeenCalledWith(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Insert' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Table' }));
-    expect(commands.table).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('KeyboardBar in source mode (canFormat false)', () => {
-  it('disables formatting buttons but keeps Undo and Redo enabled', () => {
-    render(
-      <KeyboardBar commands={fakeCommands(INACTIVE_STATE, false)} open bottomOffset={0} />,
-    );
-    for (const name of FORMATTING_NAMES) {
-      expect(screen.getByRole('button', { name }), name).toBeDisabled();
-    }
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Redo' })).toBeEnabled();
   });
 
-  it('enables Insert with only Table, which calls table()', () => {
-    const commands = fakeCommands(INACTIVE_STATE, false);
-    render(<KeyboardBar commands={commands} open bottomOffset={0} />);
-    const insert = screen.getByRole('button', { name: 'Insert' });
-    expect(insert).toBeEnabled();
-    fireEvent.click(insert);
-    const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
-    expect(items.map((item) => item.getAttribute('aria-label'))).toEqual(['Table']);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Table' }));
-    expect(commands.table).toHaveBeenCalledTimes(1);
+  it('triggers the comment command for the active block editor', () => {
+    const view = {} as EditorView;
+    const action = vi.fn((callback: (ctx: { get: () => EditorView }) => void) => {
+      callback({ get: () => view });
+    });
+    vi.mocked(getActiveBlockEditor).mockReturnValue({ action } as unknown as Editor);
+
+    render(<KeyboardBar commands={fakeCommands()} open bottomOffset={0} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+
+    expect(getActiveBlockEditor).toHaveBeenCalledTimes(1);
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(triggerComment).toHaveBeenCalledWith(view);
   });
 });
 
