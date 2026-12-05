@@ -3,7 +3,7 @@
  * and owns the conversion dialog. All GitHub, git and session work is injected.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { InitDecisions, ProjectDiscovery } from '@opendraft/manuscript';
 import { normalizeManuscriptId } from '@opendraft/manuscript';
@@ -12,6 +12,10 @@ import type { BffSession, RepoPermissions, SessionState } from '../github/bff-cl
 import { createPullRequest, forkRepo, getRepoPermissions, getSession as fetchSession, getSessionState, logout as signOut } from '../github/bff-client';
 import { listProposals } from '../github/bff-review';
 import type { Proposal } from '../github/bff-review';
+import { loadDefaultBranchSessions } from '../review/main-sessions';
+import type { DefaultBranchSessions } from '../review/main-sessions';
+import { loadProposalContext } from '../review/proposal-review';
+import type { ProposalContext } from '../review/proposal-review';
 import { ReaderHeader } from './ReaderHeader';
 import { ReaderProposalsProvider, useReaderProposals } from './ReaderDetailsPanel';
 import { loadPublicSnapshot, resolveCommit } from './github-public';
@@ -50,6 +54,15 @@ export interface ReaderPageDeps {
   start?: (input: StartSuggestionInput) => Promise<StartSuggestionResult>;
   navigate?: (path: string) => void;
   listProposals?: (owner: string, repo: string) => Promise<Proposal[]>;
+  loadProposalContext?: (
+    owner: string,
+    repo: string,
+    number: number,
+  ) => Promise<ProposalContext>;
+  loadDefaultBranchSessions?: (
+    owner: string,
+    repo: string,
+  ) => Promise<DefaultBranchSessions>;
 }
 
 type ReaderPageBaseDeps = Omit<ReaderPageDeps, 'register'>;
@@ -94,6 +107,10 @@ async function convertWithGit(input: ConvertInput): Promise<ConvertResult> {
 async function registerWithGit(input: RegisterManuscriptsInput): Promise<ConvertResult> {
   return registerManuscripts(input, await browserConvertDeps());
 }
+const defaultProposalContext = (owner: string, repo: string, number: number): Promise<ProposalContext> =>
+  loadProposalContext({ owner, repo }, number);
+const defaultBranchSessions = (owner: string, repo: string): Promise<DefaultBranchSessions> =>
+  loadDefaultBranchSessions({ owner, repo });
 const defaultDeps: ReaderPageBaseDeps = {
   loadRepo: (route, onPhase, options) => loadReaderRepo(route, {
     resolveCommit, loadPublicSnapshot, cache: { loadSnapshot, saveSnapshot },
@@ -106,6 +123,8 @@ const defaultDeps: ReaderPageBaseDeps = {
   },
   convert: convertWithGit,
   listProposals: (owner, repo) => listProposals(owner, repo),
+  loadProposalContext: defaultProposalContext,
+  loadDefaultBranchSessions: defaultBranchSessions,
 };
 function useReaderHandlers(
   route: ReaderRoute,
@@ -227,7 +246,14 @@ function ReaderLayout(props: ReaderLayoutProps) {
 /** Compose the reader page state, handlers and header action for a route. */
 function useReaderPageModel(route: ReaderRoute, deps: ReaderPageDeps | undefined, action: ReactNode) {
   const baseDeps = deps ?? defaultDeps;
-  const state = useReaderState(route, baseDeps);
+  const stateDeps = useMemo(() => ({
+    loadRepo: baseDeps.loadRepo,
+    getSessionState: baseDeps.getSessionState,
+    logout: baseDeps.logout,
+    loadProposalContext: baseDeps.loadProposalContext ?? defaultProposalContext,
+    loadDefaultBranchSessions: baseDeps.loadDefaultBranchSessions ?? defaultBranchSessions,
+  }), [baseDeps]);
+  const state = useReaderState(route, stateDeps);
   const handlers = useReaderHandlers(route, deps, baseDeps, state.session);
   const manuscripts = state.repo?.manuscripts ?? [];
   const { current, contentRoute, navigateTo } = useReaderNavigation(route, manuscripts);

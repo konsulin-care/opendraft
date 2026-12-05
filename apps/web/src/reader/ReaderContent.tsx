@@ -204,7 +204,7 @@ function OpenDraftContent({
           reviewScope={`${route.owner}/${route.repo}`}
           reviewLogin={state.session?.login ?? ''}
           reviewCanPush={canWrite}
-          reviewBase={repo.sha}
+          reviewBase={state.reviewBase === '' ? repo.sha : state.reviewBase}
           readOnly
         />
       )}

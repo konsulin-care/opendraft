@@ -8,6 +8,9 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { ProjectDiscovery } from '@opendraft/manuscript';
 import { discoverProject } from '@opendraft/manuscript';
 import type { BffSession, SessionState } from '../github/bff-client';
+import type { DefaultBranchSessions } from '../review/main-sessions';
+import type { ProposalContext } from '../review/proposal-review';
+import { overlaySessions } from '../review/session-overlay';
 import type { LoadedRepo, LoadPhase, OnLoadPhase } from './load-repo';
 import type { ReaderRoute } from './route';
 
@@ -19,6 +22,8 @@ export interface ReaderState {
   loginEnabled: boolean;
   /** Loaded repository, or null while loading or after a load error. */
   repo: LoadedRepo | null;
+  /** Proposal head commit used as the review session base, or empty without a review. */
+  reviewBase: string;
   /** Load error, or null when the repository loaded. */
   error: unknown;
   /** Whether the repository is still loading. */
@@ -47,6 +52,17 @@ interface ReaderStateDeps {
   getSessionState: () => Promise<SessionState>;
   /** Clear the session and local private data. */
   logout: () => Promise<void>;
+  /** Load the head and commit shas of a review proposal. */
+  loadProposalContext: (
+    owner: string,
+    repo: string,
+    number: number,
+  ) => Promise<ProposalContext>;
+  /** Load the review session files that live on the default branch. */
+  loadDefaultBranchSessions: (
+    owner: string,
+    repo: string,
+  ) => Promise<DefaultBranchSessions>;
 }
 
 /** State of one requested load: whether it is fresh plus a reload counter. */
@@ -62,6 +78,7 @@ interface LoadSnapshot {
   session: BffSession | null;
   loginEnabled: boolean;
   repo: LoadedRepo | null;
+  reviewBase: string;
   error: unknown;
   loading: boolean;
   phase: LoadPhase;
@@ -76,6 +93,7 @@ const INITIAL_SNAPSHOT: LoadSnapshot = {
   session: null,
   loginEnabled: true,
   repo: null,
+  reviewBase: '',
   error: null,
   loading: true,
   phase: 'checking',
@@ -92,6 +110,47 @@ interface LoadContext {
   isCancelled: () => boolean;
 }
 
+/** A loaded repository plus the review base its session should use. */
+interface PreparedRepo {
+  repo: LoadedRepo;
+  reviewBase: string;
+}
+
+/**
+ * Load a route's repository, opening a proposal head over default-branch threads.
+ *
+ * A route without `review` loads normally. A review route first resolves the
+ * proposal head and the default-branch session files, then overlays those
+ * threads on the head workspace and exposes the head sha as the review base.
+ *
+ * @param route - Reader route, optionally carrying a proposal number.
+ * @param deps - Injected proposal, session and repository dependencies.
+ * @param request - Whether the load is fresh.
+ * @param onPhase - Callback receiving each loading phase.
+ * @returns The repository and the review base sha (empty for a plain route).
+ */
+async function loadRouteRepo(
+  route: ReaderRoute,
+  deps: ReaderStateDeps,
+  request: LoadRequest,
+  onPhase: OnLoadPhase,
+): Promise<PreparedRepo> {
+  if (route.review === undefined) {
+    const repo = await deps.loadRepo(route, onPhase, { fresh: request.fresh });
+    return { repo, reviewBase: '' };
+  }
+
+  const context = await deps.loadProposalContext(route.owner, route.repo, route.review);
+  const [repo, sessions] = await Promise.all([
+    deps.loadRepo({ ...route, ref: context.headSha }, onPhase, { fresh: request.fresh }),
+    deps.loadDefaultBranchSessions(route.owner, route.repo),
+  ]);
+  return {
+    repo: { ...repo, workspace: overlaySessions(repo.workspace, sessions) },
+    reviewBase: context.headSha,
+  };
+}
+
 /** Run one repository load, reporting phases and the background update check. */
 async function loadRepository(context: LoadContext): Promise<void> {
   const { route, deps, request, update, isCancelled } = context;
@@ -100,19 +159,20 @@ async function loadRepository(context: LoadContext): Promise<void> {
     update({ phase: next, ...(next === 'downloading' ? { firstVisit: true } : {}) });
   };
   try {
-    const [nextState, loaded] = await Promise.all([
+    const [nextState, prepared] = await Promise.all([
       deps.getSessionState(),
-      deps.loadRepo(route, onPhase, { fresh: request.fresh }),
+      loadRouteRepo(route, deps, request, onPhase),
     ]);
     if (isCancelled()) return;
     update({
       session: nextState.session,
       loginEnabled: nextState.loginEnabled,
-      repo: loaded,
+      repo: prepared.repo,
+      reviewBase: prepared.reviewBase,
       error: null,
       loading: false,
     });
-    await checkForUpdate(loaded, isCancelled, (sha) => update({ updateAvailable: sha }));
+    await checkForUpdate(prepared.repo, isCancelled, (sha) => update({ updateAvailable: sha }));
   } catch (thrown) {
     if (!isCancelled()) update({ error: thrown, loading: false });
   }
