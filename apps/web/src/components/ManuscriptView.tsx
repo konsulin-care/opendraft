@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { BlockEditorSkeleton } from '../block-editor/BlockEditorSkeleton';
@@ -43,6 +43,10 @@ export interface ManuscriptViewProps {
   reviewScope?: string;
   /** Base commit SHA for newly created review items. */
   reviewBase?: string;
+  /** Render the reader save bar; the editor hides it because its header saves. */
+  reviewSaveBar?: boolean;
+  /** Called with the unsaved review count whenever staged work changes. */
+  onReviewUnsavedChange?: (count: number) => void;
 }
 
 /** Local draft storage backed by `window.localStorage`. */
@@ -144,10 +148,18 @@ function ReviewDock({ narrow, open, onToggle, panel, saveBar }: ReviewDockProps)
 
 /** Side review column, narrow-screen sheet trigger and the manuscript body. */
 function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
-  const { reviewLogin = '', reviewCanPush = false } = props;
+  const {
+    reviewLogin = '',
+    reviewCanPush = false,
+    reviewSaveBar = true,
+    onReviewUnsavedChange,
+  } = props;
   const review = useReviewContext();
   const narrow = useMediaQuery(NARROW_QUERY);
   const [sheetOpen, setSheetOpen] = useState(false);
+  useEffect(() => {
+    onReviewUnsavedChange?.(review.unsavedCount);
+  }, [onReviewUnsavedChange, review.unsavedCount]);
   const panel = (
     <ReviewPanel
       threads={review.threads}
@@ -157,7 +169,7 @@ function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
       onDecide={review.stageDecision}
     />
   );
-  const saveBar = reviewLogin === '' ? null : (
+  const saveBar = reviewLogin === '' || !reviewSaveBar ? null : (
     <ReviewSaveBar
       unsavedCount={review.unsavedCount}
       canPush={reviewCanPush}
@@ -206,6 +218,8 @@ export function ManuscriptView({
   reviewStorage = BROWSER_DRAFT_STORAGE,
   reviewScope = projectKey,
   reviewBase = '',
+  reviewSaveBar = true,
+  onReviewUnsavedChange,
 }: ManuscriptViewProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   useFocusScrollGuard(scrollContainerRef);
@@ -235,6 +249,8 @@ export function ManuscriptView({
             readOnly={readOnly}
             reviewLogin={reviewLogin}
             reviewCanPush={reviewCanPush}
+            reviewSaveBar={reviewSaveBar}
+            {...(onReviewUnsavedChange !== undefined ? { onReviewUnsavedChange } : {})}
             editorFocusRef={scrollContainerRef}
           />
         </div>

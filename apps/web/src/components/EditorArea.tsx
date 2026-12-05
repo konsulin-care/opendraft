@@ -42,6 +42,8 @@ export interface EditorAreaProps {
   source?: ProjectSource;
   /** Signed-in session, or null for an anonymous viewer. */
   session?: BffSession | null;
+  /** Called with the unsaved review count whenever staged work changes. */
+  onReviewUnsavedChange?: (count: number) => void;
 }
 
 /** Local draft storage backed by `window.localStorage`. */
@@ -90,6 +92,7 @@ function editorBody(
   {
     workspace, activePath, isDir, file, projectId,
     onSaveStatusChange, formattingToolbar, openFile, source,
+    onReviewUnsavedChange,
   }: EditorAreaProps,
   identity: ReviewIdentity,
 ): ReactNode {
@@ -106,6 +109,8 @@ function editorBody(
           reviewBase={identity.base}
           reviewScope={projectId}
           reviewStorage={draftStorageFor(source, workspace, view.root)}
+          reviewSaveBar={false}
+          {...(onReviewUnsavedChange !== undefined ? { onReviewUnsavedChange } : {})}
         />
       );
     }

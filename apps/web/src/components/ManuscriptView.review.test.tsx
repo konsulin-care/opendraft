@@ -4,12 +4,14 @@
  * `_review` session files render in the review panel, and an anonymous reader
  * gets the thread list without decision or save controls.
  */
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import { serializeSession } from '@opendraft/review';
+import type { DraftStorage } from '../review/draft-store';
 import { ManuscriptView } from './ManuscriptView';
+import type { ManuscriptViewProps } from './ManuscriptView';
 
 /** Manuscript directory used by every fixture. */
 const DIR = 'manuscripts/reviewed';
@@ -54,13 +56,51 @@ const SESSION = serializeSession({
   ],
 });
 
+/** Draft storage key scoped to the fixture project and manuscript. */
+const DRAFT_KEY = `review-draft:${PROJECT}:${DIR}`;
+
+/** One unsaved draft comment by the signed-in reviewer. */
+const DRAFT = JSON.stringify({
+  version: 1,
+  items: [
+    {
+      id: 'budi-3x9a',
+      file: 'blocks/_intro.qmd',
+      start: 41,
+      end: 46,
+      exact: 'Hello',
+      comment: 'Draft note.',
+      at: '2026-11-27T11:00:00Z',
+    },
+  ],
+  replies: [],
+  decisions: [],
+});
+
+/** In-memory draft storage preloaded with one unsaved draft item. */
+const DRAFT_STORAGE: DraftStorage = {
+  async get(key) {
+    return key === DRAFT_KEY ? DRAFT : null;
+  },
+  async set() {
+    // The fixture never persists new draft work.
+  },
+  async delete() {
+    // The fixture never deletes draft work.
+  },
+};
+
 /**
  * Render the manuscript view over a workspace with one review session.
  *
  * @param reviewLogin - Login passed to the view; empty for anonymous readers.
+ * @param overrides - Props to replace on the fixture defaults.
  * @returns The rendered view.
  */
-async function renderReviewed(reviewLogin = 'budi') {
+async function renderReviewed(
+  reviewLogin = 'budi',
+  overrides: Partial<ManuscriptViewProps> = {},
+) {
   const workspace = new MemoryWorkspace();
   await workspace.writeFile(`${DIR}/article.qmd`, ARTICLE);
   await workspace.writeFile(`${DIR}/blocks/_intro.qmd`, INTRO);
@@ -73,6 +113,7 @@ async function renderReviewed(reviewLogin = 'budi') {
       readOnly
       reviewLogin={reviewLogin}
       reviewCanPush={reviewLogin !== ''}
+      {...overrides}
     />,
   );
 }
@@ -98,5 +139,23 @@ describe('ManuscriptView review threads', () => {
     expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('renders no save bar for a signed-in editor when reviewSaveBar is false', async () => {
+    await renderReviewed('budi', { reviewSaveBar: false });
+
+    expect(await screen.findByTestId('thread-row')).toBeInTheDocument();
+    expect(screen.queryByTestId('review-save-bar')).toBeNull();
+  });
+
+  it('reports the unsaved review count through onReviewUnsavedChange', async () => {
+    const onReviewUnsavedChange = vi.fn();
+    await renderReviewed('budi', {
+      reviewSaveBar: false,
+      reviewStorage: DRAFT_STORAGE,
+      onReviewUnsavedChange,
+    });
+
+    await waitFor(() => expect(onReviewUnsavedChange).toHaveBeenCalledWith(1));
   });
 });
