@@ -6,12 +6,17 @@
  * file while the anchor and file name stay unchanged. Pure render — no
  * Milkdown mount.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import { createMemoryDraftStorage } from '../review/draft-store';
-import { ReviewProvider, useReviewContext } from '../review/review-context';
+import { ReviewProvider } from '../review/review-context';
+import {
+  open as reviewSidebarOpen,
+  pendingComment,
+  resetReviewSidebar,
+} from '../review/review-sidebar-store';
 import { BlockHeader, reportLoadedBody } from './BlockHeader';
 import type { BlockHeaderProps } from './BlockHeader';
 import { useBlocks } from './use-blocks';
@@ -140,27 +145,6 @@ describe('BlockHeader title rename', () => {
   });
 });
 
-/** Folded review threads rendered for assertions inside a provider. */
-function ThreadsProbe() {
-  const review = useReviewContext();
-  return (
-    <ul data-testid="threads-probe" data-loading={String(review.loading)}>
-      {review.threads.map((thread) => (
-        <li
-          key={thread.id}
-          data-testid="threads-probe-item"
-          data-file={thread.file}
-          data-start={thread.start}
-          data-end={thread.end}
-          data-exact={thread.exact}
-        >
-          {thread.comment}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /**
  * Render the header inside a review provider over a fresh workspace.
  *
@@ -185,13 +169,16 @@ function renderReviewHeader() {
         wordCount={42}
         saveStatus="saved"
       />
-      <ThreadsProbe />
     </ReviewProvider>,
   );
   return { ...result, ws };
 }
 
 describe('BlockHeader section comment', () => {
+  beforeEach(resetReviewSidebar);
+  afterEach(resetReviewSidebar);
+
+
   it('shows no section Comment button outside a ReviewProvider', () => {
     renderHeader('methods');
 
@@ -205,27 +192,27 @@ describe('BlockHeader section comment', () => {
     expect(button.querySelector('svg.lucide-message-square-plus')).toBeInTheDocument();
   });
 
-  it('adds a section comment with the block file only and no start, end or exact', async () => {
+  it('adds a section comment with the block file only and no start, end or exact', () => {
     renderReviewHeader();
-    await waitFor(() => {
-      expect(screen.getByTestId('threads-probe')).toHaveAttribute('data-loading', 'false');
-    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Comment on section' }));
-    const composer = await screen.findByTestId('review-composer');
-    expect(composer).toBeInTheDocument();
 
-    fireEvent.change(screen.getByTestId('composer-comment'), {
-      target: { value: 'This whole section needs work.' },
+    expect(pendingComment()).toEqual({
+      file: 'blocks/_methods.qmd',
+      anchor: null,
+      fallback: false,
     });
-    fireEvent.click(screen.getByTestId('composer-add'));
+    expect(reviewSidebarOpen()).toBe(true);
+  });
 
-    const item = await screen.findByTestId('threads-probe-item');
-    expect(item).toHaveAttribute('data-file', 'blocks/_methods.qmd');
-    expect(item).not.toHaveAttribute('data-start');
-    expect(item).not.toHaveAttribute('data-end');
-    expect(item).not.toHaveAttribute('data-exact');
-    expect(item).toHaveTextContent('This whole section needs work.');
+  it('renders no inline review composer after the section Comment button is clicked', () => {
+    renderReviewHeader();
+
+    expect(screen.queryByTestId('review-composer')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Comment on section' }));
+
+    expect(screen.queryByTestId('review-composer')).not.toBeInTheDocument();
   });
 });
 

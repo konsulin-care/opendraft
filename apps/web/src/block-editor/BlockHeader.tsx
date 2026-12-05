@@ -2,14 +2,13 @@
  * Block header: the title row with the H1 title, level-1 warning badge,
  * word count, save status, optional section comment and delete buttons.
  */
-import { useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { ChevronDown, MessageSquarePlus, Trash2 } from 'lucide-react';
 import { blockFileName } from '@opendraft/schema';
 import type { SaveStatus } from '../components/AppHeader';
 import { InlineEditField } from '../components/InlineEditField';
-import { ReviewComposer } from '../review/ReviewComposer';
-import type { DraftItemInput } from '../review/draft-store';
 import { useReviewContext } from '../review/review-context';
+import { requestComment } from '../review/review-sidebar-store';
 import type { UseReviewResult } from '../review/use-review';
 import { useReadOnly } from './read-only-context';
 
@@ -159,13 +158,12 @@ function useOptionalReview(): UseReviewResult | null {
   }
 }
 
-/** Section-level comment button that opens a file-only composer. */
-function SectionCommentButton({ composing, onClick }: { composing: boolean; onClick: () => void }) {
+/** Section-level comment button that publishes a file-only pending comment. */
+function SectionCommentButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
       aria-label="Comment on section"
-      aria-expanded={composing}
       onClick={onClick}
       className="inline-flex items-center justify-center rounded-md p-1 text-gray-500 hover:bg-gray-100"
     >
@@ -186,14 +184,13 @@ interface HeaderRowProps {
   readOnly: boolean;
   hasLevel1Warning: boolean;
   reviewVisible: boolean;
-  composing: boolean;
-  onToggleComposer: () => void;
+  onComment: () => void;
 }
 
 /** The header toolbar: toggle, title, status, comment, delete. */
 function HeaderRow(props: HeaderRowProps) {
   const { title, collapsed, onToggle, wordCount, saveStatus, onOverflow, onTitleSave } = props;
-  const { readOnly, hasLevel1Warning, reviewVisible, composing, onToggleComposer } = props;
+  const { readOnly, hasLevel1Warning, reviewVisible, onComment } = props;
   return (
     <header className="flex items-center gap-2 border-b border-gray-200 px-3 py-2">
       <button
@@ -211,7 +208,7 @@ function HeaderRow(props: HeaderRowProps) {
       <HeaderTitle title={title} onTitleSave={readOnly ? undefined : onTitleSave} />
       {hasLevel1Warning && <Level1Badge />}
       <HeaderStatus wordCount={wordCount} saveStatus={saveStatus} />
-      {reviewVisible && <SectionCommentButton composing={composing} onClick={onToggleComposer} />}
+      {reviewVisible && <SectionCommentButton onClick={onComment} />}
       {!readOnly && (
         <button
           type="button"
@@ -223,23 +220,6 @@ function HeaderRow(props: HeaderRowProps) {
         </button>
       )}
     </header>
-  );
-}
-
-/** Inline composer anchored to the whole block file. */
-function SectionComposer({
-  file,
-  onAdd,
-  onCancel,
-}: {
-  file: string;
-  onAdd: (input: DraftItemInput) => void;
-  onCancel: () => void;
-}) {
-  return (
-    <div className="border-b border-gray-200 px-3 py-2">
-      <ReviewComposer anchor={{ file }} onAdd={onAdd} onCancel={onCancel} />
-    </div>
   );
 }
 
@@ -261,16 +241,11 @@ export function BlockHeader({
 }: BlockHeaderProps) {
   const readOnly = useReadOnly();
   const review = useOptionalReview();
-  const [composing, setComposing] = useState(false);
   const hasLevel1Warning = useSyncExternalStore(
     subscribeLevel1Warning,
     () => level1Warnings.get(short) ?? false,
     () => false,
   );
-  const add = (input: DraftItemInput): void => {
-    review?.addItem(input);
-    setComposing(false);
-  };
   return (
     <div data-testid="block-header-shell">
       <HeaderRow
@@ -284,16 +259,10 @@ export function BlockHeader({
         readOnly={readOnly}
         hasLevel1Warning={hasLevel1Warning}
         reviewVisible={review !== null}
-        composing={composing}
-        onToggleComposer={() => setComposing((open) => !open)}
+        onComment={() =>
+          requestComment({ file: `blocks/${blockFileName(short)}`, anchor: null, fallback: false })
+        }
       />
-      {review !== null && composing && (
-        <SectionComposer
-          file={`blocks/${blockFileName(short)}`}
-          onAdd={add}
-          onCancel={() => setComposing(false)}
-        />
-      )}
     </div>
   );
 }
