@@ -13,6 +13,7 @@ import { ReviewPanel } from '../review/ReviewPanel';
 import type { ReviewSaveDeps } from '../review/save-review';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
 import { ReviewSaveBar } from '../review/ReviewSaveBar';
+import { SuggestingTag } from '../review/SuggestingTag';
 import { ThreadPopover } from '../review/ThreadPopover';
 import type { ViewThread } from '../review/thread-view';
 import type { UseReviewResult } from '../review/use-review';
@@ -249,21 +250,20 @@ function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
  * @param props - See {@link ManuscriptViewProps}.
  * @returns The manuscript-view surface.
  */
-export function ManuscriptView({
-  workspace,
-  dir,
-  projectKey,
-  readOnly = false,
-  reviewLogin = '',
-  reviewCanPush = false,
-  reviewStorage = BROWSER_DRAFT_STORAGE,
-  reviewScope = projectKey,
-  reviewBase = '',
-  reviewSaveDeps,
-  reviewSaveBar = true,
-  onReviewUnsavedChange,
-}: ManuscriptViewProps) {
+export function ManuscriptView(props: ManuscriptViewProps) {
+  const {
+    workspace,
+    dir,
+    readOnly = false,
+    reviewLogin = '',
+    reviewCanPush = false,
+    reviewStorage = BROWSER_DRAFT_STORAGE,
+    reviewScope = props.projectKey,
+    reviewBase = '',
+    reviewSaveDeps,
+  } = props;
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const { mode } = useEditorMode();
   useFocusScrollGuard(scrollContainerRef);
   // Formatting commands target the most recently focused block editor.
   const commands = useEditorCommands('wysiwyg', () => null);
@@ -278,21 +278,15 @@ export function ManuscriptView({
       base={reviewBase}
       {...(reviewSaveDeps !== undefined ? { saveDeps: reviewSaveDeps } : {})}
     >
-      <div className="manuscript-editor" data-testid="manuscript-view">
+      <div
+        className={mode === 'suggesting' ? 'manuscript-editor od-suggesting' : 'manuscript-editor'}
+        data-testid="manuscript-view"
+      >
         {!readOnly && <EditorToolbars commands={commands} />}
         <ScrollContainer innerRef={scrollContainerRef}>
-          <ManuscriptContent
-            workspace={workspace}
-            dir={dir}
-            projectKey={projectKey}
-            readOnly={readOnly}
-            reviewLogin={reviewLogin}
-            reviewCanPush={reviewCanPush}
-            reviewSaveBar={reviewSaveBar}
-            {...(onReviewUnsavedChange !== undefined ? { onReviewUnsavedChange } : {})}
-            editorFocusRef={scrollContainerRef}
-          />
+          <ManuscriptContent {...props} editorFocusRef={scrollContainerRef} />
         </ScrollContainer>
+        <SuggestingTag />
       </div>
     </ReviewProvider>
   );

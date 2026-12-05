@@ -14,6 +14,8 @@
   --od-thread-tint-active: rgba(245, 158, 11, 0.24);
   --od-thread-anchor: #b45309;
   --od-thread-outdated: rgba(146, 64, 14, 0.7);
+  --od-suggesting: #16a34a;
+  --od-suggesting-edge: rgba(22, 163, 74, 0.55);
 }
 
 .od-thread {
@@ -57,4 +59,16 @@
 
 .od-thread-caret.od-thread--outdated {
   background-color: var(--od-thread-outdated);
+}
+
+/* Suggesting mode: green text caret and a green edge on the reading column. */
+.od-suggesting,
+.od-suggesting .ProseMirror,
+.od-suggesting [contenteditable='true'] {
+  caret-color: var(--od-suggesting);
+}
+
+.od-suggesting .reading-column {
+  border-left: 3px solid var(--od-suggesting-edge);
+  padding-left: 0.75rem;
 }
