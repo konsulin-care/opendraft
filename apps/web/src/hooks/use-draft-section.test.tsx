@@ -149,6 +149,8 @@ describe('useDraftSection dialogs', () => {
   it('opens the send dialog from the primary action of a draft', async () => {
     render(<Section {...makeInput(DRAFT, makeDeps())} />);
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(screen.getByText('Review your changes')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByRole('dialog', { name: 'Submit' })).toBeInTheDocument();
     expect(screen.getByText('What did you change?')).toBeInTheDocument();
   });
@@ -182,6 +184,7 @@ describe('useDraftSection send dialog', () => {
     const deps = makeDeps();
     render(<Section {...makeInput(DRAFT, deps)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     const dialog = await screen.findByRole('dialog', { name: 'Submit' });
     fireEvent.change(screen.getByLabelText('What did you change?'), { target: { value: 'Fix the abstract' } });
     const submit = within(dialog).getByRole('button', { name: 'Submit' });
@@ -265,6 +268,7 @@ describe('useDraftSection review flush on send', () => {
     });
     render(<Section {...makeInput(DRAFT, deps)} workspace={workspace} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     const dialog = await screen.findByRole('dialog', { name: 'Submit' });
     fireEvent.change(screen.getByLabelText('What did you change?'), { target: { value: 'Fix the abstract' } });
     const submit = within(dialog).getByRole('button', { name: 'Submit' });
@@ -284,6 +288,7 @@ describe('useDraftSection review flush on send', () => {
     });
     render(<Section {...makeInput(DRAFT, deps)} workspace={workspace} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Send update' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     const dialog = await screen.findByRole('dialog', { name: 'Send update' });
     const send = within(dialog).getByRole('button', { name: 'Send update' });
     await waitFor(() => expect(send).toBeEnabled());
