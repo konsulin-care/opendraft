@@ -178,7 +178,7 @@ describe('BlockBody review decorations', () => {
 });
 
 describe('BlockBody review suggestion decorations', () => {
-  it('renders typed Suggesting-mode text in an od-suggest-ins widget', async () => {
+  it('renders typed Suggesting-mode text in an od-suggest-ins highlight', async () => {
     await mountReviewBody(false);
     await waitForSurface();
     await act(async () => setEditorMode('suggesting'));
@@ -186,17 +186,17 @@ describe('BlockBody review suggestion decorations', () => {
     await act(async () => typeAtEnd('X'));
 
     await waitFor(() => {
-      const widget = document.querySelector(
+      const highlight = document.querySelector(
         '[data-testid="block-body-editor"] .ProseMirror .od-suggest-ins',
       );
-      expect(widget).not.toBeNull();
-      expect(widget).toHaveTextContent('X');
+      expect(highlight).not.toBeNull();
+      expect(highlight).toHaveTextContent('X');
     }, { timeout: 10000 });
 
     const editor = getActiveBlockEditor();
     if (editor === undefined) throw new Error('no block editor registered');
     editor.action((ctx) => {
-      expect(ctx.get(editorViewCtx).state.doc.textContent).not.toContain('X');
+      expect(ctx.get(editorViewCtx).state.doc.textContent).toContain('X');
     });
   }, 20000);
 });

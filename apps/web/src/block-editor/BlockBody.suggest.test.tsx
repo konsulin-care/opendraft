@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * BlockBody Suggesting-mode tests: typed text becomes a draft suggestion
- * without changing the block file, Mod+Alt+S flips the shared mode, and
- * Mod+Z undoes the last draft suggestion change.
+ * BlockBody Suggesting-mode tests: typed text paints in the editor inside an
+ * `od-suggest-ins` highlight before any timer runs, flushes into one open draft
+ * suggestion after the idle delay without writing the block file, and Mod+Alt+S
+ * flips the shared mode.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
@@ -100,31 +101,16 @@ function withView(run: (view: EditorView) => void): void {
   editor.action((ctx) => run(ctx.get(editorViewCtx)));
 }
 
-/** Editor position just after the last character of a text run. */
-function endOfText(view: EditorView, text: string): number {
-  let found = -1;
-  view.state.doc.descendants((node, pos) => {
-    if (found >= 0 || !node.isText) return true;
-    const index = (node.text ?? '').indexOf(text);
-    if (index >= 0) found = pos + index + text.length;
-    return true;
-  });
-  if (found < 0) throw new Error(`text not found: ${text}`);
-  return found;
-}
-
 /** Type one character at the end of the fixture paragraph. */
-function typeAt(view: EditorView, char: string): void {
-  const at = endOfText(view, 'Body text.');
-  view.someProp('handleTextInput', (handler) =>
-    handler(view, at, at, char, () => view.state.tr),
-  );
+function typeChar(view: EditorView, char: string): void {
+  const at = view.state.doc.content.size - 1;
+  view.someProp('handleTextInput', (handler) => handler(view, at, at, char, () => view.state.tr));
 }
 
 /** Type one character at the end of the fixture paragraph. */
 function typeAtEnd(char: string): void {
   act(() => {
-    withView((view) => typeAt(view, char));
+    withView((view) => typeChar(view, char));
   });
 }
 
@@ -152,17 +138,27 @@ function surface(): HTMLElement {
   return element;
 }
 
+/** Text currently painted inside `od-suggest-ins` highlights. */
+function insertedHighlightText(): string {
+  return [...document.querySelectorAll(
+    '[data-testid="block-body-editor"] .ProseMirror .od-suggest-ins',
+  )].map((node) => node.textContent ?? '').join('');
+}
+
 describe('BlockBody Suggesting mode', () => {
-  it('adds a draft suggestion and leaves the file text unchanged', async () => {
+  it('paints typed text immediately and flushes it as one suggestion', async () => {
     const { ws, path } = await mountSuggestBody();
     await act(async () => setEditorMode('suggesting'));
     await waitFor(() => expect(probeMode).toBe('suggesting'));
 
-    typeAtEnd('X');
+    for (const char of [...'This is']) typeAtEnd(char);
+
+    expect(insertedHighlightText()).toBe('This is');
+    withView((view) => expect(view.state.doc.textContent).toContain('This is'));
 
     await waitFor(() => {
       expect(suggestions()).toHaveLength(1);
-      expect(suggestions()[0]).toMatchObject({ kind: 'suggestion', replace: 'X' });
+      expect(suggestions()[0]).toMatchObject({ kind: 'suggestion', replace: 'This is' });
     });
     expect(await ws.readFile(path)).toBe(RAW);
   }, 20000);
@@ -177,19 +173,6 @@ describe('BlockBody Suggesting mode', () => {
     pressKey({ key: 's', code: 'KeyS', metaKey: true, altKey: true });
     await waitFor(() => expect(probeMode).toBe('editing'));
   }, 20000);
-
-  it('undoes the last suggestion change with Mod+Z in Suggesting mode', async () => {
-    await mountSuggestBody();
-    await act(async () => setEditorMode('suggesting'));
-    await waitFor(() => expect(probeMode).toBe('suggesting'));
-
-    typeAtEnd('X');
-    typeAtEnd('Y');
-    await waitFor(() => expect(suggestions()[0]?.replace).toBe('YX'));
-
-    pressKey({ key: 'z', code: 'KeyZ', metaKey: true });
-    await waitFor(() => expect(suggestions()[0]?.replace).toBe('X'));
-  }, 20000);
 });
 
 describe('BlockBody read-only Suggesting mode', () => {
@@ -203,9 +186,12 @@ describe('BlockBody read-only Suggesting mode', () => {
 
     typeAtEnd('X');
 
-    await waitFor(() => expect(suggestions()).toHaveLength(1));
-    expect(suggestions()[0]).toMatchObject({ kind: 'suggestion', replace: 'X' });
-    withView((view) => expect(view.state.doc.textContent).not.toContain('X'));
+    expect(insertedHighlightText()).toBe('X');
+    await waitFor(() => {
+      expect(suggestions()).toHaveLength(1);
+      expect(suggestions()[0]).toMatchObject({ kind: 'suggestion', replace: 'X' });
+    });
+    withView((view) => expect(view.state.doc.textContent).toContain('X'));
     expect(await ws.readFile(path)).toBe(RAW);
   }, 20000);
 

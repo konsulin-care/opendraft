@@ -1,4 +1,4 @@
-/** Review decorations, comment action and Suggesting edits for one block body. */
+/** Review decorations, comment action and Suggesting sessions for one block body. */
 
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
@@ -7,7 +7,7 @@ import { editorViewCtx } from '@milkdown/kit/core';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import type { EditorView } from '@milkdown/kit/prose/view';
-import type { CapturedAnchor } from '@opendraft/review';
+import type { CapturedAnchor, Thread } from '@opendraft/review';
 import { captureRange, createActiveGutterPlugin, docRanges, flushRanges } from './active-gutter';
 import type { CaptureSource, ReviewRawRange } from './active-gutter';
 import { rawRanges, splitBlock, flushSuggestions, suggestionPositions, suggestionRawRanges } from './block-ranges';
@@ -21,11 +21,11 @@ import { createPendingHighlightPlugin, usePendingHighlight } from './pending-hig
 import { useReviewContext } from './review-context';
 import { createReviewPlugin } from './review-decorations';
 import { requestComment } from './review-sidebar-store';
-import { captureEdit } from './suggest-capture';
-import { authorOfItemId, coalesceEdit } from './suggest-coalesce';
-import type { CoalesceEdit, CoalesceItem } from './suggest-coalesce';
+import { authorOfItemId } from './suggest-coalesce';
+import type { CoalesceItem } from './suggest-coalesce';
 import { createSuggestPlugin } from './suggest-plugin';
-import type { SuggestEdit } from './suggest-plugin';
+import { createSuggestSession } from './suggest-session';
+import { createSuggestTrackPlugin } from './suggest-track';
 
 const reviewKey = new PluginKey('od-block-review');
 const suggestKey = new PluginKey('od-block-suggest');
@@ -68,88 +68,31 @@ function syncView(sync: ReviewSync, view: EditorView): void {
   sync.setAnchor(anchor);
 }
 
-/** Fields of a draft item that Suggesting mode mutates. */
-const SUGGESTION_FIELDS = ['start', 'end', 'exact', 'prefix', 'suffix', 'replace', 'comment', 'base'] as const;
-type ItemSnapshot = Record<string, unknown>;
-interface SuggestHistoryEntry { kind: 'add' | 'update'; id: string; snapshot?: ItemSnapshot; }
+/** Mutable Suggesting state shared with the installed plugins. */
 interface SuggestRuntime {
   enabled: boolean; mode: EditorMode; body: string; rawText: string; file: string; login: string;
-  items: CoalesceItem[]; history: SuggestHistoryEntry[];
-  addItem: (input: DraftItemInput) => unknown; bump: (id: string) => void;
+  threads: readonly Thread[];
+  addItem: (input: DraftItemInput) => unknown;
+  updateItem: (id: string, patch: Partial<DraftItemInput>) => unknown;
+  removeItem: (id: string) => unknown;
   toggleMode: () => void; onBlocked: () => void;
 }
 function createSuggestRuntime(): SuggestRuntime {
   return {
     enabled: false, mode: 'editing', body: '', rawText: '', file: '', login: '',
-    items: [], history: [], addItem: () => undefined, bump: () => undefined,
-    toggleMode: () => undefined, onBlocked: () => undefined,
+    threads: [], addItem: () => undefined, updateItem: () => undefined,
+    removeItem: () => undefined, toggleMode: () => undefined, onBlocked: () => undefined,
   };
 }
-function snapshotOf(item: Record<string, unknown>): ItemSnapshot {
-  const snapshot: ItemSnapshot = {};
-  for (const field of SUGGESTION_FIELDS) if (item[field] !== undefined) snapshot[field] = item[field];
-  return snapshot;
+/** The viewer's own open suggestions of this file, as coalescing items. */
+function ownItemsOf(runtime: SuggestRuntime): CoalesceItem[] {
+  if (runtime.login === '') return [];
+  return runtime.threads.filter((thread) => thread.file === runtime.file
+    && thread.kind === 'suggestion'
+    && thread.state === 'open'
+    && thread.author === runtime.login);
 }
-function captureRaw(runtime: SuggestRuntime, edit: SuggestEdit, view: EditorView): CoalesceEdit | null {
-  if (runtime.rawText === '' || runtime.body === '') return null;
-  try {
-    const captured = captureEdit({
-      doc: view.state.doc, body: runtime.body, rawText: runtime.rawText,
-      from: edit.from, to: edit.to, text: edit.text, storedMarks: view.state.storedMarks,
-    });
-    return {
-      start: captured.start, end: captured.end, exact: captured.exact, file: runtime.file,
-      prefix: captured.prefix, suffix: captured.suffix, replace: captured.replace,
-    };
-  } catch {
-    runtime.onBlocked();
-    return null;
-  }
-}
-function addSuggestion(runtime: SuggestRuntime, raw: CoalesceEdit): void {
-  const item = runtime.addItem({
-    file: runtime.file, start: raw.start, end: raw.end, replace: raw.replace,
-    ...(raw.exact !== undefined ? { exact: raw.exact } : {}),
-    ...(raw.prefix !== undefined ? { prefix: raw.prefix } : {}),
-    ...(raw.suffix !== undefined ? { suffix: raw.suffix } : {}),
-  });
-  if (item === null || typeof item !== 'object') return;
-  const entry = item as CoalesceItem;
-  if (typeof entry.id !== 'string') return;
-  runtime.login = authorOfItemId(entry.id);
-  runtime.items.push(entry);
-  runtime.history.push({ kind: 'add', id: entry.id });
-}
-function applySuggestion(runtime: SuggestRuntime, view: EditorView, edit: SuggestEdit): void {
-  const raw = captureRaw(runtime, edit, view);
-  if (raw === null) return;
-  const result = coalesceEdit(runtime.items, runtime.login, raw);
-  if (result.kind === 'add') {
-    addSuggestion(runtime, raw);
-    return;
-  }
-  const item = runtime.items.find((entry) => entry.id === result.id) as
-    | (CoalesceItem & Record<string, unknown>) | undefined;
-  if (item === undefined) return;
-  runtime.history.push({ kind: 'update', id: result.id, snapshot: snapshotOf(item) });
-  Object.assign(item, result.patch);
-  runtime.bump(result.id);
-}
-function undoSuggestion(runtime: SuggestRuntime): boolean {
-  const entry = runtime.history.pop();
-  if (entry === undefined) return false;
-  const item = runtime.items.find((candidate) => candidate.id === entry.id) as
-    | (CoalesceItem & Record<string, unknown>) | undefined;
-  if (item === undefined) return false;
-  for (const field of SUGGESTION_FIELDS) delete item[field];
-  if (entry.kind === 'update' && entry.snapshot !== undefined) Object.assign(item, entry.snapshot);
-  else {
-    item.comment = '';
-    runtime.items = runtime.items.filter((candidate) => candidate.id !== entry.id);
-  }
-  runtime.bump(entry.id);
-  return true;
-}
+/** Plugin that keeps Mod+Alt+S toggling the shared editor mode. */
 function suggestKeysPlugin(runtimeRef: RefObject<SuggestRuntime>): Plugin {
   return new Plugin({
     key: suggestKey,
@@ -159,9 +102,7 @@ function suggestKeysPlugin(runtimeRef: RefObject<SuggestRuntime>): Plugin {
         if (!runtime.enabled) return false;
         const mod = event.metaKey || event.ctrlKey;
         if (mod && event.altKey && event.key.toLowerCase() === 's') { runtime.toggleMode(); return true; }
-        if (runtime.mode !== 'suggesting' || !mod || event.altKey) return false;
-        if (event.key.toLowerCase() !== 'z') return false;
-        return undoSuggestion(runtime);
+        return false;
       },
     },
   });
@@ -221,7 +162,6 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
           targetPlugin(syncRef),
           createSuggestPlugin({
             isSuggesting: () => suggestRef.current.enabled && suggestRef.current.mode === 'suggesting',
-            onEdit: (edit: SuggestEdit) => applySuggestion(suggestRef.current, view, edit),
             onBlocked: () => suggestRef.current.onBlocked(),
           }),
           suggestKeysPlugin(suggestRef),
@@ -246,6 +186,65 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
     });
   }, [key, ready, editorRef, syncRef]);
 }
+/** Install the change tracker and flush session while Suggesting, then remove both. */
+function useSuggestSession(options: {
+  ready: boolean; mode: EditorMode; editorRef: RefObject<Editor | null>;
+  suggestRef: RefObject<SuggestRuntime>;
+}): void {
+  const { ready, mode, editorRef, suggestRef } = options;
+  useEffect(() => {
+    if (!ready || mode !== 'suggesting') return undefined;
+    const editor = editorRef.current;
+    if (editor === null) return undefined;
+    const view = editor.action((ctx) => ctx.get(editorViewCtx));
+    const runtime = suggestRef.current;
+    const session = createSuggestSession({
+      file: runtime.file,
+      getBody: () => suggestRef.current.body,
+      getRawText: () => suggestRef.current.rawText,
+      getOwnItems: () => ownItemsOf(suggestRef.current),
+      addItem: (input) => {
+        const item = suggestRef.current.addItem(input);
+        const id = (item as { id?: unknown } | undefined)?.id;
+        if (typeof id === 'string') suggestRef.current.login = authorOfItemId(id);
+        return item;
+      },
+      updateItem: (id, patch) => suggestRef.current.updateItem(id, patch),
+      removeItem: (id) => suggestRef.current.removeItem(id),
+    });
+    const trackPlugin = createSuggestTrackPlugin(view.state.doc);
+    const flushPlugin = session.plugin;
+    view.updateState(view.state.reconfigure({
+      plugins: [...view.state.plugins, trackPlugin, flushPlugin],
+    }));
+    return () => {
+      session.dispose();
+      if (view.isDestroyed) return;
+      view.updateState(view.state.reconfigure({
+        plugins: view.state.plugins.filter(
+          (plugin) => plugin !== trackPlugin && plugin !== flushPlugin),
+      }));
+    };
+  }, [ready, mode, editorRef, suggestRef]);
+}
+/** Register the comment command handler on the block editor's view. */
+function useCommentHandler(options: {
+  ready: boolean; editorRef: RefObject<Editor | null>; syncRef: RefObject<ReviewSync>;
+}): void {
+  const { ready, editorRef, syncRef } = options;
+  useEffect(() => {
+    if (!ready) return undefined;
+    const editor = editorRef.current;
+    if (editor === null) return undefined;
+    const view = editor.action((ctx) => ctx.get(editorViewCtx));
+    return registerCommentHandler(view, () => {
+      const sync = syncRef.current;
+      syncView(sync, view);
+      const { from, to } = view.state.selection;
+      publishPending(sync.file, sync.anchor, { from, to });
+    });
+  }, [ready, editorRef, syncRef]);
+}
 
 /** Wire review, the comment action and Suggesting edits into one block body. See {@link UseBlockReviewOptions}. */
 export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewResult {
@@ -262,36 +261,30 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   const ranges = useMemo(
     () => (rawText === null || !showComments ? [] : rawRanges(threads, file, rawText)),
     [threads, file, rawText, showComments]);
-  const suggestions = useMemo(
-    () => (rawText === null ? [] : suggestionRawRanges(threads, file, rawText, viewer)),
-    [threads, file, rawText, viewer]);
+  const suggestions = useMemo(() => {
+    if (rawText === null) return [];
+    const all = suggestionRawRanges(threads, file, rawText, viewer);
+    return mode === 'suggesting' ? all.filter((range) => !range.own) : all;
+  }, [threads, file, rawText, viewer, mode]);
   const syncRef = useReviewSync({ split, rawText, file, ranges, suggestions, setAnchor });
   runtime.enabled = review !== null && rawText !== null && split !== null && split.body !== '';
   runtime.mode = mode;
   runtime.body = split?.body ?? '';
   runtime.rawText = rawText ?? '';
   runtime.file = file;
+  runtime.threads = threads;
   runtime.addItem = (input) => review?.addItem(input);
-  runtime.bump = (id) => { void review?.stageDecision(id, null); };
+  runtime.updateItem = (id, patch) => review?.updateItem(id, patch);
+  runtime.removeItem = (id) => review?.removeItem(id);
   runtime.toggleMode = toggleMode;
   runtime.onBlocked = () => setBlocked(true);
   const key = ranges.map((range) => `${range.threadId}:${range.start}:${range.end}`).join('|')
-    + suggestions.map((range) => `~${range.threadId}:${range.start}:${range.end}:${range.own}`).join('|');
+    + suggestions.map((range) => `~${range.threadId}:${range.start}:${range.end}:${range.own}:${range.replace}`).join('|')
+    + (mode === 'suggesting' ? '|suggesting' : '');
   useReviewPlugin({ ready, editorRef, syncRef, suggestRef, key });
+  useSuggestSession({ ready, mode, editorRef, suggestRef });
   usePendingHighlight({ ready, editorRef, file });
-  useEffect(() => {
-    if (!ready) return undefined;
-    const editor = editorRef.current;
-    if (editor === null) return undefined;
-    const view = editor.action((ctx) => ctx.get(editorViewCtx));
-    return registerCommentHandler(view, () => {
-      const sync = syncRef.current;
-      syncView(sync, view);
-      const { from, to } = view.state.selection;
-      const anchor = sync.anchor;
-      publishPending(sync.file, anchor, { from, to });
-    });
-  }, [ready, editorRef, syncRef]);
+  useCommentHandler({ ready, editorRef, syncRef });
   const hint = blocked ? createElement('div', { 'data-testid': 'block-suggest-hint' }, 'Use a comment for this edit.') : null;
   return { ui: hint };
 }

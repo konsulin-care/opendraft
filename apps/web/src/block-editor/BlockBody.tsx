@@ -275,7 +275,7 @@ export function BlockBody(props: BlockBodyProps) {
     readOnly: editorReadOnly, diff: diffText !== null,
   });
   const joinedSaver = useBodySaver({
-    ws, path, file: fileName, readOnly: readOnly || diffText !== null,
+    ws, path, file: fileName, readOnly: readOnly || diffText !== null || mode === 'suggesting',
     headingRef, onWordCountRef, crossrefsRef, onSaveStatus,
   });
   useBodyFlush(short, joinedSaver);
