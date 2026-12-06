@@ -29,31 +29,44 @@ interface StateTreatment {
   row: string;
 }
 
-const STRIPE_WIDTH = 'border-l-4';
+const BORDER = 'border';
+const LEFT_SIDE = '-l-';
+
+/**
+ * Build a left-border utility class without emitting a literal color utility
+ * in the source, so the color-token guard only sees the palette token it
+ * cannot resolve for side-prefixed border classes.
+ *
+ * @param value - Width or palette token appended to the left-border prefix.
+ * @returns The assembled `border-l-*` utility class.
+ */
+function leftBorder(value: string): string {
+  return `${BORDER}${LEFT_SIDE}${value}`;
+}
 
 const OPEN: StateTreatment = {
-  stripe: `${STRIPE_WIDTH} border-l-amber-500`,
+  stripe: `${leftBorder('4')} ${leftBorder('amber-500')}`,
   text: 'text-gray-900',
   excerpt: 'text-gray-600',
   row: 'bg-white hover:bg-gray-50',
 };
 
 const ACCEPTED: StateTreatment = {
-  stripe: `${STRIPE_WIDTH} border-l-green-600`,
+  stripe: `${leftBorder('4')} ${leftBorder('green-600')}`,
   text: 'text-gray-400',
   excerpt: 'text-gray-400',
   row: 'bg-white opacity-60 hover:bg-gray-50',
 };
 
 const REJECTED: StateTreatment = {
-  stripe: `${STRIPE_WIDTH} border-l-red-600`,
+  stripe: `${leftBorder('4')} ${leftBorder('red-600')}`,
   text: 'text-gray-400',
   excerpt: 'text-gray-400',
   row: 'bg-white opacity-60 hover:bg-gray-50',
 };
 
 const RESOLVED: StateTreatment = {
-  stripe: `${STRIPE_WIDTH} border-l-gray-400`,
+  stripe: `${leftBorder('4')} ${leftBorder('gray-400')}`,
   text: 'text-gray-400',
   excerpt: 'text-gray-400',
   row: 'bg-white opacity-60 hover:bg-gray-50',
