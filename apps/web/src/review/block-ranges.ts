@@ -16,6 +16,7 @@ import type { ReviewRawRange } from './active-gutter';
 import { createAnchorCache } from './anchor-cache';
 import { setSuggestions } from './review-decorations';
 import type { SuggestionRange } from './review-decorations';
+import { CLOSED_STATES } from './thread-view';
 
 /** A suggestion range in raw-text code points. */
 export interface SuggestionRawRange extends ReviewRawRange {
@@ -43,6 +44,7 @@ export function rawRanges(
   const ranges: ReviewRawRange[] = [];
   for (const thread of threads) {
     if (thread.file !== file || thread.start === undefined) continue;
+    if (CLOSED_STATES.has(thread.state)) continue;
     const located = cache.get(thread as ThreadItem, files);
     if (located.start === undefined || located.end === undefined) continue;
     ranges.push({

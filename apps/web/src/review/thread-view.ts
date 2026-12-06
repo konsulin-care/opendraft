@@ -64,7 +64,8 @@ export interface ThreadView {
 /** Key of the group that collects threads without a block anchor. */
 export const GENERAL_GROUP = 'general';
 
-const CLOSED_STATES: ReadonlySet<ThreadState> = new Set<ThreadState>([
+/** Thread states that count as closed across review surfaces. */
+export const CLOSED_STATES: ReadonlySet<ThreadState> = new Set<ThreadState>([
   'resolved',
   'accepted',
   'rejected',

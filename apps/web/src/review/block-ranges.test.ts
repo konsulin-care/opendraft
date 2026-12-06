@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { toCodePoints } from '@opendraft/review';
 import type { Thread } from '@opendraft/review';
 
-import { suggestionRawRanges } from './block-ranges';
+import { rawRanges, suggestionRawRanges } from './block-ranges';
 
 /** Block file of the fixture body. */
 const FILE = 'blocks/methods.qmd';
@@ -37,6 +37,29 @@ function thread(overrides: Partial<Thread> = {}): Thread {
     ...overrides,
   };
 }
+
+describe('rawRanges', () => {
+  it('returns no range for rejected, accepted and resolved threads', () => {
+    const threads = [
+      thread({ id: 'budi-rejected', state: 'rejected' }),
+      thread({ id: 'budi-accepted', state: 'accepted' }),
+      thread({ id: 'budi-resolved', state: 'resolved' }),
+    ];
+
+    expect(rawRanges(threads, FILE, RAW)).toEqual([]);
+  });
+
+  it('returns the heading-offset code-point range of an open comment thread', () => {
+    const ranges = rawRanges([thread({ id: 'budi-comment', kind: 'comment' })], FILE, RAW);
+
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0]).toMatchObject({
+      threadId: 'budi-comment',
+      start: QUOTE_START - HEADING_CP,
+      end: QUOTE_START + 4 - HEADING_CP,
+    });
+  });
+});
 
 describe('suggestionRawRanges', () => {
   it('returns the replace text and own=true for the viewer thread', () => {
