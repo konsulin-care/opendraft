@@ -59,12 +59,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/**
- * Mount Crepe the way a block body mounts and read its document and markdown.
- *
- * @param body - Block body markdown seeded into the editor.
- * @returns The parsed document and its serialized markdown.
- */
+/** Mount Crepe the way a block body mounts and read its document and markdown. */
 async function mountBody(
   body: string,
 ): Promise<{ doc: PmNode; markdown: string }> {
@@ -84,13 +79,7 @@ async function mountBody(
   }));
 }
 
-/**
- * Find the first text node whose text equals the given string.
- *
- * @param doc - Document to search.
- * @param text - Exact text node content.
- * @returns The node's editor position and text.
- */
+/** Find the first text node whose text equals the given string. */
 function textNode(doc: PmNode, text: string): { pos: number; text: string } {
   let found: { pos: number; text: string } | null = null;
   doc.descendants((node, pos) => {
@@ -177,11 +166,7 @@ interface ReconcileFixture {
   orphan: CoalesceItem;
 }
 
-/**
- * Mount a body and build the own items used by the reconciliation test.
- *
- * @returns The document, raw text, change ranges and both own items.
- */
+/** Mount a body and build the own items used by the reconciliation test. */
 async function reconcileFixture(): Promise<ReconcileFixture> {
   const { doc, markdown } = await mountBody('one two three');
   const rawText = `${HEADING}${markdown}`;
@@ -249,5 +234,60 @@ describe('planSuggestionFlush reconciliation', () => {
 
     expect(ops).toContainEqual({ kind: 'remove', id: 'me-c' });
     expect(ops).toHaveLength(3);
+  });
+});
+
+/** Mount "one two three" and return its document, markdown and raw text. */
+async function oneTwoThree(): Promise<{ doc: PmNode; markdown: string; rawText: string }> {
+  const { doc, markdown } = await mountBody('one two three');
+  return { doc, markdown, rawText: `${HEADING}${markdown}` };
+}
+
+describe('planSuggestionFlush contiguous edits', () => {
+  it('flushes abutting changes as one op spanning the whole edit', async () => {
+    const { doc, markdown, rawText } = await oneTwoThree();
+    const at = textNode(doc, 'one two three').pos + 'one '.length;
+    const start = cpIndexOf(rawText, 'two');
+    const changes = [
+      { fromA: at, toA: at + 3, insertedText: 'TWO' },
+      { fromA: at + 3, toA: at + 4, insertedText: '' },
+      { fromA: at + 4, toA: at + 4, insertedText: '!' },
+    ];
+
+    const ops = planSuggestionFlush({ baseDoc: doc, body: markdown, rawText, file: 'b.md', ownItems: [], changes });
+
+    expect(ops).toHaveLength(1);
+    const op = ops[0]!;
+    if (op.kind !== 'add') throw new Error(`Expected an add op, got ${op.kind}`);
+    expect(op.input).toMatchObject({ start, end: start + 4, replace: 'TWO!' });
+  });
+
+  it('patches an abutting own suggestion instead of adding a second item', async () => {
+    const { doc, markdown, rawText } = await oneTwoThree();
+    const at = textNode(doc, 'one two three').pos + 'one '.length;
+    const anchor = captureEdit({ doc, body: markdown, rawText, from: at, to: at + 3, text: 'TWO', storedMarks: null });
+    const own: CoalesceItem = { id: 'me-b', file: 'b.md', ...anchor };
+    const changes = [
+      { fromA: at, toA: at + 3, insertedText: 'TW' },
+      { fromA: at + 3, toA: at + 3, insertedText: 'O!' },
+    ];
+
+    const ops = planSuggestionFlush({ baseDoc: doc, body: markdown, rawText, file: 'b.md', ownItems: [own], changes });
+
+    expect(ops).toEqual([{ kind: 'update', id: 'me-b', patch: { replace: 'TWO!' } }]);
+  });
+
+  it('keeps changes separated by untouched text as two add ops', async () => {
+    const { doc, markdown, rawText } = await oneTwoThree();
+    const node = textNode(doc, 'one two three');
+    const far = node.pos + node.text.indexOf('three');
+    const changes = [
+      { fromA: node.pos, toA: node.pos + 3, insertedText: 'ONE' },
+      { fromA: far, toA: far + 5, insertedText: 'THREE' },
+    ];
+
+    const ops = planSuggestionFlush({ baseDoc: doc, body: markdown, rawText, file: 'b.md', ownItems: [], changes });
+
+    expect(ops.map((op) => (op.kind === 'add' ? op.input.replace : op.kind))).toEqual(['ONE', 'THREE']);
   });
 });

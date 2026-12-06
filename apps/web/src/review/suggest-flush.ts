@@ -204,6 +204,29 @@ function captureChange(
 }
 
 /**
+ * Count the merged changes of one tracked change list.
+ *
+ * One contiguous edit reaches the flush as several change set hunks, so
+ * abutting changes fold into a single change spanning the whole edit.
+ *
+ * @param changes - Tracked changes in document order.
+ * @returns One change per contiguous run.
+ */
+function mergeChanges(changes: readonly FlushChange[]): FlushChange[] {
+  const merged: FlushChange[] = [];
+  for (const change of changes) {
+    const last = merged[merged.length - 1];
+    if (last === undefined || change.fromA !== last.toA) {
+      merged.push({ ...change });
+      continue;
+    }
+    last.toA = change.toA;
+    last.insertedText += change.insertedText;
+  }
+  return merged;
+}
+
+/**
  * Translate tracked changes into draft-store operations.
  *
  * Each change becomes a raw anchor through `captureEdit`. A change that cannot
@@ -224,7 +247,7 @@ export function planSuggestionFlush(
   const used = new Set<number>();
   const matchedIds = new Set<string>();
 
-  for (const change of changes) {
+  for (const change of mergeChanges(changes)) {
     const captured = captureChange(change, context);
     if (!captured) continue;
     const index = findMatch({
