@@ -9,10 +9,14 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
 import { ThreadCard } from './ThreadCard';
+import type { ReviewerSession } from './author-avatar';
 import type { ViewThread } from './thread-view';
 
 /** Base commit SHA shared by fixtures. */
 const BASE = 'a'.repeat(40);
+
+/** Signed-in reviewer used by identity fixtures. */
+const REVIEWER: ReviewerSession = { login: 'octocat', id: 583231, name: 'The Octocat' };
 
 /** Fields a fixture may override. */
 interface ThreadSpec {
@@ -71,7 +75,7 @@ describe('ThreadCard content', () => {
     expect(screen.getByTestId('thread-replace')).toHaveTextContent('the new sentence');
     expect(screen.getByText('Please tighten this.')).toBeInTheDocument();
     expect(screen.getByText('Good point.')).toBeInTheDocument();
-    expect(screen.getByTestId('thread-state')).toHaveTextContent('open');
+    expect(screen.queryByTestId('thread-state')).not.toBeInTheDocument();
   });
 
   it('renders no quote for an insertion suggestion and shows the replacement', () => {
@@ -100,6 +104,51 @@ describe('ThreadCard content', () => {
     expect(replace).toHaveClass('bg-green-50', 'text-green-800', 'border-green-700');
     expect(replace).not.toHaveClass('bg-green-700');
     expect(replace).not.toHaveClass('text-white');
+  });
+});
+
+describe('ThreadCard identity and state', () => {
+  it('shows the reviewer avatar and display name without the state badge', () => {
+    render(
+      <ThreadCard
+        thread={thread({ author: 'octocat', comment: 'Fix the typo' })}
+        viewer="octocat"
+        canPush
+        reviewer={REVIEWER}
+      />,
+    );
+
+    expect(screen.getByTestId('thread-author')).toHaveTextContent('The Octocat');
+    expect(screen.getByRole('img', { name: 'The Octocat' })).toHaveAttribute(
+      'src',
+      'https://avatars.githubusercontent.com/u/583231?s=24',
+    );
+    expect(screen.queryByTestId('thread-state')).not.toBeInTheDocument();
+  });
+
+  it('exposes the state and state stripe on the card root', () => {
+    render(
+      <ThreadCard
+        thread={thread({ state: 'rejected', author: 'sari', comment: 'No' })}
+        viewer="budi"
+        canPush
+      />,
+    );
+
+    const card = screen.getByTestId('thread-card');
+    expect(card).toHaveAttribute('data-state', 'rejected');
+    expect(card.className).toMatch(/border-l-red-600/);
+    expect(card.className).toMatch(/opacity-60/);
+    expect(screen.getByTestId('thread-author').className).toMatch(/text-gray-400/);
+  });
+
+  it('keeps an open card active without the dimmed treatment', () => {
+    render(<ThreadCard thread={thread({ comment: 'Still open' })} viewer="budi" canPush />);
+
+    const card = screen.getByTestId('thread-card');
+    expect(card).toHaveAttribute('data-state', 'open');
+    expect(card.className).toMatch(/border-l-amber-500/);
+    expect(card.className).not.toMatch(/opacity-60/);
   });
 });
 

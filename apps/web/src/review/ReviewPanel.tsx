@@ -215,7 +215,8 @@ function PanelItem(props: {
       onClick={() => onSelect?.(thread.id, thread.file)}
     >
       {focused ? (
-        <ThreadCard thread={thread} viewer={me} canPush={canPush} onDecide={onDecide} />
+        <ThreadCard thread={thread} viewer={me} canPush={canPush} reviewer={reviewer}
+          onDecide={onDecide} />
       ) : (
         <CompactRow thread={thread} reviewer={reviewer} onFocus={onFocus} />
       )}

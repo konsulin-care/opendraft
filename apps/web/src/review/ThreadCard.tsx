@@ -11,6 +11,9 @@
 import { canDecide } from '@opendraft/review';
 import type { PolicyThread, ReviewDecision, ThreadReply } from '@opendraft/review';
 
+import { AuthorAvatar, authorLabel } from './author-avatar';
+import type { ReviewerSession } from './author-avatar';
+import { threadStateStyle } from './thread-state-style';
 import type { ViewThread } from './thread-view';
 
 /** Props for {@link ThreadCard}. */
@@ -21,6 +24,8 @@ export interface ThreadCardProps {
   viewer: string;
   /** Whether the viewer has push access to the repository. */
   canPush: boolean;
+  /** Signed-in reviewer supplying the viewer's display name and avatar. */
+  reviewer?: ReviewerSession | null;
   /** Called with the thread id and the decision the viewer staged. */
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
 }
@@ -29,8 +34,7 @@ export interface ThreadCardProps {
 export const OUTDATED_NOTICE = 'Text changed since this comment';
 
 const CARD = 'flex flex-col gap-3 rounded-md border border-outline p-4';
-const AUTHOR = 'text-sm font-medium text-black';
-const BADGE = 'rounded-full border border-gray-300 bg-gray-100 px-2 text-xs font-medium text-gray-700';
+const AUTHOR = 'truncate text-sm font-medium';
 const QUOTE =
   'whitespace-pre-wrap break-words rounded-sm border-l border-gray-300 bg-gray-50 px-2 py-1 font-serif text-sm text-gray-700';
 const DELETED = `${QUOTE} line-through decoration-red-600`;
@@ -198,18 +202,24 @@ function AnchorText({ thread }: { thread: ViewThread }) {
  * @param props - See {@link ThreadCardProps}.
  * @returns The thread card with its content and allowed decision actions.
  */
-export function ThreadCard({ thread, viewer, canPush, onDecide }: ThreadCardProps) {
+export function ThreadCard({ thread, viewer, canPush, reviewer = null, onDecide }: ThreadCardProps) {
   const decide = (decision: ReviewDecision): void => {
     onDecide?.(thread.id, decision);
   };
   const decisions = allowedDecisions(thread, viewer, canPush);
+  const style = threadStateStyle(thread.state);
 
   return (
-    <article data-testid="thread-card" className={CARD}>
-      <header className="flex items-center justify-between gap-2">
-        <span className={AUTHOR}>{thread.author}</span>
-        <span data-testid="thread-state" className={BADGE}>
-          {thread.state}
+    <article
+      data-testid="thread-card"
+      data-state={thread.state}
+      data-thread-state={thread.state}
+      className={`${CARD} ${style.row} ${style.stripe}`}
+    >
+      <header className="flex items-center gap-2">
+        <AuthorAvatar author={thread.author} session={reviewer} size={24} />
+        <span data-testid="thread-author" className={`${AUTHOR} ${style.text}`}>
+          {authorLabel(thread.author, reviewer)}
         </span>
       </header>
 
