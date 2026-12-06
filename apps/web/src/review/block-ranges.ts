@@ -32,7 +32,13 @@ export function splitBlock(rawText: string): { body: string; headingCp: number }
   return { body, headingCp: toCodePoints(rawText).length - toCodePoints(body).length };
 }
 
-/** Map the thread ranges of one block file into raw-text code points. */
+/**
+ * Map the comment thread ranges of one block file into raw-text code points.
+ *
+ * Only comment threads qualify: suggestions render through the suggestion
+ * decoration layer (struck text plus replacement text), never as a thread
+ * tint, a depth class or an insertion caret.
+ */
 export function rawRanges(
   threads: readonly Thread[],
   file: string,
@@ -44,6 +50,7 @@ export function rawRanges(
   const ranges: ReviewRawRange[] = [];
   for (const thread of threads) {
     if (thread.file !== file || thread.start === undefined) continue;
+    if (thread.kind !== 'comment') continue;
     if (CLOSED_STATES.has(thread.state)) continue;
     const located = cache.get(thread as ThreadItem, files);
     if (located.start === undefined || located.end === undefined) continue;

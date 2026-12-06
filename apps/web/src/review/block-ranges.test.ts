@@ -49,6 +49,10 @@ describe('rawRanges', () => {
     expect(rawRanges(threads, FILE, RAW)).toEqual([]);
   });
 
+  it('returns no range for an open suggestion thread', () => {
+    expect(rawRanges([thread()], FILE, RAW)).toEqual([]);
+  });
+
   it('returns the heading-offset code-point range of an open comment thread', () => {
     const ranges = rawRanges([thread({ id: 'budi-comment', kind: 'comment' })], FILE, RAW);
 

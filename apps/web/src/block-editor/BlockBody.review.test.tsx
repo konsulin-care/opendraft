@@ -16,7 +16,7 @@ import { captureAnchor, serializeSession, toCodePoints } from '@opendraft/review
 
 import { getActiveBlockEditor } from '../caret-mode-switch';
 import { triggerComment } from '../review/comment-command';
-import { createMemoryDraftStorage } from '../review/draft-store';
+import { createMemoryDraftStorage, reviewDraftStorageKey } from '../review/draft-store';
 import { setEditorMode } from '../review/editor-mode';
 import { ReviewProvider } from '../review/review-context';
 import {
@@ -43,23 +43,32 @@ const QUOTE_START = toCodePoints(RAW.slice(0, RAW.indexOf(QUOTE))).length;
 
 /** Session file holding one thread anchored on the quoted word. */
 const SESSION = serializeSession({
-  schema: 'opendraft/review@1',
-  base: BASE,
-  items: [
-    {
-      id: 'sari-7k2f',
-      file: `blocks/${FILE}`,
-      ...captureAnchor(RAW, QUOTE_START, QUOTE_START + QUOTE.length),
-      comment: 'Consider tightening this sentence.',
-      at: '2026-11-27T10:00:00Z',
-    },
-  ],
+  schema: 'opendraft/review@1', base: BASE,
+  items: [{ id: 'sari-7k2f', file: `blocks/${FILE}`, ...captureAnchor(RAW, QUOTE_START, QUOTE_START + QUOTE.length), comment: 'Consider tightening this sentence.', at: '2026-11-27T10:00:00Z' }],
 });
+
+/** Session file holding one open suggestion anchored on the quoted word. */
+const SUGGESTION_SESSION = serializeSession({
+  schema: 'opendraft/review@1', base: BASE,
+  items: [{ id: 'sari-9p4d', file: `blocks/${FILE}`, ...captureAnchor(RAW, QUOTE_START, QUOTE_START + QUOTE.length), replace: 'Revised wording', at: '2026-11-27T10:00:00Z' }],
+});
+
+/** Code-point offset of the word "text" in the raw block file. */
+const WORD_START = toCodePoints(RAW.slice(0, RAW.indexOf('text'))).length;
+
+/** Draft storage holding a newer own suggestion, so sari's one is not own. */
+async function budiDraftStorage() {
+  const storage = createMemoryDraftStorage();
+  const item = { id: 'budi-own002', file: `blocks/${FILE}`, ...captureAnchor(RAW, WORD_START, WORD_START + 4), replace: 'Revised text', at: '2026-11-27T11:00:00Z' };
+  await storage.set(reviewDraftStorageKey(DIR, DIR), JSON.stringify({ version: 1, items: [item], replies: [], decisions: [] }));
+  return storage;
+}
 
 beforeEach(() => {
   resetReviewSidebar();
   installBlockBodyHarness();
 });
+
 afterEach(() => {
   setEditorMode('editing');
   resetReviewSidebar();
@@ -70,31 +79,20 @@ afterEach(() => {
  * Render a block body inside a review provider seeded with the session.
  *
  * @param withSession - Whether to seed the review session file.
+ * @param session - Serialized session to seed when `withSession` is true.
+ * @param storage - Draft storage handed to the review provider.
  * @returns The rendered container.
  */
-async function mountReviewBody(withSession: boolean) {
+async function mountReviewBody(withSession: boolean, session = SESSION, storage = createMemoryDraftStorage()) {
   const ws = new MemoryWorkspace();
   await ws.writeFile(`${DIR}/blocks/${FILE}`, RAW);
   if (withSession) {
-    await ws.writeFile(`${DIR}/_review/20261127-100000-sari.yml`, SESSION);
+    await ws.writeFile(`${DIR}/_review/20261127-100000-sari.yml`, session);
   }
+  const body = <BlockBody ws={ws} dir={DIR} short="methods" file={FILE} title="Methods" collapsed={false} />;
   return render(
-    <ReviewProvider
-      workspace={ws}
-      manuscriptDir={DIR}
-      login="budi"
-      canPush={false}
-      storage={createMemoryDraftStorage()}
-      base={BASE}
-    >
-      <BlockBody
-        ws={ws}
-        dir={DIR}
-        short="methods"
-        file={FILE}
-        title="Methods"
-        collapsed={false}
-      />
+    <ReviewProvider workspace={ws} manuscriptDir={DIR} login="budi" canPush={false} storage={storage} base={BASE}>
+      {body}
     </ReviewProvider>,
   );
 }
@@ -174,6 +172,19 @@ describe('BlockBody review decorations', () => {
       expect(marks.length).toBe(1);
       expect(marks[0]).toHaveTextContent(QUOTE);
     }, { timeout: 10000 });
+  }, 20000);
+});
+
+describe('BlockBody suggestion decorations', () => {
+  it('renders an anchored suggestion without thread marks or carets', async () => {
+    await mountReviewBody(true, SUGGESTION_SESSION, await budiDraftStorage());
+    await waitForSurface();
+    const editor = '[data-testid="block-body-editor"] .ProseMirror';
+    await waitFor(() => {
+      expect(document.querySelector(`${editor} .od-suggest-strike`)).toHaveTextContent(QUOTE);
+    }, { timeout: 10000 });
+    expect(document.querySelectorAll(`${editor} .od-thread`)).toHaveLength(0);
+    expect(document.querySelectorAll(`${editor} .od-thread-caret`)).toHaveLength(0);
   }, 20000);
 });
 
