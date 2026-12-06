@@ -26,8 +26,8 @@ const QMD_SUFFIX = '.qmd';
 /** Estimated height in pixels of a group header row. */
 export const HEADER_ESTIMATE = 32;
 
-/** Estimated height in pixels of a compact thread row. */
-export const ROW_ESTIMATE = 44;
+/** Estimated height in pixels of the two-line compact thread row. */
+export const ROW_ESTIMATE = 64;
 
 /** Fallback viewport height when the scroller has not been measured. */
 const DEFAULT_VIEWPORT_HEIGHT = 600;
@@ -208,8 +208,13 @@ interface ModelOptions {
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
   viewportHeight?: number;
 }
-
-function usePanelVirtualizer(opts: { rows: readonly PanelRow[]; viewportHeight?: number }) {
+/**
+ * Virtualizer bound to the panel scroller with a jsdom-friendly fallback.
+ *
+ * @param opts - Rows to virtualize and the fallback viewport height.
+ * @returns The virtualizer instance and the scroller ref.
+ */
+export function usePanelVirtualizer(opts: { rows: readonly PanelRow[]; viewportHeight?: number }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const v = useVirtualizer({
     count: opts.rows.length,

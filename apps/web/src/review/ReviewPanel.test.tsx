@@ -3,41 +3,31 @@
 import type { ComponentProps } from 'react';
 import type { Thread } from '@opendraft/review';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import {
-  registerBlockFiles, resetCollapseStore, useCollapseState,
-} from '../block-editor/use-collapse-state';
+import { registerBlockFiles, resetCollapseStore, useCollapseState } from '../block-editor/use-collapse-state';
 import { ReviewSidebar } from '../components/ReviewSidebar';
 import { ReviewPanel } from './ReviewPanel';
 import { openReviewSidebar, resetReviewSidebar } from './review-sidebar-store';
 import type { ViewThread } from './thread-view';
 const BASE = 'a'.repeat(40), BLOCK_ORDER = ['blocks/_intro.qmd', 'blocks/_middle.qmd', 'blocks/_end.qmd'];
-const VIEWPORT_HEIGHT = 600, CARD_HEIGHT = 200, COMPACT_HEIGHT = 44, HEADER_HEIGHT = 32;
+const VIEWPORT_HEIGHT = 600, CARD_HEIGHT = 200, COMPACT_HEIGHT = 64, HEADER_HEIGHT = 32;
+const REVIEWER = { login: 'octocat', id: 583231, name: 'The Octocat' };
 function thread(spec: Partial<ViewThread> & { id: string; start?: number }): ViewThread {
   const { start, ...rest } = spec;
-  const result: ViewThread = {
-    author: 'budi', kind: 'comment', base: BASE, at: '2026-11-27T10:00:00Z', state: 'open', replies: [], ...rest,
-  };
+  const result: ViewThread = { author: 'budi', kind: 'comment', base: BASE, at: '2026-11-27T10:00:00Z', state: 'open', replies: [], ...rest };
   if (start !== undefined) { result.start = start; result.end = start + 1; }
   return result;
 }
 function manyThreads(count: number): ViewThread[] {
-  return Array.from({ length: count }, (_, index) =>
-    thread({ id: `t-${index}`, file: BLOCK_ORDER[index % BLOCK_ORDER.length]!, start: index }),
-  );
+  return Array.from({ length: count }, (_, index) => thread({ id: `t-${index}`, file: BLOCK_ORDER[index % BLOCK_ORDER.length]!, start: index }));
 }
 function measuredHeight(element: HTMLElement): number {
-  const id =
-    element.getAttribute('data-testid') ??
-    element.querySelector('[data-testid]')?.getAttribute('data-testid') ??
-    '';
+  const id = element.getAttribute('data-testid') ?? element.querySelector('[data-testid]')?.getAttribute('data-testid') ?? '';
   if (id === 'thread-group-header') return HEADER_HEIGHT;
   if (id === 'thread-card') return CARD_HEIGHT;
   if (id === 'thread-compact') return COMPACT_HEIGHT;
-  if (id === 'thread-row') {
-    return element.querySelector('[data-testid="thread-card"]') !== null ? CARD_HEIGHT : COMPACT_HEIGHT;
-  }
+  if (id === 'thread-row') return element.querySelector('[data-testid="thread-card"]') !== null ? CARD_HEIGHT : COMPACT_HEIGHT;
   return 0;
 }
 type PropName = 'getBoundingClientRect' | 'offsetHeight' | 'clientHeight' | 'scrollHeight' | 'scrollTo';
@@ -48,9 +38,7 @@ function defineProp(name: PropName, descriptor: PropertyDescriptor): void {
 }
 function stubMeasurements(): void {
   defineProp('offsetHeight', { get(this: HTMLElement) { return measuredHeight(this); } });
-  defineProp('clientHeight', {
-    get(this: HTMLElement) { return this.getAttribute('data-testid') === 'review-list' ? VIEWPORT_HEIGHT : 0; },
-  });
+  defineProp('clientHeight', { get(this: HTMLElement) { return this.getAttribute('data-testid') === 'review-list' ? VIEWPORT_HEIGHT : 0; } });
   defineProp('getBoundingClientRect', {
     value(this: HTMLElement): DOMRect {
       const height = measuredHeight(this);
@@ -71,16 +59,13 @@ function stubMeasurements(): void {
   });
 }
 function restoreMeasurements(): void {
-  for (const [name, descriptor] of ORIGINAL) {
-    if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
-  }
+  for (const [name, descriptor] of ORIGINAL) if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
 }
 beforeEach(stubMeasurements);
 afterEach(restoreMeasurements);
 type PanelExtra = Partial<ComponentProps<typeof ReviewPanel>>;
 function renderPanel(threads: readonly ViewThread[], extra: PanelExtra = {}) {
-  const view = render(<ReviewPanel threads={threads} me="budi" canPush blockOrder={BLOCK_ORDER}
-    viewportHeight={VIEWPORT_HEIGHT} {...extra} />);
+  const view = render(<ReviewPanel threads={threads} me="budi" canPush blockOrder={BLOCK_ORDER} viewportHeight={VIEWPORT_HEIGHT} {...extra} />);
   return { ...view, scroller: screen.getByTestId('review-list') };
 }
 function scrollTo(scroller: HTMLElement, top: number): void {
@@ -88,9 +73,7 @@ function scrollTo(scroller: HTMLElement, top: number): void {
   fireEvent.scroll(scroller);
 }
 function renderedIds(): string[] {
-  return [...document.querySelectorAll('[data-testid="thread-row"]')].map(
-    (row) => row.getAttribute('data-thread-id') ?? '',
-  );
+  return [...document.querySelectorAll('[data-testid="thread-row"]')].map((row) => row.getAttribute('data-thread-id') ?? '');
 }
 function translateY(element: HTMLElement): number {
   const match = /translateY\((-?[\d.]+)px\)/.exec(element.style.transform);
@@ -100,23 +83,13 @@ describe('ReviewPanel windowing', () => {
   it('renders fewer than 60 rows for 300 threads and later rows after scrolling', () => {
     const { scroller } = renderPanel(manyThreads(300));
     const first = renderedIds();
-    expect(first.length).toBeLessThan(60);
-    expect(first).toContain('t-0');
-    expect(first).not.toContain('t-299');
+    expect(first.length).toBeLessThan(60); expect(first).toContain('t-0'); expect(first).not.toContain('t-299');
     scrollTo(scroller, 300 * COMPACT_HEIGHT + 3 * HEADER_HEIGHT - VIEWPORT_HEIGHT);
     const later = renderedIds();
-    expect(later.length).toBeLessThan(60);
-    expect(later).toContain('t-299');
-    expect(later).not.toContain('t-0');
+    expect(later.length).toBeLessThan(60); expect(later).toContain('t-299'); expect(later).not.toContain('t-0');
   });
   it('positions a compact row below a measured focused card', async () => {
-    renderPanel(
-      [
-        thread({ id: 'focused', file: BLOCK_ORDER[0], start: 0 }),
-        thread({ id: 'next', file: BLOCK_ORDER[0], start: 1 }),
-      ],
-      { focusedThreadId: 'focused' },
-    );
+    renderPanel([thread({ id: 'focused', file: BLOCK_ORDER[0], start: 0 }), thread({ id: 'next', file: BLOCK_ORDER[0], start: 1 })], { focusedThreadId: 'focused' });
     const card = document.querySelector('[data-thread-id="focused"]')?.parentElement as HTMLElement;
     const compact = document.querySelector('[data-thread-id="next"]')?.parentElement as HTMLElement;
     expect(card).not.toBeNull(); expect(compact).not.toBeNull();
@@ -135,8 +108,7 @@ describe('ReviewPanel rows, filters and search', () => {
   });
   it('lists only the threads of the pressed filter chip', () => {
     renderPanel([
-      thread({ id: 'comment-1', kind: 'comment' }),
-      thread({ id: 'comment-2', kind: 'comment' }),
+      thread({ id: 'comment-1', kind: 'comment' }), thread({ id: 'comment-2', kind: 'comment' }),
       thread({ id: 'suggestion-1', kind: 'suggestion', file: BLOCK_ORDER[0], start: 4 }),
     ]);
     expect(renderedIds().sort()).toEqual(['comment-1', 'comment-2', 'suggestion-1']);
@@ -152,12 +124,52 @@ describe('ReviewPanel rows, filters and search', () => {
       thread({ id: 'suggestion-1', kind: 'suggestion', file: BLOCK_ORDER[0], start: 4, replace: 'Fix the typo' }),
     ]);
     const search = screen.getByRole('searchbox', { name: 'Search comments and suggestions' });
-    fireEvent.change(search, { target: { value: 'TYPO' } });
-    expect(renderedIds().sort()).toEqual(['comment-1', 'suggestion-1']);
+    fireEvent.change(search, { target: { value: 'TYPO' } }); expect(renderedIds().sort()).toEqual(['comment-1', 'suggestion-1']);
     fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
     expect(renderedIds()).toEqual(['comment-1']);
-    fireEvent.change(search, { target: { value: 'great' } });
-    expect(renderedIds()).toEqual(['comment-2']);
+    fireEvent.change(search, { target: { value: 'great' } }); expect(renderedIds()).toEqual(['comment-2']);
+  });
+});
+describe('ReviewPanel compact row identity', () => {
+  it('shows the reviewer avatar and display name instead of the login and state badge', () => {
+    renderPanel([thread({ id: 'own', author: 'octocat', file: BLOCK_ORDER[0], start: 0, comment: 'Fix the typo' })], { reviewer: REVIEWER });
+    const row = document.querySelector('[data-thread-id="own"]') as HTMLElement;
+    expect(row).not.toBeNull();
+    expect(within(row).getByText('The Octocat')).toBeInTheDocument();
+    expect(within(row).getByRole('img', { name: 'The Octocat' })).toHaveAttribute('src', 'https://avatars.githubusercontent.com/u/583231?s=24');
+    expect(row).not.toHaveTextContent('octocat'); expect(row).not.toHaveTextContent('open');
+    expect(within(row).getByText('Fix the typo')).toBeInTheDocument();
+  });
+  it('shows the login and login-derived image of another author', () => {
+    renderPanel([thread({ id: 'other', author: 'sari', file: BLOCK_ORDER[0], start: 0 })], { reviewer: REVIEWER });
+    const row = document.querySelector('[data-thread-id="other"]') as HTMLElement;
+    expect(within(row).getByText('sari')).toBeInTheDocument();
+    expect(within(row).getByRole('img', { name: 'sari' })).toHaveAttribute('src', 'https://github.com/sari.png?size=24');
+  });
+});
+describe('ReviewPanel compact row state styling', () => {
+  it('uses the amber stripe and charcoal text for an open row', () => {
+    renderPanel([thread({ id: 'open', file: BLOCK_ORDER[0], start: 0, comment: 'Still open' })]);
+    const row = document.querySelector('[data-thread-id="open"]') as HTMLElement;
+    const compact = within(row).getByTestId('thread-compact');
+    expect(compact.className).toMatch(/border-l-amber-500/);
+    expect(within(row).getByTestId('thread-author').className).toMatch(/text-gray-900/);
+    expect(compact.className).not.toMatch(/opacity-60/);
+  });
+  it('dims closed rows with lighter text and the state stripe', () => {
+    renderPanel([
+      thread({ id: 'rejected', state: 'rejected', file: BLOCK_ORDER[0], start: 0 }),
+      thread({ id: 'accepted', state: 'accepted', file: BLOCK_ORDER[1], start: 1 }),
+      thread({ id: 'resolved', state: 'resolved', file: BLOCK_ORDER[2], start: 2 }),
+    ], { filter: 'resolved' });
+    const expected: Record<string, string> = { rejected: 'border-l-red-600', accepted: 'border-l-green-600', resolved: 'border-l-gray-400' };
+    for (const [id, stripe] of Object.entries(expected)) {
+      const row = document.querySelector(`[data-thread-id="${id}"]`) as HTMLElement;
+      const compact = within(row).getByTestId('thread-compact');
+      expect(compact.className).toContain(stripe);
+      expect(compact.className).toMatch(/opacity-60/);
+      expect(within(row).getByTestId('thread-author').className).toMatch(/text-gray-400/);
+    }
   });
 });
 describe('ReviewPanel focus and selection', () => {
@@ -181,9 +193,7 @@ describe('ReviewPanel layout and progress', () => {
     expect(scroller.className).not.toMatch(/\bborder(-|\b)/);
   });
   it('shows the open and total thread counts', () => {
-    const threads: Thread[] = Array.from({ length: 142 }, (_, index) =>
-      thread({ id: `p-${index}`, state: index < 37 ? 'open' : 'resolved' }),
-    );
+    const threads: Thread[] = Array.from({ length: 142 }, (_, index) => thread({ id: `p-${index}`, state: index < 37 ? 'open' : 'resolved' }));
     renderPanel(threads);
     expect(screen.getByTestId('review-progress')).toHaveTextContent('37 of 142 open');
   });
@@ -197,9 +207,7 @@ describe('ReviewPanel group collapse', () => {
   it('renders collapsible headers with the stripped label and open count', () => {
     renderPanel(GROUPED); const headers = screen.getAllByTestId('thread-group-header');
     expect(headers[0]).toHaveAttribute('aria-expanded', 'true');
-    expect(headers[0]).toHaveTextContent('intro');
-    expect(headers[0]).toHaveTextContent('2');
-    expect(headers[1]).toHaveTextContent('middle');
+    expect(headers[0]).toHaveTextContent('intro'); expect(headers[0]).toHaveTextContent('2'); expect(headers[1]).toHaveTextContent('middle');
     fireEvent.click(headers[0]!);
     expect(headers[0]).toHaveAttribute('aria-expanded', 'false');
     expect(renderedIds()).toEqual(['middle-1']);
@@ -234,29 +242,23 @@ function EditorToggle() {
   return (
     <div>
       <span data-testid="editor-state">{String(isCollapsed('intro'))}</span>
-      <button type="button" data-testid="editor-toggle" onClick={() => toggle('intro')}>
-        toggle editor block
-      </button>
+      <button type="button" data-testid="editor-toggle" onClick={() => toggle('intro')}>toggle editor block</button>
     </div>
   );
 }
 function prepareCollapse(): void {
-  localStorage.clear();
-  resetCollapseStore();
-  resetReviewSidebar();
+  localStorage.clear(); resetCollapseStore(); resetReviewSidebar();
   registerBlockFiles(PROJECT, { intro: BLOCK_ORDER[0]!, middle: BLOCK_ORDER[1]!, end: BLOCK_ORDER[2]! });
 }
 function renderWithEditor(): void {
   render(<><EditorToggle />
-    <ReviewPanel threads={GROUPED} me="budi" canPush blockOrder={BLOCK_ORDER}
-      projectKey={PROJECT} viewportHeight={VIEWPORT_HEIGHT} /></>);
+    <ReviewPanel threads={GROUPED} me="budi" canPush blockOrder={BLOCK_ORDER} projectKey={PROJECT} viewportHeight={VIEWPORT_HEIGHT} /></>);
 }
 describe('ReviewPanel follows the editor collapse store', () => {
   beforeEach(prepareCollapse);
   afterEach(() => { resetCollapseStore(); resetReviewSidebar(); });
   it('collapses and expands the sidebar group with the shared editor flag', () => {
-    renderWithEditor();
-    expect(renderedIds()).toContain('intro-1');
+    renderWithEditor(); expect(renderedIds()).toContain('intro-1');
     fireEvent.click(screen.getByTestId('editor-toggle'));
     expect(screen.getByTestId('editor-state')).toHaveTextContent('true');
     expect(renderedIds()).toEqual(['middle-1']);

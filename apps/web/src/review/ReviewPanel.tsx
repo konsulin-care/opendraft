@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import type { ReviewDecision } from '@opendraft/review';
 
 import { useBlockCollapseByFile } from '../block-editor/use-collapse-state';
 import { ReviewPanelControls } from './ReviewPanelControls';
 import { ThreadCard } from './ThreadCard';
+import { AuthorAvatar, authorLabel } from './author-avatar';
+import type { ReviewerSession } from './author-avatar';
 import { summarizeThread } from './thread-summary';
+import { threadStateStyle } from './thread-state-style';
 import {
-  buildPanelRows, decider, estimateRowSize, rowIndexOfThread, rowKey, usePanelFocus,
+  buildPanelRows, decider, rowIndexOfThread, usePanelFocus, usePanelVirtualizer,
 } from './review-panel-rows';
 import type { PanelRow } from './review-panel-rows';
 import { matchesThreadQuery } from './thread-search';
@@ -18,6 +20,8 @@ import type { ThreadFilter, ViewThread } from './thread-view';
 export interface ReviewPanelProps {
   threads: readonly ViewThread[];
   me: string;
+  /** Signed-in reviewer, supplying the viewer's own display name and avatar. */
+  reviewer?: ReviewerSession | null;
   canPush: boolean;
   blockOrder: readonly string[];
   projectKey?: string;
@@ -34,14 +38,13 @@ const HEADER_LABEL = 'truncate';
 const HEADER_COUNT = 'rounded-full bg-gray-100 px-2 text-xs font-medium text-gray-700';
 const HEADER_CHEVRON = 'shrink-0 transition-transform';
 const ROW =
-  'flex w-full items-baseline gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-left hover:bg-gray-50';
-const ROW_AUTHOR = 'text-sm font-medium text-black';
-const ROW_STATE = 'rounded-full bg-gray-100 px-2 text-xs font-medium text-gray-700';
-const ROW_EXCERPT = 'truncate text-xs text-gray-600';
+  'flex w-full items-start gap-2 rounded-md border border-gray-200 px-3 py-2 text-left';
+const ROW_CONTENT = 'flex min-w-0 flex-1 flex-col gap-1';
+const ROW_HEADER = 'flex min-w-0 items-center gap-2';
+const ROW_AUTHOR = 'truncate text-sm font-medium';
+const ROW_EXCERPT = 'truncate text-xs';
 const PROGRESS = 'text-xs font-medium text-gray-600';
 const ITEM_STYLE = { position: 'absolute', top: 0, left: 0, right: 0 } as const;
-const DEFAULT_VIEWPORT_HEIGHT = 600;
-const OVERSCAN = 8;
 function usePanelCollapse(projectKey?: string) {
   const editor = useBlockCollapseByFile(projectKey ?? '');
   const [local, setLocal] = useState<ReadonlySet<string>>(() => new Set<string>());
@@ -88,38 +91,6 @@ function usePanelCollapse(projectKey?: string) {
     [editor.isCollapsedFile],
   );
   return { resolve, toggleGroup };
-}
-function usePanelVirtualizer(opts: { rows: readonly PanelRow[]; viewportHeight?: number }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const v = useVirtualizer({
-    count: opts.rows.length,
-    getScrollElement: () => ref.current,
-    estimateSize: (index) => estimateRowSize(opts.rows[index]),
-    getItemKey: (index) => rowKey(opts.rows[index], index),
-    observeElementRect: (instance, cb) => {
-      let first = true;
-      return observeElementRect(instance, (rect) => {
-        if (first && rect.height === 0) {
-          first = false;
-          cb({
-            width: rect.width > 0 ? rect.width : 320,
-            height: opts.viewportHeight ?? DEFAULT_VIEWPORT_HEIGHT,
-          });
-          return;
-        }
-        first = false;
-        cb(rect);
-      });
-    },
-    measureElement: (element) => {
-      const measured = (element as HTMLElement).offsetHeight;
-      if (measured > 0) return measured;
-      return estimateRowSize(opts.rows[Number(element.getAttribute('data-index'))]);
-    },
-    overscan: OVERSCAN,
-    initialRect: { width: 320, height: opts.viewportHeight ?? DEFAULT_VIEWPORT_HEIGHT },
-  });
-  return { v, ref };
 }
 function useReviewPanelModel(opts: {
   threads: readonly ViewThread[];
@@ -192,13 +163,31 @@ function GroupHeader(props: { row: PanelRow; onToggle: (groupKey: string) => voi
     </button>
   );
 }
-function CompactRow(props: { thread: ViewThread; onFocus: (threadId: string) => void }) {
-  const { thread, onFocus } = props;
+function CompactRow(props: {
+  thread: ViewThread;
+  reviewer: ReviewerSession | null;
+  onFocus: (threadId: string) => void;
+}) {
+  const { thread, reviewer, onFocus } = props;
+  const style = threadStateStyle(thread.state);
   return (
-    <button type="button" data-testid="thread-compact" className={ROW} onClick={() => onFocus(thread.id)}>
-      <span className={ROW_AUTHOR}>{thread.author}</span>
-      <span className={ROW_STATE}>{thread.state}</span>
-      <span className={ROW_EXCERPT}>{summarizeThread(thread)}</span>
+    <button
+      type="button"
+      data-testid="thread-compact"
+      className={`${ROW} ${style.row} ${style.stripe}`}
+      onClick={() => onFocus(thread.id)}
+    >
+      <span className={ROW_CONTENT}>
+        <span className={ROW_HEADER}>
+          <AuthorAvatar author={thread.author} session={reviewer} size={24} />
+          <span data-testid="thread-author" className={`${ROW_AUTHOR} ${style.text}`}>
+            {authorLabel(thread.author, reviewer)}
+          </span>
+        </span>
+        <span data-testid="thread-excerpt" className={`${ROW_EXCERPT} ${style.excerpt}`}>
+          {summarizeThread(thread)}
+        </span>
+      </span>
     </button>
   );
 }
@@ -206,13 +195,14 @@ function PanelItem(props: {
   row: PanelRow;
   focused: boolean;
   me: string;
+  reviewer: ReviewerSession | null;
   canPush: boolean;
   onSelect?: (threadId: string, file?: string) => void;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
   onFocus: (threadId: string) => void;
   onToggle: (groupKey: string) => void;
 }) {
-  const { row, focused, me, canPush, onSelect, onDecide, onFocus, onToggle } = props;
+  const { row, focused, me, reviewer, canPush, onSelect, onDecide, onFocus, onToggle } = props;
   if (row.kind === 'header') return <GroupHeader row={row} onToggle={onToggle} />;
   if (row.thread === undefined) return null;
   const thread = row.thread;
@@ -227,7 +217,7 @@ function PanelItem(props: {
       {focused ? (
         <ThreadCard thread={thread} viewer={me} canPush={canPush} onDecide={onDecide} />
       ) : (
-        <CompactRow thread={thread} onFocus={onFocus} />
+        <CompactRow thread={thread} reviewer={reviewer} onFocus={onFocus} />
       )}
     </div>
   );
@@ -235,11 +225,12 @@ function PanelItem(props: {
 interface ListProps {
   model: ReturnType<typeof useReviewPanelModel>;
   me: string;
+  reviewer: ReviewerSession | null;
   canPush: boolean;
   onSelect?: (threadId: string, file?: string) => void;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
 }
-function PanelList({ model, me, canPush, onSelect, onDecide }: ListProps) {
+function PanelList({ model, me, reviewer, canPush, onSelect, onDecide }: ListProps) {
   return (
     <div
       ref={model.ref}
@@ -265,6 +256,7 @@ function PanelList({ model, me, canPush, onSelect, onDecide }: ListProps) {
                 row={row}
                 focused={row.thread?.id === model.focus.focusId}
                 me={me}
+                reviewer={reviewer}
                 canPush={canPush}
                 onSelect={onSelect}
                 onDecide={onDecide}
@@ -279,7 +271,7 @@ function PanelList({ model, me, canPush, onSelect, onDecide }: ListProps) {
   );
 }
 export function ReviewPanel(props: ReviewPanelProps) {
-  const { threads, me, canPush, blockOrder, projectKey, onDecide, viewportHeight } = props;
+  const { threads, me, reviewer = null, canPush, blockOrder, projectKey, onDecide, viewportHeight } = props;
   const { focusedThreadId, onSelect, filter: initialFilter = 'open' } = props;
   const model = useReviewPanelModel({
     threads, me, canPush, blockOrder, projectKey, initialFilter, focusedThreadId, onDecide,
@@ -291,7 +283,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
         query={model.query} onQueryChange={model.setQuery} />
       <p data-testid="review-progress" className={PROGRESS}>
         {model.view.counts.open} of {model.view.counts.total} open</p>
-      <PanelList model={model} me={me} canPush={canPush} onSelect={onSelect} onDecide={onDecide} />
+      <PanelList model={model} me={me} reviewer={reviewer} canPush={canPush}
+        onSelect={onSelect} onDecide={onDecide} />
     </section>
   );
 }
