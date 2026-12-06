@@ -251,20 +251,20 @@ export function ManuscriptView(props: ManuscriptViewProps) {
         className={mode === 'suggesting' ? 'manuscript-editor od-suggesting' : 'manuscript-editor'}
         data-testid="manuscript-view"
       >
-        <div style={{ display: 'contents' }}>
-          <ManuscriptToolbars {...{ readOnly, mode, keyboardOpen, bottomOffset, commands }} />
-          <ReviewSidebarHost
-            login={reviewLogin}
-            canPush={reviewCanPush}
-            saveBarEnabled={props.reviewSaveBar ?? true}
-            projectKey={props.projectKey}
-          />
-          <CommentStrip />
-          <SuggestingTag />
+        <ManuscriptToolbars {...{ readOnly, mode, keyboardOpen, bottomOffset, commands }} />
+        <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex' }}>
+          <ScrollContainer innerRef={scrollContainerRef}>
+            <ManuscriptContent {...props} editorFocusRef={scrollContainerRef} />
+          </ScrollContainer>
         </div>
-        <ScrollContainer innerRef={scrollContainerRef}>
-          <ManuscriptContent {...props} editorFocusRef={scrollContainerRef} />
-        </ScrollContainer>
+        <ReviewSidebarHost
+          login={reviewLogin}
+          canPush={reviewCanPush}
+          saveBarEnabled={props.reviewSaveBar ?? true}
+          projectKey={props.projectKey}
+        />
+        <CommentStrip />
+        <SuggestingTag />
       </div>
     </ReviewProvider>
   );

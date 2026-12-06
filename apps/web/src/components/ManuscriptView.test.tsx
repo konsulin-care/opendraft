@@ -33,11 +33,7 @@ afterEach(() => {
   }
 });
 
-/**
- * Stub `window.matchMedia` so `(pointer: coarse)` matches or not.
- *
- * @param coarse - Whether the pointer should be reported as coarse.
- */
+/** Stub `window.matchMedia` so `(pointer: coarse)` matches or not. */
 function stubMatchMedia(coarse: boolean): void {
   vi.stubGlobal(
     'matchMedia',
@@ -49,11 +45,7 @@ function stubMatchMedia(coarse: boolean): void {
   );
 }
 
-/**
- * Stub `window.visualViewport` with a fixed height.
- *
- * @param height - Viewport height in px.
- */
+/** Stub `window.visualViewport` with a fixed height. */
 function stubVisualViewport(height: number): void {
   const viewport = {
     height, width: 390, offsetTop: 0, offsetLeft: 0, scale: 1,
@@ -62,11 +54,7 @@ function stubVisualViewport(height: number): void {
   Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
 }
 
-/**
- * Stub `window.innerHeight` to a fixed value.
- *
- * @param value - Height in px.
- */
+/** Stub `window.innerHeight` to a fixed value. */
 function stubInnerHeight(value: number): void {
   Object.defineProperty(window, 'innerHeight', { value, configurable: true, writable: true });
 }
@@ -173,10 +161,12 @@ describe('ManuscriptView metadata panel placement', () => {
     expect(headings[0].closest('.reading-column')).toBe(column);
     // The column lives in the surface's overflow-auto scroll container.
     const surface = screen.getByTestId('manuscript-view');
-    // Toolbar first, then the scroll container; the comments chip follows.
+    // Toolbar first, then the wrapper holding the scroll container.
     expect(surface.children.length).toBeGreaterThanOrEqual(2);
     expect(surface.children[0].contains(panel)).toBe(false);
-    const scrollContainer = surface.children[1] as HTMLDivElement;
+    const wrapper = surface.children[1] as HTMLDivElement;
+    expect(wrapper.style.position).toBe('relative');
+    const scrollContainer = wrapper.children[0] as HTMLDivElement;
     expect(scrollContainer.style.overflow).toBe('auto');
     expect(scrollContainer.contains(column)).toBe(true);
   });
@@ -190,7 +180,10 @@ describe('ManuscriptView toolbar placement', () => {
     // The toolbar is the surface's first child, never inside the scroller,
     // so scrolling the reading column never hides it.
     expect(surface.children[0].contains(toolbar)).toBe(true);
-    const scrollContainer = surface.children[1] as HTMLDivElement;
+    const wrapper = surface.children[1] as HTMLDivElement;
+    expect(wrapper.style.position).toBe('relative');
+    expect(wrapper.contains(toolbar)).toBe(false);
+    const scrollContainer = wrapper.children[0] as HTMLDivElement;
     expect(scrollContainer.style.overflow).toBe('auto');
     expect(scrollContainer.contains(toolbar)).toBe(false);
     // The scroll container still holds the reading column content.
