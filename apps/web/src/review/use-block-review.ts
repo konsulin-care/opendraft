@@ -5,7 +5,6 @@ import type { ReactNode, RefObject } from 'react';
 import type { Editor } from '@milkdown/kit/core';
 import { editorViewCtx } from '@milkdown/kit/core';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
-import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import type { CapturedAnchor, Thread } from '@opendraft/review';
 import { captureRange, createActiveGutterPlugin, docRanges, flushRanges } from './active-gutter';
@@ -38,7 +37,7 @@ export interface UseBlockReviewOptions {
 export interface UseBlockReviewResult { ui: ReactNode; }
 interface ReviewSync extends CaptureSource {
   file: string; ranges: readonly ReviewRawRange[]; suggestions: readonly SuggestionRawRange[];
-  doc: PmNode | null; anchor: CapturedAnchor | null;
+  flushed: string; anchor: CapturedAnchor | null;
   setAnchor: (anchor: CapturedAnchor | null) => void;
 }
 function publishPending(
@@ -55,17 +54,24 @@ function captureSelection(view: EditorView, source: CaptureSource): CapturedAnch
   const { selection } = view.state;
   return selection.empty ? null : captureRange(view, selection.from, selection.to, source);
 }
+/** Signature of the raw inputs a review flush derives decoration positions from. */
+function reviewSignature(sync: ReviewSync): string {
+  const ranges = sync.ranges.map((r) => `${r.threadId}:${r.start}:${r.end}:${r.outdated}`).join('|');
+  const suggestions = sync.suggestions.map((s) => `${s.threadId}:${s.start}:${s.end}:${s.own}:${s.replace}`).join('|');
+  return `${sync.body}\u0000${ranges}\u0000${suggestions}`;
+}
+
+/** Re-derive the review decorations from the current raw range inputs. */
+function flushReview(sync: ReviewSync, view: EditorView): void {
+  sync.flushed = reviewSignature(sync);
+  if (sync.body !== '') { flushRanges(view, sync.body, sync.ranges); flushSuggestions(view, sync.body, sync.suggestions); }
+}
 function syncView(sync: ReviewSync, view: EditorView): void {
-  if (sync.doc !== view.state.doc) {
-    sync.doc = view.state.doc;
-    flushRanges(view, sync.body, sync.ranges);
-    flushSuggestions(view, sync.body, sync.suggestions);
-  }
+  if (sync.flushed !== reviewSignature(sync)) flushReview(sync, view);
   const anchor = captureSelection(view, sync);
   const previous = sync.anchor;
   if (previous?.start === anchor?.start && previous?.end === anchor?.end && previous?.exact === anchor?.exact) return;
-  sync.anchor = anchor;
-  sync.setAnchor(anchor);
+  sync.anchor = anchor; sync.setAnchor(anchor);
 }
 
 /** Mutable Suggesting state shared with the installed plugins. */
@@ -115,7 +121,7 @@ interface ReviewSyncOptions {
 function useReviewSync(options: ReviewSyncOptions): RefObject<ReviewSync> {
   const { split, rawText, file, ranges, suggestions, setAnchor } = options;
   const syncRef = useRef<ReviewSync>({ body: '', rawText: '', file: '', ranges: [], suggestions: [],
-    doc: null, anchor: null, setAnchor: () => undefined });
+    flushed: '', anchor: null, setAnchor: () => undefined });
   syncRef.current.body = split?.body ?? '';
   syncRef.current.rawText = rawText ?? '';
   syncRef.current.file = file;
@@ -148,7 +154,6 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
     const plugin = new Plugin({ key: reviewKey, view: () => ({ update: (view: EditorView): void => syncView(sync, view) }) });
     editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
-      sync.doc = view.state.doc;
       const initial = sync.body === '' ? [] : docRanges(view.state.doc, sync.body, sync.ranges);
       const initialSuggestions = sync.body === ''
         ? []
@@ -167,12 +172,9 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
           suggestKeysPlugin(suggestRef),
         ],
       }));
-      if (sync.body !== '') {
-        flushRanges(view, sync.body, sync.ranges);
-        flushSuggestions(view, sync.body, sync.suggestions);
-      }
+      flushReview(sync, view);
     });
-    return () => { sync.doc = null; sync.anchor = null; syncRef.current.setAnchor(null); };
+    return () => { sync.flushed = ''; sync.anchor = null; syncRef.current.setAnchor(null); };
   }, [ready, editorRef, syncRef, suggestRef]);
   useEffect(() => {
     if (!ready) return;
@@ -180,9 +182,7 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
     const sync = syncRef.current;
     if (editor === null || sync.body === '') return;
     editor.action((ctx) => {
-      const view = ctx.get(editorViewCtx);
-      flushRanges(view, sync.body, sync.ranges);
-      flushSuggestions(view, sync.body, sync.suggestions);
+      flushReview(sync, ctx.get(editorViewCtx));
     });
   }, [key, ready, editorRef, syncRef]);
 }

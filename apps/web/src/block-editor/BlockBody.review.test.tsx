@@ -75,14 +75,7 @@ afterEach(() => {
   uninstallBlockBodyHarness();
 });
 
-/**
- * Render a block body inside a review provider seeded with the session.
- *
- * @param withSession - Whether to seed the review session file.
- * @param session - Serialized session to seed when `withSession` is true.
- * @param storage - Draft storage handed to the review provider.
- * @returns The rendered container.
- */
+/** Render a block body inside a review provider seeded with the session. */
 async function mountReviewBody(withSession: boolean, session = SESSION, storage = createMemoryDraftStorage()) {
   const ws = new MemoryWorkspace();
   await ws.writeFile(`${DIR}/blocks/${FILE}`, RAW);
@@ -97,11 +90,7 @@ async function mountReviewBody(withSession: boolean, session = SESSION, storage 
   );
 }
 
-/**
- * Resolve once the block editor surface exists and is registered.
- *
- * @returns The registered editor surface element.
- */
+/** Resolve once the block editor surface exists and is registered. */
 async function waitForSurface(): Promise<HTMLElement> {
   let surface: HTMLElement | null = null;
   await waitFor(() => {
@@ -114,11 +103,7 @@ async function waitForSurface(): Promise<HTMLElement> {
   return surface as unknown as HTMLElement;
 }
 
-/**
- * Select the quoted word inside the mounted block editor.
- *
- * @param quote - Text to select.
- */
+/** Select the quoted word inside the mounted block editor. */
 function selectQuote(quote: string): void {
   const editor = getActiveBlockEditor();
   if (editor === undefined) throw new Error('no block editor registered');
@@ -137,12 +122,7 @@ function selectQuote(quote: string): void {
   });
 }
 
-/**
- * Type one character at the end of the fixture paragraph through the editor's
- * text-input path.
- *
- * @param char - Character to insert as a suggestion.
- */
+/** Type one character at the end of the fixture paragraph. */
 function typeAtEnd(char: string): void {
   const editor = getActiveBlockEditor();
   if (editor === undefined) throw new Error('no block editor registered');
@@ -161,6 +141,24 @@ function typeAtEnd(char: string): void {
   });
 }
 
+/** Insert one character at the start of the fixture paragraph. */
+function typeBeforeQuote(char: string): void {
+  const editor = getActiveBlockEditor();
+  if (editor === undefined) throw new Error('no block editor registered');
+  editor.action((ctx) => {
+    const view: EditorView = ctx.get(editorViewCtx);
+    let at = -1;
+    view.state.doc.descendants((node, pos) => {
+      const index = (node.text ?? '').indexOf(QUOTE);
+      if (node.isText && index >= 0 && at < 0) at = pos + index;
+      return true;
+    });
+    if (at < 0) throw new Error(`quote not found in editor: ${QUOTE}`);
+    view.someProp('handleTextInput', (handler) =>
+      handler(view, at, at, char, () => view.state.tr));
+  });
+}
+
 describe('BlockBody review decorations', () => {
   it('renders an anchored thread text with class od-thread', async () => {
     await mountReviewBody(true);
@@ -172,6 +170,23 @@ describe('BlockBody review decorations', () => {
       expect(marks.length).toBe(1);
       expect(marks[0]).toHaveTextContent(QUOTE);
     }, { timeout: 10000 });
+  }, 20000);
+});
+
+describe('BlockBody review decorations while Suggesting', () => {
+  it('keeps an anchored mark on its text when a suggestion precedes it', async () => {
+    const THREAD = '[data-testid="block-body-editor"] .ProseMirror .od-thread';
+    await mountReviewBody(true);
+    await waitForSurface();
+    await act(async () => setEditorMode('suggesting'));
+    await waitFor(() => expect(document.querySelector(THREAD)).not.toBeNull(), { timeout: 10000 });
+
+    await act(async () => typeBeforeQuote('o'));
+
+    const marks = document.querySelectorAll(THREAD);
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.textContent).toBe(QUOTE);
+    expect(document.querySelectorAll(`${THREAD}-caret`)).toHaveLength(0);
   }, 20000);
 });
 
@@ -212,9 +227,7 @@ describe('BlockBody review suggestion decorations', () => {
   }, 20000);
 });
 
-/**
- * Collapse the editor selection to a caret so the range cannot be anchored.
- */
+/** Collapse the editor selection to a caret so the range cannot be anchored. */
 function collapseSelection(): void {
   const editor = getActiveBlockEditor();
   if (editor === undefined) throw new Error('no block editor registered');
@@ -224,9 +237,7 @@ function collapseSelection(): void {
   });
 }
 
-/**
- * Trigger the comment command on the registered block editor.
- */
+/** Trigger the comment command on the registered block editor. */
 function commentOnSelection(): void {
   const editor = getActiveBlockEditor();
   if (editor === undefined) throw new Error('no block editor registered');
@@ -257,22 +268,15 @@ describe('BlockBody review comment action', () => {
     selectQuote(QUOTE);
     commentOnSelection();
 
+    const PENDING_MARK = '[data-testid="block-body-editor"] .ProseMirror .od-pending-comment';
     await waitFor(() => {
-      const mark = document.querySelector(
-        '[data-testid="block-body-editor"] .ProseMirror .od-pending-comment',
-      );
-      expect(mark).not.toBeNull();
-      expect(mark).toHaveTextContent(QUOTE);
+      expect(document.querySelector(PENDING_MARK)).toHaveTextContent(QUOTE);
     }, { timeout: 10000 });
 
     await act(async () => clearPendingComment());
 
     await waitFor(() => {
-      expect(
-        document.querySelector(
-          '[data-testid="block-body-editor"] .ProseMirror .od-pending-comment',
-        ),
-      ).toBeNull();
+      expect(document.querySelector(PENDING_MARK)).toBeNull();
     }, { timeout: 10000 });
   }, 20000);
 });
