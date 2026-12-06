@@ -10,6 +10,7 @@ import { ReaderMetadata } from '../reader/ReaderMetadata';
 import type { DraftStorage } from '../review/draft-store';
 import { useEditorMode } from '../review/editor-mode';
 import type { EditorMode } from '../review/editor-mode';
+import type { ReviewerSession } from '../review/author-avatar';
 import { ReviewPanel } from '../review/ReviewPanel';
 import type { ReviewSaveDeps } from '../review/save-review';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
@@ -37,6 +38,8 @@ export interface ManuscriptViewProps {
   projectKey: string;
   readOnly?: boolean;
   reviewLogin?: string;
+  /** Signed-in reviewer profile, or null for an anonymous viewer. */
+  reviewReviewer?: ReviewerSession | null;
   reviewCanPush?: boolean;
   reviewStorage?: DraftStorage;
   reviewScope?: string;
@@ -88,17 +91,22 @@ function ManuscriptBody({
     </ReadingColumn>
   );
 }
+interface ReviewPanelIdentity {
+  login: string;
+  reviewer: ReviewerSession | null;
+  canPush: boolean;
+}
 function reviewPanelOf(
   review: UseReviewResult,
-  login: string,
-  canPush: boolean,
+  identity: ReviewPanelIdentity,
   projectKey: string,
 ): ReactNode {
   return (
     <ReviewPanel
       threads={review.threads}
-      me={login}
-      canPush={canPush}
+      me={identity.login}
+      reviewer={identity.reviewer}
+      canPush={identity.canPush}
       blockOrder={[]}
       projectKey={projectKey}
       onDecide={review.stageDecision}
@@ -139,6 +147,7 @@ function ScrollContainer({
 
 interface ReviewSidebarHostProps {
   login: string;
+  reviewer: ReviewerSession | null;
   canPush: boolean;
   saveBarEnabled: boolean;
   projectKey: string;
@@ -153,14 +162,14 @@ interface ReviewSidebarHostProps {
  * @returns The sidebar surface, or null while comments are hidden.
  */
 function ReviewSidebarHost({
-  login, canPush, saveBarEnabled, projectKey,
+  login, reviewer, canPush, saveBarEnabled, projectKey,
 }: ReviewSidebarHostProps): ReactNode {
   const review = useReviewContext();
   const { showComments } = useEditorMode();
   if (!showComments) return null;
   return (
-    <ReviewSidebar count={review.threads.length} projectKey={projectKey}>
-      {reviewPanelOf(review, login, canPush, projectKey)}
+    <ReviewSidebar count={review.threads.length} projectKey={projectKey} reviewer={reviewer}>
+      {reviewPanelOf(review, { login, reviewer, canPush }, projectKey)}
       {reviewSaveBarOf(review, login, canPush, saveBarEnabled)}
     </ReviewSidebar>
   );
@@ -225,7 +234,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
     workspace,
     dir,
     readOnly = false,
-    reviewLogin = '',
+    reviewLogin = '', reviewReviewer = null,
     reviewCanPush = false,
     reviewStorage = BROWSER_DRAFT_STORAGE,
     reviewScope = props.projectKey, reviewBase = '', reviewSaveDeps,
@@ -259,6 +268,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
         </div>
         <ReviewSidebarHost
           login={reviewLogin}
+          reviewer={reviewReviewer}
           canPush={reviewCanPush}
           saveBarEnabled={props.reviewSaveBar ?? true}
           projectKey={props.projectKey}

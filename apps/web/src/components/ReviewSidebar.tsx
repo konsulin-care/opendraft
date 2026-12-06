@@ -15,6 +15,7 @@ import { X } from 'lucide-react';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { useBlockCollapseByFile } from '../block-editor/use-collapse-state';
 import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
+import type { ReviewerSession } from '../review/author-avatar';
 import { ReviewComposer } from '../review/ReviewComposer';
 import type { ComposerAnchor } from '../review/ReviewComposer';
 import { ReviewPanel } from '../review/ReviewPanel';
@@ -35,6 +36,8 @@ export interface ReviewSidebarProps {
   dir?: string;
   /** Project whose shared block collapse store the panel follows. */
   projectKey?: string;
+  /** Signed-in reviewer, injected into the hosted panel. */
+  reviewer?: ReviewerSession | null;
 }
 
 /** Props injected into the sidebar's {@link ReviewPanel} child. */
@@ -42,6 +45,7 @@ interface PanelProps {
   blockOrder: readonly string[];
   focusedThreadId: string | null;
   projectKey?: string;
+  reviewer: ReviewerSession | null;
   onSelect: (threadId: string, file?: string) => void;
 }
 
@@ -252,6 +256,7 @@ export function ReviewSidebar({
   workspace,
   dir,
   projectKey,
+  reviewer = null,
 }: ReviewSidebarProps): ReactNode {
   const narrow = useMediaQuery(NARROW_QUERY);
   const blockOrder = useBlockOrder(workspace, dir);
@@ -285,7 +290,7 @@ export function ReviewSidebar({
           {pending !== null ? <PendingComposer key={pendingKey(pending)} pending={pending} /> : null}
           <div className="flex min-h-0 flex-1 flex-col">
             {injectPanelProps(children, {
-              blockOrder, focusedThreadId, projectKey, onSelect: selectThread,
+              blockOrder, focusedThreadId, projectKey, reviewer, onSelect: selectThread,
             })}
           </div>
         </aside>

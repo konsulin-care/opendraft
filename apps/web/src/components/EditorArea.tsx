@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
 import type { ProjectSource, WorkspaceAdapter } from '@opendraft/workspace';
 import type { BffSession } from '../github/bff-client';
+import type { ReviewerSession } from '../review/author-avatar';
 import { useReviewIdentity } from '../hooks/use-review-identity';
 import type { ReviewIdentity } from '../review/review-identity';
 import type { DraftStorage } from '../review/draft-store';
@@ -60,6 +61,20 @@ const BROWSER_DRAFT_STORAGE: DraftStorage = {
 };
 
 /**
+ * Map the signed-in session to the reviewer profile shown on review surfaces.
+ *
+ * The display name falls back to the login and the avatar is resolved from the
+ * session's numeric user id by the review panel.
+ *
+ * @param session - Signed-in session, or null for an anonymous viewer.
+ * @returns The reviewer profile, or null when anonymous.
+ */
+function reviewerOf(session: BffSession | null | undefined): ReviewerSession | null {
+  if (session === null || session === undefined) return null;
+  return { login: session.login, id: session.id, name: session.name ?? session.login };
+}
+
+/**
  * Pick the draft storage of a manuscript: the workspace for local projects
  * (never committed) and browser storage for GitHub projects.
  *
@@ -95,6 +110,7 @@ function editorBody(
     onReviewUnsavedChange,
   }: EditorAreaProps,
   identity: ReviewIdentity,
+  reviewer: ReviewerSession | null,
 ): ReactNode {
   if (isDir) {
     const view = folderView(activePath);
@@ -105,6 +121,7 @@ function editorBody(
           dir={view.root}
           projectKey={projectId}
           reviewLogin={identity.login}
+          reviewReviewer={reviewer}
           reviewCanPush={identity.canPush}
           reviewBase={identity.base}
           reviewScope={projectId}
@@ -144,5 +161,6 @@ function editorBody(
  */
 export function EditorArea(props: EditorAreaProps) {
   const identity = useReviewIdentity({ source: props.source, session: props.session ?? null });
-  return <main style={{ flex: 1, overflow: 'hidden' }}>{editorBody(props, identity)}</main>;
+  const reviewer = reviewerOf(props.session);
+  return <main style={{ flex: 1, overflow: 'hidden' }}>{editorBody(props, identity, reviewer)}</main>;
 }

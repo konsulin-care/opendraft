@@ -1,14 +1,9 @@
 // @vitest-environment jsdom
-/**
- * Review sidebar and comments chip: opening from the chip or from the
- * shared store shows an absolute overlay that is not part of the reading
- * column, the close button hides it again, and a narrow viewport gets a
- * full-width sidebar instead of a bottom sheet.
- */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
+import { serializeSession } from '@opendraft/review';
 import { createMemoryDraftStorage, reviewDraftStorageKey } from '../review/draft-store';
 import type { DraftStorage } from '../review/draft-store';
 import { ReviewPanel } from '../review/ReviewPanel';
@@ -25,23 +20,10 @@ import type { ViewThread } from '../review/thread-view';
 import { ManuscriptView } from './ManuscriptView';
 import { ReviewSidebar } from './ReviewSidebar';
 
-/** Manuscript directory used by every fixture. */
 const DIR = 'manuscripts/sidebar';
-
-/** Project key scoping the persisted block-editor state. */
 const PROJECT = 'project-sidebar';
-
-/** Assembly with no included blocks. */
 const ARTICLE = '---\nmetadata-files:\n- _author.yml\n---\n\n::: {#refs}\n:::\n';
-
-/** Original `window.matchMedia` descriptor restored after each test. */
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
-
-/**
- * Install a width-aware `window.matchMedia` stub.
- *
- * @param width - Viewport width in pixels.
- */
 function stubWidth(width: number): void {
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
@@ -59,31 +41,17 @@ function stubWidth(width: number): void {
     },
   });
 }
-
-/**
- * Render the manuscript view over an empty workspace in read-only mode.
- *
- * @returns The rendered view.
- */
 async function renderView() {
   const workspace = new MemoryWorkspace();
   await workspace.writeFile(`${DIR}/article.qmd`, ARTICLE);
   return render(<ManuscriptView workspace={workspace} dir={DIR} projectKey={PROJECT} readOnly />);
 }
-
-/**
- * Find the nearest scroll container above a node.
- *
- * @param node - Node to start from.
- * @returns The scroll container, or null.
- */
 function scrollContainerOf(node: Element | null): HTMLElement | null {
   let current = node instanceof HTMLElement ? node : null;
   while (current !== null && current.style.overflow !== 'auto') current = current.parentElement;
   return current;
 }
 
-/** Pending comment anchored to a block-level selection. */
 const PENDING: PendingComment = {
   file: 'blocks/_intro.qmd',
   anchor: { exact: 'Body', start: 4, end: 8, prefix: 'The ', suffix: '.' },
@@ -118,23 +86,13 @@ afterEach(() => {
   resetReviewSidebar();
   if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia);
 });
-/** Manuscript directory of the include-order fixture. */
 const ORDER_DIR = 'manuscripts/order';
-
-/** Assembly including `_zeta` before `_alpha`, so path order would disagree. */
 const ORDER_ARTICLE = [
   '---', 'metadata-files:', '- _author.yml', '---', '',
   '{{< include blocks/_zeta.qmd >}}', '',
   '{{< include blocks/_alpha.qmd >}}', '',
   '::: {#refs}', ':::', '',
 ].join('\n');
-/**
- * Build a view thread anchored to one block file.
- *
- * @param id - Thread id.
- * @param file - Manuscript-relative block path.
- * @returns The fixture thread.
- */
 function orderThread(id: string, file: string): ViewThread {
   return {
     id,
@@ -145,11 +103,6 @@ function orderThread(id: string, file: string): ViewThread {
     comment: `${id} comment`,
   };
 }
-/**
- * Write the include-order fixture into a memory workspace.
- *
- * @returns The populated workspace.
- */
 async function orderWorkspace(): Promise<MemoryWorkspace> {
   const workspace = new MemoryWorkspace();
   await workspace.writeFile(`${ORDER_DIR}/article.qmd`, ORDER_ARTICLE);
@@ -157,14 +110,57 @@ async function orderWorkspace(): Promise<MemoryWorkspace> {
   await workspace.writeFile(`${ORDER_DIR}/blocks/_alpha.qmd`, '# Alpha\n\nAlpha body.\n');
   return workspace;
 }
-
-/** Labels of the rendered thread group headers, in document order. */
 function groupLabels(): string[] {
   return [...document.querySelectorAll('[data-testid="thread-group-label"]')].map(
     (node) => node.textContent ?? '',
   );
 }
-
+const REVIEWER = { login: 'octocat', id: 583231, name: 'The Octocat' };
+const AVATAR_SRC = 'https://avatars.githubusercontent.com/u/583231?s=24';
+const PROFILE_DIR = 'manuscripts/profile';
+const PROFILE_INTRO = '# Introduction\n\nHello world.\n';
+const PROFILE_ARTICLE = [
+  '---\nmetadata-files:\n- _author.yml\n---', '{{< include blocks/_intro.qmd >}}', '::: {#refs}\n:::','',
+].join('\n\n');
+const PROFILE_SESSION = serializeSession({
+  schema: 'opendraft/review@1', base: 'a'.repeat(40),
+  items: [{
+    id: 'octocat-7k2f', file: 'blocks/_intro.qmd',
+    start: PROFILE_INTRO.indexOf('Hello'), end: PROFILE_INTRO.indexOf('Hello') + 5,
+    exact: 'Hello', comment: 'My own note.', at: '2026-11-27T10:00:00Z',
+  }],
+});
+function ownThread(): ViewThread {
+  return { ...orderThread('own', 'blocks/_intro.qmd'), author: REVIEWER.login };
+}
+describe('ReviewSidebar reviewer profile', () => {
+  it('injects the reviewer profile into the review panel it hosts', async () => {
+    act(() => openReviewSidebar());
+    render(
+      <ReviewSidebar count={1} reviewer={REVIEWER}>
+        <ReviewPanel threads={[ownThread()]} me={REVIEWER.login} canPush={false}
+          blockOrder={['blocks/_intro.qmd']} />
+      </ReviewSidebar>,
+    );
+    const row = await screen.findByTestId('thread-row');
+    expect(within(row).getByText('The Octocat')).toBeInTheDocument();
+    expect(within(row).getByRole('img', { name: 'The Octocat' })).toHaveAttribute('src', AVATAR_SRC);
+  });
+});
+describe('ManuscriptView reviewer profile', () => {
+  it('forwards the signed-in reviewer profile into the review panel', async () => {
+    const workspace = new MemoryWorkspace();
+    await workspace.writeFile(`${PROFILE_DIR}/article.qmd`, PROFILE_ARTICLE);
+    await workspace.writeFile(`${PROFILE_DIR}/blocks/_intro.qmd`, PROFILE_INTRO);
+    await workspace.writeFile(`${PROFILE_DIR}/_review/20261127-100000-octocat.yml`, PROFILE_SESSION);
+    render(<ManuscriptView workspace={workspace} dir={PROFILE_DIR} projectKey={PROJECT} readOnly
+      reviewLogin={REVIEWER.login} reviewReviewer={REVIEWER} />);
+    act(() => openReviewSidebar());
+    const row = await screen.findByTestId('thread-row');
+    expect(within(row).getByText('The Octocat')).toBeInTheDocument();
+    expect(within(row).getByRole('img', { name: 'The Octocat' })).toHaveAttribute('src', AVATAR_SRC);
+  });
+});
 describe('ReviewSidebar thread grouping', () => {
   it('lists thread groups in block include order rather than path order', async () => {
     const workspace = await orderWorkspace();
