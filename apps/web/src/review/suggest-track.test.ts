@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EditorState } from '@milkdown/kit/prose/state';
+import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
 import { Schema } from '@milkdown/kit/prose/model';
 import type { Decoration } from '@milkdown/kit/prose/view';
 import {
@@ -82,6 +82,54 @@ describe('suggest track changes', () => {
     expect(changes[0]!.toA).toBe(6);
     expect(changes[0]!.deletedText).toBe('Hello');
     expect(changes[0]!.insertedText).toBe('Goodbye,');
+  });
+});
+
+describe('suggest track word replacement', () => {
+  /** Type text one character per transaction at the current selection. */
+  function typeText(state: EditorState, text: string): EditorState {
+    let next = state;
+    for (const character of [...text]) {
+      next = next.apply(next.tr.insertText(character));
+    }
+    return next;
+  }
+
+  /** Replace the word "Indonesia" by typing over a selection of it. */
+  function replaceIndonesia(): EditorState {
+    const start = createState('In Indonesia, analysis');
+    const selected = start.apply(
+      start.tr.setSelection(TextSelection.create(start.doc, 4, 13)),
+    );
+    return typeText(selected, 'Andalusia');
+  }
+
+  it('tracks a typed word replacement as one change', () => {
+    const changes = getTrackedChanges(replaceIndonesia());
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.deletedText).toBe('Indonesia');
+    expect(changes[0]!.insertedText).toBe('Andalusia');
+  });
+
+  it('paints one ghost holding the whole deleted word', () => {
+    const widgets = getSuggestDecorations(replaceIndonesia())
+      .find()
+      .filter(isWidget);
+
+    expect(widgets).toHaveLength(1);
+    expect(renderWidget(widgets[0]!).getAttribute('title')).toBe('Indonesia');
+  });
+
+  it('paints one insert highlight covering the whole replacement', () => {
+    const state = replaceIndonesia();
+    const inline = getSuggestDecorations(state)
+      .find()
+      .filter((decoration) => !isWidget(decoration));
+
+    expect(inline).toHaveLength(1);
+    expect(attrsOf(inline[0]!)['class']).toBe(SUGGEST_INS_CLASS);
+    expect(state.doc.textBetween(inline[0]!.from, inline[0]!.to)).toBe('Andalusia');
   });
 });
 

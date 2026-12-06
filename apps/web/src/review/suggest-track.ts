@@ -14,6 +14,8 @@ import type { EditorState } from '@milkdown/kit/prose/state';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { truncate } from './thread-summary';
+import { foldChanges } from './suggest-fold';
+import type { ChangeRange } from './suggest-fold';
 
 /** Inline highlight class for inserted ranges. */
 export const SUGGEST_INS_CLASS = 'od-suggest-ins';
@@ -76,10 +78,30 @@ function ghostWidget(fromA: number, fromB: number, deletedText: string): Decorat
 }
 
 /**
+ * Read the change ranges of a change set, folded per word.
+ *
+ * @param set - Change set from the base document to the current document.
+ * @returns Word-internal folded ranges, in document order.
+ */
+function foldedRanges(set: ChangeSet): ChangeRange[] {
+  return foldChanges(
+    set.startDoc,
+    set.changes.map((change) => ({
+      fromA: change.fromA,
+      toA: change.toA,
+      fromB: change.fromB,
+      toB: change.toB,
+    })),
+  );
+}
+
+/**
  * Derive editor decorations from a change set.
  *
- * Inserted ranges get an inline highlight in the current document; deleted
- * base ranges get a widget at their current position.
+ * Change ranges are folded per word first, so one replaced word paints as a
+ * single ghost plus a single insert highlight. Inserted ranges get an inline
+ * highlight in the current document; deleted base ranges get a widget at their
+ * current position.
  *
  * @param set - Change set from the base document to the current document.
  * @param doc - Current document the decorations belong to.
@@ -87,7 +109,7 @@ function ghostWidget(fromA: number, fromB: number, deletedText: string): Decorat
  */
 export function buildTrackDecorations(set: ChangeSet, doc: PmNode): DecorationSet {
   const decorations: Decoration[] = [];
-  for (const change of set.changes) {
+  for (const change of foldedRanges(set)) {
     if (change.toB > change.fromB) {
       decorations.push(
         Decoration.inline(change.fromB, change.toB, { class: SUGGEST_INS_CLASS }),
@@ -108,6 +130,9 @@ export function buildTrackDecorations(set: ChangeSet, doc: PmNode): DecorationSe
 /**
  * Read the tracked changes from an editor state.
  *
+ * Change ranges are folded per word first, so one replaced word reaches the
+ * suggestion flush as one change carrying the whole word on both sides.
+ *
  * @param state - Editor state that carries the suggest tracking plugin.
  * @returns One entry per tracked change, or an empty array without the plugin.
  */
@@ -115,7 +140,7 @@ export function getTrackedChanges(state: EditorState): TrackedChange[] {
   const track = suggestTrackKey.getState(state);
   if (!track) return [];
   const tracker = track.set;
-  return tracker.changes.map((change) => ({
+  return foldedRanges(tracker).map((change) => ({
     fromA: change.fromA,
     toA: change.toA,
     fromB: change.fromB,
