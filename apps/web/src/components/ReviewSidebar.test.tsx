@@ -26,14 +26,12 @@ const ARTICLE = '---\nmetadata-files:\n- _author.yml\n---\n\n::: {#refs}\n:::\n'
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
 function stubWidth(width: number): void {
   Object.defineProperty(window, 'matchMedia', {
-    configurable: true,
-    writable: true,
+    configurable: true, writable: true,
     value: (media: string): MediaQueryList => {
       const max = /max-width:\s*(\d+)px/.exec(media);
       const min = /min-width:\s*(\d+)px/.exec(media);
       const matches = max !== null ? width <= Number(max[1]) : min !== null ? width >= Number(min[1]) : false;
-      return {
-        matches, media, onchange: null,
+      return { matches, media, onchange: null,
         addEventListener: () => undefined, removeEventListener: () => undefined,
         addListener: () => undefined, removeListener: () => undefined,
         dispatchEvent: () => false,
@@ -53,22 +51,23 @@ function scrollContainerOf(node: Element | null): HTMLElement | null {
 }
 
 const PENDING: PendingComment = {
-  file: 'blocks/_intro.qmd',
-  anchor: { exact: 'Body', start: 4, end: 8, prefix: 'The ', suffix: '.' },
+  file: 'blocks/_intro.qmd', anchor: { exact: 'Body', start: 4, end: 8, prefix: 'The ', suffix: '.' },
   fallback: false, range: { from: 1, to: 5 },
 };
-function LoadingProbe() {
-  const review = useReviewContext();
-  return <span data-testid="review-loading">{String(review.loading)}</span>;
-}
+const LoadingProbe = () => (
+  <span data-testid="review-loading">{String(useReviewContext().loading)}</span>
+);
 async function renderSidebar(storage: DraftStorage): Promise<void> {
   const workspace = new MemoryWorkspace();
+  const panel = (
+    <ReviewSidebar count={0} workspace={workspace} dir={DIR}>
+      <ReviewPanel threads={[]} me="budi" canPush={false} blockOrder={[]} />
+    </ReviewSidebar>
+  );
   render(
     <ReviewProvider workspace={workspace} manuscriptDir={DIR} scope={PROJECT} login="budi" canPush={false} storage={storage}>
       <LoadingProbe />
-      <ReviewSidebar count={0} workspace={workspace} dir={DIR}>
-        <ReviewPanel threads={[]} me="budi" canPush={false} blockOrder={[]} />
-      </ReviewSidebar>
+      {panel}
     </ReviewProvider>,
   );
   await waitFor(() => expect(screen.getByTestId('review-loading')).toHaveTextContent('false'));
@@ -94,14 +93,8 @@ const ORDER_ARTICLE = [
   '::: {#refs}', ':::', '',
 ].join('\n');
 function orderThread(id: string, file: string): ViewThread {
-  return {
-    id,
-    author: 'budi', kind: 'comment',
-    base: 'a'.repeat(40), at: '2026-11-27T10:00:00Z',
-    state: 'open', replies: [],
-    file, start: 0, end: 1,
-    comment: `${id} comment`,
-  };
+  return { id, author: 'budi', kind: 'comment', base: 'a'.repeat(40), at: '2026-11-27T10:00:00Z',
+    state: 'open', replies: [], file, start: 0, end: 1, comment: `${id} comment` };
 }
 async function orderWorkspace(): Promise<MemoryWorkspace> {
   const workspace = new MemoryWorkspace();
@@ -111,9 +104,7 @@ async function orderWorkspace(): Promise<MemoryWorkspace> {
   return workspace;
 }
 function groupLabels(): string[] {
-  return [...document.querySelectorAll('[data-testid="thread-group-label"]')].map(
-    (node) => node.textContent ?? '',
-  );
+  return [...document.querySelectorAll('[data-testid="thread-group-label"]')].map((node) => node.textContent ?? '');
 }
 const REVIEWER = { login: 'octocat', id: 583231, name: 'The Octocat' };
 const AVATAR_SRC = 'https://avatars.githubusercontent.com/u/583231?s=24';
@@ -121,14 +112,11 @@ const PROFILE_DIR = 'manuscripts/profile';
 const PROFILE_INTRO = '# Introduction\n\nHello world.\n';
 const PROFILE_ARTICLE = [
   '---\nmetadata-files:\n- _author.yml\n---', '{{< include blocks/_intro.qmd >}}', '::: {#refs}\n:::','',
-].join('\n\n');
-const PROFILE_SESSION = serializeSession({
+].join('\n\n');const PROFILE_SESSION = serializeSession({
   schema: 'opendraft/review@1', base: 'a'.repeat(40),
-  items: [{
-    id: 'octocat-7k2f', file: 'blocks/_intro.qmd',
+  items: [{ id: 'octocat-7k2f', file: 'blocks/_intro.qmd',
     start: PROFILE_INTRO.indexOf('Hello'), end: PROFILE_INTRO.indexOf('Hello') + 5,
-    exact: 'Hello', comment: 'My own note.', at: '2026-11-27T10:00:00Z',
-  }],
+    exact: 'Hello', comment: 'My own note.', at: '2026-11-27T10:00:00Z' }],
 });
 function ownThread(): ViewThread {
   return { ...orderThread('own', 'blocks/_intro.qmd'), author: REVIEWER.login };
@@ -154,8 +142,7 @@ describe('ManuscriptView reviewer profile', () => {
     await workspace.writeFile(`${PROFILE_DIR}/blocks/_intro.qmd`, PROFILE_INTRO);
     await workspace.writeFile(`${PROFILE_DIR}/_review/20261127-100000-octocat.yml`, PROFILE_SESSION);
     render(<ManuscriptView workspace={workspace} dir={PROFILE_DIR} projectKey={PROJECT} readOnly
-      reviewLogin={REVIEWER.login} reviewReviewer={REVIEWER} />);
-    act(() => openReviewSidebar());
+      reviewLogin={REVIEWER.login} reviewReviewer={REVIEWER} />);    act(() => openReviewSidebar());
     const row = await screen.findByTestId('thread-row');
     expect(within(row).getByText('The Octocat')).toBeInTheDocument();
     expect(within(row).getByRole('img', { name: 'The Octocat' })).toHaveAttribute('src', AVATAR_SRC);
@@ -168,15 +155,8 @@ describe('ReviewSidebar thread grouping', () => {
 
     render(
       <ReviewSidebar count={2} workspace={workspace} dir={ORDER_DIR}>
-        <ReviewPanel
-          threads={[
-            orderThread('alpha', 'blocks/_alpha.qmd'),
-            orderThread('zeta', 'blocks/_zeta.qmd'),
-          ]}
-          me="budi"
-          canPush={false}
-          blockOrder={[]}
-        />
+        <ReviewPanel threads={[orderThread('alpha', 'blocks/_alpha.qmd'), orderThread('zeta', 'blocks/_zeta.qmd')]}
+          me="budi" canPush={false} blockOrder={[]} />
       </ReviewSidebar>,
     );
 
@@ -201,12 +181,7 @@ describe('ReviewSidebar overlay', () => {
     expect(scrollContainer?.contains(sidebar)).toBe(false);
     // The aside overlays its positioned scroll-area wrapper: it is pinned to
     // the wrapper's top and bottom instead of using a fixed top offset.
-    expect(sidebar).toHaveStyle({
-      position: 'absolute',
-      top: '0px',
-      right: '0px',
-      bottom: '0px',
-    });
+    expect(sidebar).toHaveStyle({ position: 'absolute', top: '0px', right: '0px', bottom: '0px' });
     expect(sidebar.style.top).not.toBe('4rem');
     expect(chip).toHaveAttribute('aria-expanded', 'true');
   });
@@ -249,8 +224,7 @@ describe('ReviewSidebar layout', () => {
   });
 });
 
-describe('ReviewSidebar pending comment', () => {
-  it('opens the sidebar with a focused composer above the thread list', async () => {
+describe('ReviewSidebar pending comment', () => {  it('opens the sidebar with a focused composer above the thread list', async () => {
     await renderSidebar(createMemoryDraftStorage());
     act(() => requestComment(PENDING));
     const composer = await screen.findByTestId('review-composer');
@@ -291,5 +265,36 @@ describe('ReviewSidebar pending comment', () => {
     expect(
       await screen.findByText('Could not attach to the selected text; commenting on the whole section.'),
     ).toBeInTheDocument();
+  });
+});
+
+/** Suggestion thread and editor mark used by the two mark tests. */
+const SUGGESTION: ViewThread = { id: 'sari-s1', author: 'sari', kind: 'suggestion', base: 'a'.repeat(40),
+  at: '2026-11-27T10:00:00Z', state: 'open', replies: [], file: 'blocks/_zeta.qmd', start: 0, end: 4, exact: 'Zeta', replace: 'Reworded' };
+/** Render the sidebar with one suggestion thread and its editor mark in the document. */
+async function renderSuggestionMark(): Promise<HTMLElement> {
+  const workspace = await orderWorkspace();
+  document.querySelectorAll('.od-suggest-strike').forEach((el) => el.remove());
+  const mark = document.createElement('span');
+  mark.className = 'od-suggest-strike';
+  mark.dataset.threadId = SUGGESTION.id;
+  document.body.append(mark);
+  act(() => openReviewSidebar());
+  const panel = <ReviewSidebar count={1} workspace={workspace} dir={ORDER_DIR} projectKey={PROJECT}><ReviewPanel threads={[SUGGESTION]} me="budi" canPush={false} blockOrder={[]} /></ReviewSidebar>;
+  render(<ReviewProvider workspace={workspace} manuscriptDir={ORDER_DIR} scope={PROJECT} login="budi" canPush={false} storage={createMemoryDraftStorage()}>{panel}</ReviewProvider>);
+  return mark;
+}
+describe('ReviewSidebar suggestion marks', () => {
+  it('focuses the thread when its suggestion mark is clicked', async () => {
+    const mark = await renderSuggestionMark();
+    fireEvent.click(mark);
+    await waitFor(() => expect(screen.getByTestId('thread-row')).toHaveAttribute('aria-current', 'true'));
+  });
+  it('scrolls the suggestion mark into view when its thread is selected', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element): void { scrolled.push(this); };
+    const mark = await renderSuggestionMark();
+    fireEvent.click(screen.getByTestId('thread-compact'));
+    expect(scrolled).toContain(mark);
   });
 });

@@ -83,7 +83,7 @@ function injectPanelProps(node: ReactNode, props: PanelProps): ReactNode {
  * @returns Nothing.
  */
 function scrollHighlightIntoView(threadId: string): void {
-  const marks = document.querySelectorAll<HTMLElement>('.od-thread[data-thread-id]');
+  const marks = document.querySelectorAll<HTMLElement>('[data-thread-id]:not([data-testid])');
   for (const mark of marks) {
     if (mark.getAttribute('data-thread-id') === threadId) {
       mark.scrollIntoView({ block: 'center' });
@@ -109,7 +109,7 @@ function useFocusedThread(): {
     const handleClick = (event: MouseEvent): void => {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      const mark = target.closest('.od-thread[data-thread-id]');
+      const mark = target.closest('[data-thread-id]');
       const threadId = mark?.getAttribute('data-thread-id');
       if (threadId) {
         setFocusedThreadId(threadId);
