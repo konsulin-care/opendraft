@@ -1,10 +1,12 @@
 /**
- * Fixed right review sidebar and its floating comments chip.
+ * Right review sidebar and its floating comments chip.
  *
- * The chip stays pinned to the bottom-right corner at every width. Opening it
- * shows the sidebar as a fixed overlay on top of the text column, so the
- * reading column never reflows. On narrow viewports below 768px the sidebar
- * takes the full width instead of a 20rem strip.
+ * The chip stays pinned to the bottom-right corner of the viewport at every
+ * width. Opening it shows the sidebar as an absolute overlay pinned to the top
+ * and bottom of its relatively positioned scroll-area wrapper, so it starts at
+ * the editor toolbar's bottom border and the reading column never reflows. On
+ * narrow viewports below 768px the sidebar takes the full width instead of a
+ * 20rem strip.
  */
 
 import { Children, Fragment, cloneElement, isValidElement, useEffect, useRef, useState } from 'react';
@@ -239,7 +241,7 @@ function CommentsChip({ count, open, onToggle }: {
 }
 
 /**
- * Render the comments chip and, while open, the fixed review sidebar.
+ * Render the comments chip and, while open, the review sidebar overlay.
  *
  * @param props - See {@link ReviewSidebarProps}.
  * @returns The chip wrapper and the optional sidebar overlay.
@@ -271,8 +273,8 @@ export function ReviewSidebar({
           aria-label="Review comments"
           className={SIDEBAR}
           style={{
-            position: 'fixed',
-            top: '4rem',
+            position: 'absolute',
+            top: 0,
             right: 0,
             bottom: 0,
             width: narrow ? '100%' : '20rem',

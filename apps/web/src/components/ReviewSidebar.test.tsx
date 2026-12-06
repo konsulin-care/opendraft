@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Fixed review sidebar and comments chip: opening from the chip or from the
- * shared store shows a fixed overlay that is not part of the reading column,
- * the close button hides it again, and a narrow viewport gets a full-width
- * sidebar instead of a bottom sheet.
+ * Review sidebar and comments chip: opening from the chip or from the
+ * shared store shows an absolute overlay that is not part of the reading
+ * column, the close button hides it again, and a narrow viewport gets a
+ * full-width sidebar instead of a bottom sheet.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -51,13 +51,9 @@ function stubWidth(width: number): void {
       const min = /min-width:\s*(\d+)px/.exec(media);
       const matches = max !== null ? width <= Number(max[1]) : min !== null ? width >= Number(min[1]) : false;
       return {
-        matches,
-        media,
-        onchange: null,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        addListener: () => undefined,
-        removeListener: () => undefined,
+        matches, media, onchange: null,
+        addEventListener: () => undefined, removeEventListener: () => undefined,
+        addListener: () => undefined, removeListener: () => undefined,
         dispatchEvent: () => false,
       } as unknown as MediaQueryList;
     },
@@ -75,12 +71,23 @@ async function renderView() {
   return render(<ManuscriptView workspace={workspace} dir={DIR} projectKey={PROJECT} readOnly />);
 }
 
+/**
+ * Find the nearest scroll container above a node.
+ *
+ * @param node - Node to start from.
+ * @returns The scroll container, or null.
+ */
+function scrollContainerOf(node: Element | null): HTMLElement | null {
+  let current = node instanceof HTMLElement ? node : null;
+  while (current !== null && current.style.overflow !== 'auto') current = current.parentElement;
+  return current;
+}
+
 /** Pending comment anchored to a block-level selection. */
 const PENDING: PendingComment = {
   file: 'blocks/_intro.qmd',
   anchor: { exact: 'Body', start: 4, end: 8, prefix: 'The ', suffix: '.' },
-  fallback: false,
-  range: { from: 1, to: 5 },
+  fallback: false, range: { from: 1, to: 5 },
 };
 function LoadingProbe() {
   const review = useReviewContext();
@@ -102,7 +109,6 @@ async function storedItems(storage: DraftStorage): Promise<Record<string, unknow
   const raw = await storage.get(reviewDraftStorageKey(PROJECT, DIR));
   return raw === null ? [] : (JSON.parse(raw) as { items: Record<string, unknown>[] }).items;
 }
-
 beforeEach(() => {
   resetReviewSidebar();
   stubWidth(1280);
@@ -117,18 +123,10 @@ const ORDER_DIR = 'manuscripts/order';
 
 /** Assembly including `_zeta` before `_alpha`, so path order would disagree. */
 const ORDER_ARTICLE = [
-  '---',
-  'metadata-files:',
-  '- _author.yml',
-  '---',
-  '',
-  '{{< include blocks/_zeta.qmd >}}',
-  '',
-  '{{< include blocks/_alpha.qmd >}}',
-  '',
-  '::: {#refs}',
-  ':::',
-  '',
+  '---', 'metadata-files:', '- _author.yml', '---', '',
+  '{{< include blocks/_zeta.qmd >}}', '',
+  '{{< include blocks/_alpha.qmd >}}', '',
+  '::: {#refs}', ':::', '',
 ].join('\n');
 /**
  * Build a view thread anchored to one block file.
@@ -140,15 +138,10 @@ const ORDER_ARTICLE = [
 function orderThread(id: string, file: string): ViewThread {
   return {
     id,
-    author: 'budi',
-    kind: 'comment',
-    base: 'a'.repeat(40),
-    at: '2026-11-27T10:00:00Z',
-    state: 'open',
-    replies: [],
-    file,
-    start: 0,
-    end: 1,
+    author: 'budi', kind: 'comment',
+    base: 'a'.repeat(40), at: '2026-11-27T10:00:00Z',
+    state: 'open', replies: [],
+    file, start: 0, end: 1,
     comment: `${id} comment`,
   };
 }
@@ -196,9 +189,8 @@ describe('ReviewSidebar thread grouping', () => {
 });
 
 describe('ReviewSidebar overlay', () => {
-  it('opens a fixed sidebar from the comments chip outside the reading column', async () => {
+  it('opens an absolute sidebar overlay outside the reading column', async () => {
     await renderView();
-
     const chip = await screen.findByTestId('comments-chip');
     expect(chip).toHaveTextContent('Comments (0)');
     expect(screen.queryByTestId('review-sidebar')).toBeNull();
@@ -208,7 +200,18 @@ describe('ReviewSidebar overlay', () => {
     const readingColumn = document.querySelector('.reading-column');
     expect(readingColumn).not.toBeNull();
     expect(readingColumn?.contains(sidebar)).toBe(false);
-    expect(sidebar).toHaveStyle({ position: 'fixed' });
+    const scrollContainer = scrollContainerOf(readingColumn);
+    expect(scrollContainer).not.toBeNull();
+    expect(scrollContainer?.contains(sidebar)).toBe(false);
+    // The aside overlays its positioned scroll-area wrapper: it is pinned to
+    // the wrapper's top and bottom instead of using a fixed top offset.
+    expect(sidebar).toHaveStyle({
+      position: 'absolute',
+      top: '0px',
+      right: '0px',
+      bottom: '0px',
+    });
+    expect(sidebar.style.top).not.toBe('4rem');
     expect(chip).toHaveAttribute('aria-expanded', 'true');
   });
 
@@ -223,11 +226,12 @@ describe('ReviewSidebar overlay', () => {
 
     act(() => closeReviewSidebar());
   });
+});
 
+describe('ReviewSidebar narrow overlay', () => {
   it('keeps the chip bottom-right on narrow screens and opens a full-width sidebar', async () => {
     stubWidth(375);
     await renderView();
-
     const chip = await screen.findByTestId('comments-chip');
     const wrapper = screen.getByTestId('comments-chip-wrapper');
     expect(wrapper).toHaveStyle({ position: 'fixed', right: '1rem', bottom: '1rem' });
@@ -235,7 +239,7 @@ describe('ReviewSidebar overlay', () => {
     fireEvent.click(chip);
 
     const sidebar = await screen.findByTestId('review-sidebar');
-    expect(sidebar).toHaveStyle({ position: 'fixed', width: '100%' });
+    expect(sidebar).toHaveStyle({ position: 'absolute', width: '100%' });
     expect(screen.queryByTestId('bottom-sheet')).toBeNull();
   });
 });
@@ -244,7 +248,6 @@ describe('ReviewSidebar layout', () => {
   it('leaves scrolling to the review list instead of the sidebar aside', async () => {
     await renderView();
     act(() => openReviewSidebar());
-
     const sidebar = await screen.findByTestId('review-sidebar');
     expect(sidebar.style.overflowY).toBe('');
   });
@@ -281,7 +284,6 @@ describe('ReviewSidebar pending comment', () => {
     await renderSidebar(storage);
     act(() => requestComment(PENDING));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
     expect(pendingComment()).toBeNull();
     expect(await storedItems(storage)).toEqual([]);
   });
