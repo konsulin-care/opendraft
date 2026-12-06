@@ -104,6 +104,22 @@ describe('suggest track decorations', () => {
     const span = renderWidget(widgets[0]!);
     expect(span.className).toBe(SUGGEST_GHOST_CLASS);
     expect(span.getAttribute('contenteditable')).toBe('false');
-    expect(span.textContent).toBe('deleted');
+    expect(span.textContent).toBe('Hello');
+    expect(span.getAttribute('title')).toBe('Hello');
+  });
+
+  it('caps a long deletion in the ghost while the title keeps the full text', () => {
+    const deleted = 'x'.repeat(50);
+    let state = createState(`${deleted} tail`);
+    state = state.apply(state.tr.insertText('', 1, 1 + deleted.length));
+
+    const widgets = getSuggestDecorations(state)
+      .find()
+      .filter(isWidget);
+    expect(widgets).toHaveLength(1);
+    const span = renderWidget(widgets[0]!);
+    expect(span.textContent).toBe(`${'x'.repeat(40)}…`);
+    expect(Array.from(span.textContent ?? '')).toHaveLength(41);
+    expect(span.getAttribute('title')).toBe(deleted);
   });
 });

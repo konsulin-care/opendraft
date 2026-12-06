@@ -13,6 +13,7 @@ import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
 import type { EditorState } from '@milkdown/kit/prose/state';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
+import { truncate } from './thread-summary';
 
 /** Inline highlight class for inserted ranges. */
 export const SUGGEST_INS_CLASS = 'od-suggest-ins';
@@ -66,7 +67,8 @@ function ghostWidget(fromA: number, fromB: number, deletedText: string): Decorat
       const span = document.createElement('span');
       span.className = SUGGEST_GHOST_CLASS;
       span.setAttribute('contenteditable', 'false');
-      span.textContent = 'deleted';
+      span.textContent = truncate(deletedText);
+      span.setAttribute('title', deletedText);
       return span;
     },
     { side: -1, key: `ghost-${fromA}-${deletedText}` },

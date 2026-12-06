@@ -18,3 +18,12 @@ describe('review.css — suggesting mode', () => {
     expect(rule![0]).toMatch(/caret-color:\s*var\(--od-suggesting\)/);
   });
 });
+
+describe('review.css — suggesting deletion ghost', () => {
+  it('strikes the ghost through and allows pointer interaction', () => {
+    const rule = css.match(/\.od-suggest-ghost\s*\{[^}]*\}/s);
+    expect(rule, '.od-suggest-ghost rule must exist').not.toBeNull();
+    expect(rule![0]).toMatch(/text-decoration:\s*line-through/);
+    expect(rule![0]).not.toMatch(/pointer-events:\s*none/);
+  });
+});

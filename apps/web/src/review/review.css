@@ -89,8 +89,8 @@
   background-color: var(--od-suggest-del-tint);
   color: var(--od-suggest-del);
   user-select: none;
-  pointer-events: none;
-  opacity: 0.75;
+  cursor: help;
+  opacity: 0.85;
 }
 
 .od-suggest-strike {
