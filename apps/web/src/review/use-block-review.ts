@@ -24,6 +24,7 @@ import { authorOfItemId } from './suggest-coalesce';
 import type { CoalesceItem } from './suggest-coalesce';
 import { createSuggestPlugin } from './suggest-plugin';
 import { createSuggestSession, inferLogin } from './suggest-session';
+import type { SuggestSession } from './suggest-session';
 import { createSuggestTrackPlugin } from './suggest-track';
 
 const reviewKey = new PluginKey('od-block-review');
@@ -40,9 +41,7 @@ interface ReviewSync extends CaptureSource {
   flushed: string; anchor: CapturedAnchor | null;
   setAnchor: (anchor: CapturedAnchor | null) => void;
 }
-function publishPending(
-  file: string, anchor: CapturedAnchor | null, range?: { from: number; to: number },
-): void {
+function publishPending(file: string, anchor: CapturedAnchor | null, range?: { from: number; to: number }): void {
   requestComment(anchor === null
     ? { file, anchor: null, fallback: true }
     : { file, anchor, fallback: false, ...(range !== undefined ? { range } : {}) });
@@ -84,11 +83,10 @@ interface SuggestRuntime {
   toggleMode: () => void; onBlocked: () => void;
 }
 function createSuggestRuntime(): SuggestRuntime {
-  return {
-    enabled: false, mode: 'editing', body: '', rawText: '', file: '', login: '',
-    threads: [], ownSuggestions: [], addItem: () => undefined, updateItem: () => undefined,
-    removeItem: () => undefined, toggleMode: () => undefined, onBlocked: () => undefined,
-  };
+  const noop = () => undefined;
+  return { enabled: false, mode: 'editing', body: '', rawText: '', file: '', login: '',
+    threads: [], ownSuggestions: [], addItem: noop, updateItem: noop, removeItem: noop,
+    toggleMode: noop, onBlocked: noop };
 }
 /** The viewer's own open suggestions of this file, as coalescing items. */
 function ownItemsOf(runtime: SuggestRuntime): CoalesceItem[] {
@@ -122,12 +120,9 @@ function useReviewSync(options: ReviewSyncOptions): RefObject<ReviewSync> {
   const { split, rawText, file, ranges, suggestions, setAnchor } = options;
   const syncRef = useRef<ReviewSync>({ body: '', rawText: '', file: '', ranges: [], suggestions: [],
     flushed: '', anchor: null, setAnchor: () => undefined });
-  syncRef.current.body = split?.body ?? '';
-  syncRef.current.rawText = rawText ?? '';
-  syncRef.current.file = file;
-  syncRef.current.ranges = ranges;
-  syncRef.current.suggestions = suggestions;
-  syncRef.current.setAnchor = setAnchor;
+  const sync = syncRef.current;
+  sync.body = split?.body ?? ''; sync.rawText = rawText ?? ''; sync.file = file;
+  sync.ranges = ranges; sync.suggestions = suggestions; sync.setAnchor = setAnchor;
   return syncRef;
 }
 function targetPlugin(syncRef: RefObject<ReviewSync>): Plugin {
@@ -189,19 +184,19 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
 /** Install the change tracker and flush session while Suggesting, then remove both. */
 function useSuggestSession(options: {
   ready: boolean; mode: EditorMode; editorRef: RefObject<Editor | null>;
-  suggestRef: RefObject<SuggestRuntime>;
+  suggestRef: RefObject<SuggestRuntime>; ownIds: string;
 }): void {
-  const { ready, mode, editorRef, suggestRef } = options;
+  const { ready, mode, editorRef, suggestRef, ownIds } = options;
+  const sessionRef = useRef<SuggestSession | null>(null);
+  const appliedRef = useRef('');
   useEffect(() => {
     if (!ready || mode !== 'suggesting') return undefined;
     const editor = editorRef.current;
     if (editor === null) return undefined;
     const view = editor.action((ctx) => ctx.get(editorViewCtx));
-    const runtime = suggestRef.current;
     const session = createSuggestSession({
-      file: runtime.file,
-      getBody: () => suggestRef.current.body,
-      getRawText: () => suggestRef.current.rawText,
+      file: suggestRef.current.file,
+      getBody: () => suggestRef.current.body, getRawText: () => suggestRef.current.rawText,
       getOwnItems: () => ownItemsOf(suggestRef.current),
       getOwnRanges: () => suggestRef.current.ownSuggestions,
       addItem: (input) => {
@@ -213,22 +208,27 @@ function useSuggestSession(options: {
       updateItem: (id, patch) => suggestRef.current.updateItem(id, patch),
       removeItem: (id) => suggestRef.current.removeItem(id),
     });
-    const trackPlugin = createSuggestTrackPlugin(view.state.doc);
-    const flushPlugin = session.plugin;
-    view.updateState(view.state.reconfigure({
-      plugins: [...view.state.plugins, trackPlugin, flushPlugin],
-    }));
+    const trackPlugin = createSuggestTrackPlugin(view.state.doc); const flushPlugin = session.plugin;
+    view.updateState(view.state.reconfigure({ plugins: [...view.state.plugins, trackPlugin, flushPlugin] }));
+    sessionRef.current = session;
+    appliedRef.current = suggestRef.current.ownSuggestions.map((range) => range.threadId).join('|');
     session.start();
     return () => {
-      session.end();
-      session.dispose();
+      sessionRef.current = null; session.end(); session.dispose();
       if (view.isDestroyed) return;
       view.updateState(view.state.reconfigure({
-        plugins: view.state.plugins.filter(
-          (plugin) => plugin !== trackPlugin && plugin !== flushPlugin),
+        plugins: view.state.plugins.filter((plugin) => plugin !== trackPlugin && plugin !== flushPlugin),
       }));
     };
   }, [ready, mode, editorRef, suggestRef]);
+  useEffect(() => {
+    const previous = appliedRef.current;
+    appliedRef.current = ownIds;
+    const open = new Set(ownIds.split('|'));
+    const lost = previous.split('|').filter((id) => id !== '' && !open.has(id)
+      && suggestRef.current.threads.some((thread) => thread.id === id && thread.state === 'rejected'));
+    if (mode === 'suggesting' && lost.length > 0) sessionRef.current?.reconcile();
+  }, [ownIds, mode, suggestRef]);
 }
 /** Register the comment command handler on the block editor's view. */
 function useCommentHandler(options: {
@@ -237,8 +237,7 @@ function useCommentHandler(options: {
   const { ready, editorRef, syncRef } = options;
   useEffect(() => {
     if (!ready) return undefined;
-    const editor = editorRef.current;
-    if (editor === null) return undefined;
+    const editor = editorRef.current; if (editor === null) return undefined;
     const view = editor.action((ctx) => ctx.get(editorViewCtx));
     return registerCommentHandler(view, () => {
       const sync = syncRef.current;
@@ -283,6 +282,7 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   runtime.file = file;
   runtime.threads = threads;
   runtime.ownSuggestions = allSuggestions.filter((range) => range.own);
+  const ownIds = runtime.ownSuggestions.map((range) => range.threadId).join('|');
   runtime.addItem = (input) => review?.addItem(input);
   runtime.updateItem = (id, patch) => review?.updateItem(id, patch);
   runtime.removeItem = (id) => review?.removeItem(id);
@@ -292,7 +292,7 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
     + suggestions.map((range) => `~${range.threadId}:${range.start}:${range.end}:${range.own}:${range.replace}`).join('|')
     + (mode === 'suggesting' ? '|suggesting' : '');
   useReviewPlugin({ ready, editorRef, syncRef, suggestRef, key });
-  useSuggestSession({ ready, mode, editorRef, suggestRef });
+  useSuggestSession({ ready, mode, editorRef, suggestRef, ownIds });
   usePendingHighlight({ ready, editorRef, file });
   useCommentHandler({ ready, editorRef, syncRef });
   const hint = blocked ? createElement('div', { 'data-testid': 'block-suggest-hint' }, 'Use a comment for this edit.') : null;

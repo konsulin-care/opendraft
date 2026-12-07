@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 /**
- * BlockBody Suggesting-mode tests: typed text paints in the editor inside an
- * `od-suggest-ins` highlight before any timer runs, flushes into one open draft
- * suggestion after the idle delay without writing the block file, and Mod+Alt+S
- * flips the shared mode.
+ * BlockBody Suggesting-mode tests: typed text paints in an `od-suggest-ins`
+ * highlight, flushes into one open draft suggestion without writing the block
+ * file, a rejected own suggestion leaves the surface, and Mod+Alt+S flips mode.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
@@ -18,6 +17,7 @@ import { getActiveBlockEditor } from '../caret-mode-switch';
 import { createMemoryDraftStorage, reviewDraftStorageKey } from '../review/draft-store';
 import { setEditorMode, useEditorMode } from '../review/editor-mode';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
+import type { UseReviewResult } from '../review/use-review';
 import { BlockBody } from './BlockBody';
 import { ReadOnlyContext } from './read-only-context';
 import {
@@ -27,21 +27,12 @@ import {
   uninstallBlockBodyHarness,
 } from './block-body-harness';
 
-/** Block file of the fixture body. */
 const FILE = 'methods.qmd';
-
-/** Raw block file text the fixture seeds. */
 const RAW = '# Methods {#sec-methods .deo-section}\nBody text.\n';
-
-/** Fixed base commit SHA of the fixture session. */
 const BASE = 'a'.repeat(40);
-
-/** Replacement text of the seeded own suggestion. */
 const OWN_REPLACE = 'Rewritten prose';
-
-/** Start offset of the quoted word in the raw file. */
 const OWN_START = toCodePoints(RAW.slice(0, RAW.indexOf('Body'))).length;
-
+const TRAIL_START = toCodePoints(RAW.slice(0, RAW.indexOf('text'))).length;
 /** Own open draft suggestion seeded into the provider's draft storage. */
 const OWN_ITEM = {
   id: 'budi-own001',
@@ -50,14 +41,18 @@ const OWN_ITEM = {
   replace: OWN_REPLACE,
   at: '2026-11-27T10:00:00Z',
 };
+/** Second own suggestion: the trailing word replaced by `prose`. */
+const TRAIL_ITEM = {
+  ...OWN_ITEM,
+  id: 'budi-own002',
+  ...captureAnchor(RAW, TRAIL_START, TRAIL_START + 'text'.length),
+  replace: 'prose',
+  at: '2026-11-27T10:01:00Z',
+};
 
-/** Threads of the last probe render. */
 let probeThreads: readonly Thread[] = [];
-
-/** Shared mode of the last probe render. */
+let probeReview: UseReviewResult | null = null;
 let probeMode = '';
-
-/** Loading flag of the last probe render. */
 let probeLoading = true;
 
 /** Render-nothing probe that mirrors the provider and mode state. */
@@ -65,6 +60,7 @@ function Probe() {
   const review = useReviewContext();
   const { mode } = useEditorMode();
   probeThreads = review.threads;
+  probeReview = review;
   probeMode = mode;
   probeLoading = review.loading;
   return null;
@@ -73,6 +69,7 @@ function Probe() {
 beforeEach(() => {
   installBlockBodyHarness();
   probeThreads = [];
+  probeReview = null;
   probeMode = '';
   probeLoading = true;
   setEditorMode('editing');
@@ -80,23 +77,18 @@ beforeEach(() => {
 
 afterEach(uninstallBlockBodyHarness);
 
-/**
- * Render a block body inside a review provider over the fixture text.
- *
- * @param readOnly - Whether to wrap the body in a true read-only provider.
- * @returns The workspace seeded with the block file and its path.
- */
+/** Render a block body inside a review provider, optionally seeding draft items. */
 async function mountSuggestBody(
   readOnly = false,
-  seedOwn = false,
+  seedOwn: readonly unknown[] = [],
 ): Promise<{ ws: MemoryWorkspace; path: string }> {
   const ws = new MemoryWorkspace();
   const path = `${DIR}/blocks/${FILE}`;
   await ws.writeFile(path, RAW);
   const storage = createMemoryDraftStorage();
-  if (seedOwn) {
+  if (seedOwn.length > 0) {
     await storage.set(reviewDraftStorageKey(DIR, DIR), JSON.stringify({
-      version: 1, items: [OWN_ITEM], replies: [], decisions: [],
+      version: 1, items: seedOwn, replies: [], decisions: [],
     }));
   }
   const body = (
@@ -122,24 +114,34 @@ async function mountSuggestBody(
   return { ws, path };
 }
 
-/** Run a callback against the live ProseMirror view of the block editor. */
+/** Mount the body and switch it to Suggesting mode. */
+async function startSuggesting(seedOwn: readonly unknown[] = []) {
+  const mounted = await mountSuggestBody(false, seedOwn);
+  await act(async () => setEditorMode('suggesting'));
+  await waitFor(() => expect(probeMode).toBe('suggesting'));
+  return mounted;
+}
+
+/** Reject one of the seeded own suggestions through the shared review state. */
+async function reject(id: string): Promise<void> {
+  await act(async () => {
+    await probeReview?.stageDecision(id, 'rejected');
+  });
+}
+
 function withView(run: (view: EditorView) => void): void {
   const editor = getActiveBlockEditor();
   if (editor === undefined) throw new Error('no block editor registered');
   editor.action((ctx) => run(ctx.get(editorViewCtx)));
 }
 
-/** Type one character at the end of the fixture paragraph. */
 function typeChar(view: EditorView, char: string): void {
   const at = view.state.doc.content.size - 1;
   view.someProp('handleTextInput', (handler) => handler(view, at, at, char, () => view.state.tr));
 }
 
-/** Type one character at the end of the fixture paragraph. */
 function typeAtEnd(char: string): void {
-  act(() => {
-    withView((view) => typeChar(view, char));
-  });
+  act(() => { withView((view) => typeChar(view, char)); });
 }
 
 /** Call the keydown props of the editor with one keyboard event. */
@@ -152,12 +154,10 @@ function pressKey(init: KeyboardEventInit): void {
   });
 }
 
-/** Draft suggestion threads currently folded into the provider. */
 function suggestions(): Thread[] {
   return probeThreads.filter((thread) => thread.kind === 'suggestion');
 }
 
-/** The mounted ProseMirror surface of the block editor. */
 function surface(): HTMLElement {
   const element = document.querySelector<HTMLElement>(
     '[data-testid="block-body-editor"] .ProseMirror',
@@ -173,26 +173,18 @@ function insertedHighlightText(): string {
   )].map((node) => node.textContent ?? '').join('');
 }
 
-/** Plain text of the live ProseMirror document. */
 function docText(): string {
   let text = '';
-  withView((view) => {
-    text = view.state.doc.textContent;
-  });
+  withView((view) => { text = view.state.doc.textContent; });
   return text;
 }
 
 describe('BlockBody Suggesting mode', () => {
   it('paints typed text immediately and flushes it as one suggestion', async () => {
-    const { ws, path } = await mountSuggestBody();
-    await act(async () => setEditorMode('suggesting'));
-    await waitFor(() => expect(probeMode).toBe('suggesting'));
-
+    const { ws, path } = await startSuggesting();
     for (const char of [...'This is']) typeAtEnd(char);
-
     expect(insertedHighlightText()).toBe('This is');
     expect(docText()).toContain('This is');
-
     await waitFor(() => {
       expect(suggestions()).toHaveLength(1);
       expect(suggestions()[0]).toMatchObject({ kind: 'suggestion', replace: 'This is' });
@@ -201,21 +193,16 @@ describe('BlockBody Suggesting mode', () => {
   }, 20000);
 
   it('keeps the block file unchanged past the autosave window', async () => {
-    const { ws, path } = await mountSuggestBody();
-    await act(async () => setEditorMode('suggesting'));
-    await waitFor(() => expect(probeMode).toBe('suggesting'));
-
+    const { ws, path } = await startSuggesting();
     typeAtEnd('Z');
     await waitFor(() => expect(suggestions()).toHaveLength(1));
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, SAVE_WINDOW_MS)));
-
     expect(await ws.readFile(path)).toBe(RAW);
   }, 20000);
 
   it('re-applies an own open suggestion when mounting in Suggesting', async () => {
     setEditorMode('suggesting');
-    await mountSuggestBody(false, true);
-
+    await mountSuggestBody(false, [OWN_ITEM]);
     await waitFor(() => {
       expect(insertedHighlightText().length).toBeGreaterThan(0);
       expect(docText()).toContain(OWN_REPLACE);
@@ -223,12 +210,34 @@ describe('BlockBody Suggesting mode', () => {
   }, 20000);
 });
 
+describe('BlockBody Suggesting rejection', () => {
+  it('removes a rejected own suggestion from the surface', async () => {
+    setEditorMode('suggesting');
+    await mountSuggestBody(false, [OWN_ITEM]);
+    await waitFor(() => expect(docText()).toContain(OWN_REPLACE));
+    await reject(OWN_ITEM.id);
+    await waitFor(() => expect(docText()).not.toContain(OWN_REPLACE));
+    expect(docText()).toContain('Body text.');
+  }, 20000);
+
+  it('keeps a still-open own suggestion applied after rejecting another', async () => {
+    setEditorMode('suggesting');
+    await mountSuggestBody(false, [OWN_ITEM, TRAIL_ITEM]);
+    await waitFor(() => {
+      expect(docText()).toContain(OWN_REPLACE);
+      expect(docText()).toContain('prose');
+    });
+    await reject(OWN_ITEM.id);
+    await waitFor(() => expect(docText()).not.toContain(OWN_REPLACE));
+    expect(docText()).toContain('prose');
+  }, 20000);
+});
+
 describe('BlockBody Suggesting lifecycle', () => {
   it('restores the file text and overlays own suggestions when leaving Suggesting', async () => {
     setEditorMode('suggesting');
-    await mountSuggestBody(false, true);
+    await mountSuggestBody(false, [OWN_ITEM]);
     await waitFor(() => expect(insertedHighlightText().length).toBeGreaterThan(0));
-
     await act(async () => setEditorMode('editing'));
     await waitFor(() => expect(probeMode).toBe('editing'));
     await waitFor(() => {
@@ -240,14 +249,10 @@ describe('BlockBody Suggesting lifecycle', () => {
   }, 20000);
 
   it('undoes typed text with Mod+Z and removes the draft item on the next flush', async () => {
-    await mountSuggestBody();
-    await act(async () => setEditorMode('suggesting'));
-    await waitFor(() => expect(probeMode).toBe('suggesting'));
-
+    await startSuggesting();
     typeAtEnd('X');
     expect(docText()).toContain('X');
     await waitFor(() => expect(suggestions()).toHaveLength(1));
-
     pressKey({ key: 'z', code: 'KeyZ', ctrlKey: true });
     await waitFor(() => expect(docText()).not.toContain('X'));
     await waitFor(() => expect(suggestions()).toHaveLength(0));
@@ -258,10 +263,8 @@ describe('BlockBody Suggesting keystroke', () => {
   it('toggles the shared mode with Mod+Alt+S from inside the editor', async () => {
     await mountSuggestBody();
     await waitFor(() => expect(probeMode).toBe('editing'));
-
     pressKey({ key: 's', code: 'KeyS', metaKey: true, altKey: true });
     await waitFor(() => expect(probeMode).toBe('suggesting'));
-
     pressKey({ key: 's', code: 'KeyS', metaKey: true, altKey: true });
     await waitFor(() => expect(probeMode).toBe('editing'));
   }, 20000);
@@ -271,13 +274,10 @@ describe('BlockBody read-only Suggesting mode', () => {
   it('accepts typed suggestions in a read-only block while Suggesting', async () => {
     const { ws, path } = await mountSuggestBody(true);
     expect(surface()).toHaveAttribute('contenteditable', 'false');
-
     await act(async () => setEditorMode('suggesting'));
     await waitFor(() => expect(probeMode).toBe('suggesting'));
     await waitFor(() => expect(surface()).toHaveAttribute('contenteditable', 'true'));
-
     typeAtEnd('X');
-
     expect(insertedHighlightText()).toBe('X');
     await waitFor(() => {
       expect(suggestions()).toHaveLength(1);
@@ -291,7 +291,6 @@ describe('BlockBody read-only Suggesting mode', () => {
     await mountSuggestBody(true);
     await waitFor(() => expect(probeMode).toBe('editing'));
     expect(surface()).toHaveAttribute('contenteditable', 'false');
-
     typeAtEnd('X');
     await act(async () => undefined);
     expect(suggestions()).toHaveLength(0);
