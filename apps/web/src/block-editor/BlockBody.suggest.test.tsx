@@ -20,7 +20,12 @@ import { setEditorMode, useEditorMode } from '../review/editor-mode';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
 import { BlockBody } from './BlockBody';
 import { ReadOnlyContext } from './read-only-context';
-import { DIR, installBlockBodyHarness, uninstallBlockBodyHarness } from './block-body-harness';
+import {
+  DIR,
+  SAVE_WINDOW_MS,
+  installBlockBodyHarness,
+  uninstallBlockBodyHarness,
+} from './block-body-harness';
 
 /** Block file of the fixture body. */
 const FILE = 'methods.qmd';
@@ -192,6 +197,18 @@ describe('BlockBody Suggesting mode', () => {
       expect(suggestions()).toHaveLength(1);
       expect(suggestions()[0]).toMatchObject({ kind: 'suggestion', replace: 'This is' });
     });
+    expect(await ws.readFile(path)).toBe(RAW);
+  }, 20000);
+
+  it('keeps the block file unchanged past the autosave window', async () => {
+    const { ws, path } = await mountSuggestBody();
+    await act(async () => setEditorMode('suggesting'));
+    await waitFor(() => expect(probeMode).toBe('suggesting'));
+
+    typeAtEnd('Z');
+    await waitFor(() => expect(suggestions()).toHaveLength(1));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, SAVE_WINDOW_MS)));
+
     expect(await ws.readFile(path)).toBe(RAW);
   }, 20000);
 

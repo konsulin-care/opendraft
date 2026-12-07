@@ -147,13 +147,28 @@ interface BodySaverOptions {
  * saver that drops every scheduled write, editable bodies get the
  * shared debounced saver, both rejoined onto the canonical heading.
  *
+ * The returned handle keeps one identity across read-only transitions even
+ * though its target changes: editor wiring captures the handle once per
+ * editor instance and cannot re-wire, so every call has to resolve the saver
+ * that is current now instead of the one that was current at wiring time.
+ *
  * @param options - See {@link BodySaverOptions}.
  * @returns The joined saver handle used for the block body.
  */
 export function useBodySaver(options: BodySaverOptions): DebouncedSaver {
   const { ws, path, file, readOnly, headingRef, onWordCountRef, crossrefsRef, onSaveStatus } = options;
   const saver = useDebouncedSaver(ws, path, readOnly ? undefined : onSaveStatus);
-  return useJoinedSaver(readOnly ? INERT_SAVER : saver, headingRef, {
+  const joined = useJoinedSaver(readOnly ? INERT_SAVER : saver, headingRef, {
     onWordCountRef, crossrefsRef, file,
   });
+  const targetRef = useRef(joined);
+  targetRef.current = joined;
+  return useMemo<DebouncedSaver>(
+    () => ({
+      setPath: (next: string) => targetRef.current.setPath(next),
+      schedule: (markdown: string) => targetRef.current.schedule(markdown),
+      flush: () => targetRef.current.flush(),
+    }),
+    [],
+  );
 }
