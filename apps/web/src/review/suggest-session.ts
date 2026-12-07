@@ -59,6 +59,8 @@ export interface SuggestSession {
   flush: () => void;
   /** Flush pending work, restore the file document and detach listeners. */
   end: () => void;
+  /** Re-derive the live document from the tracked base plus the open suggestions. */
+  reconcile: () => void;
   /** Detach lifecycle listeners without touching the document. */
   dispose: () => void;
 }
@@ -167,23 +169,62 @@ function startSession(state: SessionState, deps: SuggestSessionDeps): void {
 }
 
 /**
+ * Replace the live document with the tracked base document.
+ *
+ * @param state - Shared session lifecycle.
+ * @returns Nothing.
+ */
+function restoreBaseDoc(state: SessionState): void {
+  const current = state.view;
+  if (current === null || current.isDestroyed) return;
+  const base = suggestTrackKey.getState(current.state)?.set.startDoc;
+  if (base === undefined || base === current.state.doc) return;
+  current.dispatch(
+    current.state.tr
+      .replaceWith(0, current.state.doc.content.size, base.content)
+      .setMeta('addToHistory', false),
+  );
+}
+
+/**
  * Reset the live document to the tracked base document.
  *
  * @param state - Shared session lifecycle.
  * @returns Nothing.
  */
 function restoreBase(state: SessionState): void {
-  const current = state.view;
-  if (current === null || current.isDestroyed) return;
-  const base = suggestTrackKey.getState(current.state)?.set.startDoc;
-  if (base === undefined || base === current.state.doc) return;
   state.applying = true;
   try {
-    current.dispatch(
-      current.state.tr
-        .replaceWith(0, current.state.doc.content.size, base.content)
+    restoreBaseDoc(state);
+  } finally {
+    state.applying = false;
+  }
+}
+
+/**
+ * Re-derive the live document from the tracked base and the open suggestions.
+ *
+ * A closed suggestion (for example one the viewer withdrew) has to leave the
+ * live document, not just the review draft: its tracked change is reverted to
+ * the base text, the tracker restarts from that base so the revert is not
+ * itself a change, and the still-open own suggestions are re-applied.
+ *
+ * @param state - Shared session lifecycle.
+ * @param deps - File, raw text and the viewer's own open ranges.
+ * @returns Nothing.
+ */
+function reconcileSession(state: SessionState, deps: SuggestSessionDeps): void {
+  const view = state.view;
+  if (view === null || view.isDestroyed) return;
+  state.applying = true;
+  try {
+    restoreBaseDoc(state);
+    view.dispatch(
+      view.state.tr
+        .setMeta(suggestTrackKey, { type: 'RESET_BASE' })
         .setMeta('addToHistory', false),
     );
+    applyOwn(view, deps.getBody(), deps.getOwnRanges());
   } finally {
     state.applying = false;
   }
@@ -242,6 +283,7 @@ export function createSuggestSession(deps: SuggestSessionDeps): SuggestSession {
     plugin: sessionPlugin(state, scheduler),
     start: () => startSession(state, deps),
     flush: () => scheduler.flushNow(),
+    reconcile: () => reconcileSession(state, deps),
     end: () => {
       scheduler.flushNow();
       restoreBase(state);
