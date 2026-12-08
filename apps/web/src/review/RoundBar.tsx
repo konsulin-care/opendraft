@@ -12,9 +12,10 @@ import type { ReactNode } from 'react';
 import type { ReviewRequest } from '@opendraft/review';
 
 import { useOptionalReviewContext } from './review-context';
+import { ReadinessPanel } from './ReadinessPanel';
 import { RequestReviewDialog } from './RequestReviewDialog';
 
-const BAR = 'flex items-center justify-end gap-2';
+const BAR = 'flex flex-col gap-2';
 const BUTTON =
   'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100';
 
@@ -32,12 +33,23 @@ export function RoundBar(): ReactNode {
   const submit = (request: ReviewRequest): void => {
     review.setSessionMeta({ request });
   };
+  const round = review.rounds[review.rounds.length - 1];
 
   return (
     <div data-testid="round-bar" className={BAR}>
-      <button type="button" className={BUTTON} onClick={() => setOpen(true)}>
-        Request review
-      </button>
+      {round !== undefined && (
+        <ReadinessPanel
+          round={round}
+          threads={review.threads}
+          verdict={review.sessionMeta.verdict}
+          onVerdict={(verdict) => review.setSessionMeta({ verdict })}
+        />
+      )}
+      <div className="flex items-center justify-end gap-2">
+        <button type="button" className={BUTTON} onClick={() => setOpen(true)}>
+          Request review
+        </button>
+      </div>
       {open && (
         <RequestReviewDialog onSubmit={submit} onClose={() => setOpen(false)} />
       )}
