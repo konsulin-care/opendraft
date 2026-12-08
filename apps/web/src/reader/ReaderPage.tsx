@@ -11,7 +11,7 @@ import type { BffSession, RepoPermissions, SessionState } from '../github/bff-cl
 import { createPullRequest, forkRepo, getRepoPermissions, getSession as fetchSession, getSessionState, logout as signOut } from '../github/bff-client';
 import { listProposals, type Proposal } from '../github/bff-review';
 import { loadDefaultBranchSessions, type DefaultBranchSessions } from '../review/main-sessions';
-import { loadProposalContext, type ProposalContext } from '../review/proposal-review';
+import { loadProposalContextAnyViewer, type ProposalContext } from '../review/public-proposal';
 import { ReaderHeader } from './ReaderHeader';
 import { ReaderProposalsProvider, useReaderProposals } from './ReaderDetailsPanel';
 import { loadPublicSnapshot, resolveCommit } from './github-public';
@@ -93,7 +93,7 @@ async function registerWithGit(input: RegisterManuscriptsInput): Promise<Convert
   return registerManuscripts(input, await browserConvertDeps());
 }
 const defaultProposalContext = (owner: string, repo: string, number: number): Promise<ProposalContext> =>
-  loadProposalContext({ owner, repo }, number);
+  loadProposalContextAnyViewer(owner, repo, number);
 const defaultBranchSessions = (owner: string, repo: string): Promise<DefaultBranchSessions> =>
   loadDefaultBranchSessions({ owner, repo });
 const defaultDeps: ReaderPageBaseDeps = {
