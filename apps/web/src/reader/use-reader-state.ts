@@ -10,12 +10,10 @@ import { discoverProject } from '@opendraft/manuscript';
 import type { BffSession, SessionState } from '../github/bff-client';
 import { clearDiffBase, setDiffBase } from '../review/editor-mode';
 import { setTrustedSessions } from '../review/load-sessions';
-import type { DefaultBranchSessions } from '../review/main-sessions';
-import type { ProposalContext } from '../review/proposal-review';
-import { proposalDiffBase } from '../review/proposal-review';
-import { overlaySessions } from '../review/session-overlay';
 import type { LoadedRepo, LoadPhase, OnLoadPhase } from './load-repo';
 import type { ReaderRoute } from './route';
+import type { LoadRequest, RouteRepoDeps } from './route-repo';
+import { loadRouteRepo } from './route-repo';
 
 /** Reader state loaded from the route and injected dependencies. */
 export interface ReaderState {
@@ -44,28 +42,11 @@ export interface ReaderState {
 }
 
 /** Dependencies the reader state hook needs from the page. */
-interface ReaderStateDeps {
-  /** Load a route while reporting phases, optionally bypassing the cache pointer. */
-  loadRepo: (route: ReaderRoute, onPhase: OnLoadPhase, options: { fresh?: boolean }) => Promise<LoadedRepo>;
+interface ReaderStateDeps extends RouteRepoDeps {
   /** Read the session state from the BFF. */
   getSessionState: () => Promise<SessionState>;
   /** Clear the session and local private data. */
   logout: () => Promise<void>;
-  /** Load the head and commit shas of a review proposal. */
-  loadProposalContext: (owner: string, repo: string, number: number) => Promise<ProposalContext>;
-  /** Load the review session files that live on the default branch. */
-  loadDefaultBranchSessions: (
-    owner: string,
-    repo: string,
-  ) => Promise<DefaultBranchSessions>;
-}
-
-/** State of one requested load: whether it is fresh plus a reload counter. */
-interface LoadRequest {
-  /** Whether the loader should ignore the latest-SHA cache pointer. */
-  fresh: boolean;
-  /** Increments on every refresh to rerun the load effect. */
-  nonce: number;
 }
 
 /** Everything one load writes into component state. */
@@ -103,71 +84,6 @@ interface LoadContext {
   request: LoadRequest;
   update: UpdateSnapshot;
   isCancelled: () => boolean;
-}
-
-/** A loaded repository plus the review base its session should use. */
-interface PreparedRepo {
-  repo: LoadedRepo;
-  reviewBase: string;
-  /** Base block texts for the proposal diff, or null without a review. */
-  diffBase: Map<string, string> | null;
-  /**
-   * Default-branch session files trusted for a review route, or `null` when a
-   * plain route trusts every session it loads.
-   */
-  trusted: ReadonlyMap<string, string> | null;
-}
-
-/**
- * Load a route's repository, opening a proposal head over default-branch threads.
- *
- * A route without `review` loads normally. A review route first resolves the
- * proposal head, the default-branch session files and the merge-base snapshot,
- * then overlays those threads on the head workspace, exposes the head sha as
- * the review base and publishes the base block files as the diff base.
- *
- * @param route - Reader route, optionally carrying a proposal number.
- * @param deps - Injected proposal, session and repository dependencies.
- * @param request - Whether the load is fresh.
- * @param onPhase - Callback receiving each loading phase.
- * @returns The repository, review base sha, diff base and trusted sessions
- *   (empty/null/empty-map for a plain route).
- */
-export async function loadRouteRepo(
-  route: ReaderRoute,
-  deps: ReaderStateDeps,
-  request: LoadRequest,
-  onPhase: OnLoadPhase,
-): Promise<PreparedRepo> {
-  if (route.review === undefined) {
-    if (route.since === undefined) {
-      const repo = await deps.loadRepo(route, onPhase, { fresh: request.fresh });
-      return { repo, reviewBase: '', diffBase: null, trusted: null };
-    }
-    const [repo, baseRepo] = await Promise.all([
-      deps.loadRepo(route, onPhase, { fresh: request.fresh }),
-      deps.loadRepo({ ...route, ref: route.since }, onPhase, { fresh: request.fresh }),
-    ]);
-    return {
-      repo,
-      reviewBase: '',
-      diffBase: await proposalDiffBase(baseRepo, route.manuscript),
-      trusted: null,
-    };
-  }
-
-  const context = await deps.loadProposalContext(route.owner, route.repo, route.review);
-  const [repo, sessions, baseRepo] = await Promise.all([
-    deps.loadRepo({ ...route, ref: context.headSha }, onPhase, { fresh: request.fresh }),
-    deps.loadDefaultBranchSessions(route.owner, route.repo),
-    deps.loadRepo({ ...route, ref: context.baseSha }, onPhase, { fresh: request.fresh }),
-  ]);
-  return {
-    repo: { ...repo, workspace: overlaySessions(repo.workspace, sessions) },
-    reviewBase: context.headSha,
-    diffBase: await proposalDiffBase(baseRepo, route.manuscript),
-    trusted: sessions.files,
-  };
 }
 
 /** Run one repository load, reporting phases and the background update check. */
@@ -218,7 +134,16 @@ function useLoadSnapshot(
     return () => {
       cancelled = true;
     };
-  }, [route.owner, route.repo, route.ref, route.since, deps, request]);
+  }, [
+    route.owner,
+    route.repo,
+    route.ref,
+    route.compare?.base,
+    route.compare?.head,
+    route.pull,
+    deps,
+    request,
+  ]);
   return { snapshot, setSnapshot };
 }
 
