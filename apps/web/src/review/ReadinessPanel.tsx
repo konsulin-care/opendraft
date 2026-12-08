@@ -44,7 +44,7 @@ const FACT = 'text-xs text-gray-600';
 const BADGES = 'flex items-center gap-2';
 const BADGE = 'rounded-full px-2 py-0.5 text-xs font-medium';
 const REVISION_BADGE = `${BADGE} bg-amber-100 text-amber-800`;
-const OVERDUE_BADGE = `${BADGE} bg-red-100 text-red-800`;
+const OVERDUE_BADGE = `${BADGE} bg-red-50 text-red-800`;
 const PICKER = 'flex items-center gap-2 pt-1';
 const BUTTON =
   'rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100';
