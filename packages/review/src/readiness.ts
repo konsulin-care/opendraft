@@ -60,8 +60,8 @@ function insideRound(thread: Thread, start: number, end: number | null): boolean
  *
  * Open points are the open, non-retracted threads created inside the round.
  * The round needs revision when any reviewer's latest verdict in it requests
- * changes. It is ready only when nobody is awaiting, no verdict requests
- * changes and no thread remains open.
+ * changes. It is ready exactly when no verdict requests changes; awaiting
+ * reviewers and open points do not block acceptance and no approval is needed.
  *
  * @param round - Folded review round to inspect.
  * @param threads - Threads folded from the manuscript's review sessions.
@@ -86,7 +86,6 @@ export function roundReadiness(
   const revisionNeeded = Object.values(round.verdicts).includes(
     'changes-requested',
   );
-  const ready =
-    round.awaiting.length === 0 && !revisionNeeded && openPoints === 0;
+  const ready = !revisionNeeded;
   return { openPoints, approvedBy, revisionNeeded, ready };
 }

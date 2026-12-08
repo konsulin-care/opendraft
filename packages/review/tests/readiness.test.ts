@@ -97,23 +97,27 @@ describe('roundReadiness verdicts', () => {
 });
 
 describe('roundReadiness ready', () => {
-  it('reports ready only when nobody is awaiting, no verdict is changes-requested and no thread is open', () => {
-    const approved = round({
-      verdicts: { cara: 'approve', dodi: 'approve' },
+  it('reports ready with awaiting reviewers and open points when no verdict is changes-requested', () => {
+    const commented = round({
+      verdicts: { cara: 'approve', dodi: 'comment' },
+      awaiting: ['dodi'],
     });
 
-    expect(roundReadiness(approved, []).ready).toBe(true);
+    expect(roundReadiness(commented, []).ready).toBe(true);
     expect(
-      roundReadiness({ ...approved, awaiting: ['dodi'] }, []).ready,
-    ).toBe(false);
-    expect(
-      roundReadiness(
-        { ...approved, verdicts: { ...approved.verdicts, dodi: 'changes-requested' } },
-        [],
-      ).ready,
-    ).toBe(false);
-    expect(
-      roundReadiness(approved, [thread('budi-1', '2026-01-02T00:00:00Z')]).ready,
-    ).toBe(false);
+      roundReadiness(commented, [
+        thread('budi-1', '2026-01-02T00:00:00Z'),
+      ]).ready,
+    ).toBe(true);
+    expect(roundReadiness(round(), []).ready).toBe(true);
+  });
+
+  it('reports not ready when any latest verdict in the round is changes-requested', () => {
+    const readiness = roundReadiness(
+      round({ verdicts: { cara: 'approve', dodi: 'changes-requested' } }),
+      [],
+    );
+
+    expect(readiness.ready).toBe(false);
   });
 });
