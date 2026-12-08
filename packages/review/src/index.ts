@@ -1,4 +1,5 @@
 export { formatUtcTimestamp } from './timestamp';
+export { extractMentions, threadMentions } from './mentions';
 export {
   newItemId,
   parseSessionFileName,
