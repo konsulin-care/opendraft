@@ -78,6 +78,25 @@ const ROUND_SESSIONS: ExportSessionEntry[] = [
   }),
 ];
 
+/** One resolved point with a change commit, used for evidence links. */
+const RESOLVED_THREADS: Thread[] = [
+  {
+    id: 'budi-7k2f',
+    author: 'budi',
+    kind: 'comment',
+    file: 'blocks/_intro.qmd',
+    start: 2,
+    end: 3,
+    exact: 'B',
+    base: BASE,
+    at: '2026-01-03T10:00:00Z',
+    state: 'resolved',
+    commit: 'c'.repeat(40),
+    comment: 'Please explain this',
+    replies: [],
+  },
+];
+
 /** One open comment thread per reviewer. */
 const THREADS: Thread[] = [
   {
@@ -118,6 +137,7 @@ function checkedPaths(): string[] {
 function renderDialog(options: {
   storage?: ExportStorage;
   sessions?: ExportSessionEntry[];
+  threads?: Thread[];
   download?: (name: string, text: string) => void;
 }) {
   const download = options.download ?? vi.fn();
@@ -126,7 +146,7 @@ function renderDialog(options: {
       repo="budi/opendraft"
       manuscript="intro"
       sessions={options.sessions ?? SESSIONS}
-      threads={THREADS}
+      threads={options.threads ?? THREADS}
       blockOrder={['blocks/_intro.qmd']}
       storage={options.storage ?? memoryStorage()}
       download={download}
@@ -178,6 +198,32 @@ describe('ExportDialog rounds', () => {
     });
 
     expect(checkedPaths()).toEqual([ROUND_SESSIONS[0]!.path, ROUND_SESSIONS[1]!.path]);
+  });
+});
+
+describe('ExportDialog preview', () => {
+  it('shows the response letter of the selected round', () => {
+    renderDialog({ sessions: ROUND_SESSIONS });
+
+    const preview = screen.getByTestId('response-preview');
+    expect(preview).toHaveTextContent('Round two request');
+    expect(preview).toHaveTextContent('Round two reply');
+    expect(preview).not.toHaveTextContent('Round one request');
+
+    fireEvent.change(screen.getByTestId('export-round-select'), {
+      target: { value: ROUND_SESSIONS[0]!.path },
+    });
+
+    expect(screen.getByTestId('response-preview')).toHaveTextContent('Round one request');
+    expect(screen.getByTestId('response-preview')).not.toHaveTextContent('Round two request');
+  });
+
+  it('links a resolved point to the compare route of its change commit', () => {
+    renderDialog({ sessions: ROUND_SESSIONS, threads: RESOLVED_THREADS });
+
+    const commit = RESOLVED_THREADS[0]!.commit;
+    const href = `${window.location.origin}/budi/opendraft/compare/${BASE}...${commit}?manuscript=intro`;
+    expect(screen.getByTestId('response-preview')).toHaveTextContent(href);
   });
 });
 

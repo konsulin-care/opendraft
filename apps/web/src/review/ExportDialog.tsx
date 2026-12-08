@@ -9,26 +9,21 @@
  * default starts after it.
  */
 
-import { useMemo, useState } from 'react';
-import {
-  defaultExportSelection,
-  foldRounds,
-  roundExportSelection,
-} from '@opendraft/review';
+import { useMemo } from 'react';
 import type { ReviewRound, Thread } from '@opendraft/review';
 
 import {
   browserStorage,
-  buildResponseText,
-  downloadMarkdown,
   exportStorageKey,
   formatSessionDate,
-  readLastExport,
-  responseFileName,
   sessionLogin,
-  writeLastExport,
 } from './export-download';
 import type { ExportSessionEntry, ExportStorage } from './export-download';
+import {
+  createExportHandler,
+  ResponsePreview,
+  useRoundSelection,
+} from './ResponsePreview';
 
 export {
   exportStorageKey,
@@ -54,7 +49,7 @@ export interface ExportDialogProps {
   title?: string;
   /** Storage of the last export time; defaults to `localStorage`. */
   storage?: ExportStorage;
-  /** Download function; defaults to {@link downloadMarkdown}. */
+  /** Download function; defaults to a browser download. */
   download?: (name: string, text: string) => void;
   /** Current time; defaults to `new Date()`. */
   now?: () => Date;
@@ -80,7 +75,6 @@ interface SessionRowProps {
   checked: boolean;
   onToggle: (path: string) => void;
 }
-
 function SessionRow({ entry, checked, onToggle }: SessionRowProps) {
   return (
     <label data-testid="export-session" className={ROW}>
@@ -109,7 +103,6 @@ interface SessionListProps {
   selected: readonly string[];
   onToggle: (path: string) => void;
 }
-
 function SessionList({ sessions, selected, onToggle }: SessionListProps) {
   if (sessions.length === 0) {
     return <p className="text-sm text-gray-500">No review sessions yet.</p>;
@@ -134,7 +127,6 @@ interface RoundSelectProps {
   value: string;
   onChange: (path: string) => void;
 }
-
 function RoundSelect({ rounds, value, onChange }: RoundSelectProps) {
   return (
     <label className={ROUND_SELECT}>
@@ -154,73 +146,11 @@ function RoundSelect({ rounds, value, onChange }: RoundSelectProps) {
   );
 }
 
-interface ExportSelectionState {
-  selected: readonly string[];
-  toggle: (path: string) => void;
-  replace: (paths: readonly string[]) => void;
-}
-
-function useExportSelection(initial: readonly string[]): ExportSelectionState {
-  const [selected, setSelected] = useState<readonly string[]>(initial);
-  const toggle = (path: string): void => {
-    setSelected((current) =>
-      current.includes(path)
-        ? current.filter((entry) => entry !== path)
-        : [...current, path],
-    );
-  };
-  const replace = (paths: readonly string[]): void => setSelected(paths);
-  return { selected, toggle, replace };
-}
-
-interface RoundSelectionState {
-  rounds: readonly ReviewRound[];
-  latestRound: ReviewRound | undefined;
-  roundPath: string;
-  selected: readonly string[];
-  toggle: (path: string) => void;
-  chooseRound: (path: string) => void;
-}
-
-function useRoundSelection(
-  sessions: readonly ExportSessionEntry[],
-  store: ExportStorage,
-  key: string,
-  now: () => Date,
-): RoundSelectionState {
-  const rounds = useMemo(
-    () =>
-      foldRounds(
-        sessions.map((entry) => ({ path: entry.path, session: entry.session })),
-        now(),
-      ),
-    [sessions, now],
-  );
-  const latestRound = rounds[rounds.length - 1];
-  const fallbackSelection = useMemo(
-    () => defaultExportSelection(sessions, readLastExport(store, key)),
-    [sessions, store, key],
-  );
-  const { selected, toggle, replace } = useExportSelection(
-    latestRound === undefined
-      ? fallbackSelection
-      : roundExportSelection(sessions, latestRound),
-  );
-  const [roundPath, setRoundPath] = useState(latestRound?.path ?? '');
-  const chooseRound = (path: string): void => {
-    setRoundPath(path);
-    const round = rounds.find((candidate) => candidate.path === path);
-    replace(round === undefined ? fallbackSelection : roundExportSelection(sessions, round));
-  };
-  return { rounds, latestRound, roundPath, selected, toggle, chooseRound };
-}
-
 interface DialogActionsProps {
   onExport: () => void;
   onClose?: (() => void) | undefined;
   exportDisabled: boolean;
 }
-
 function DialogActions({ onExport, onClose, exportDisabled }: DialogActionsProps) {
   return (
     <div className={ACTIONS}>
@@ -239,6 +169,54 @@ function DialogActions({ onExport, onClose, exportDisabled }: DialogActionsProps
         Export
       </button>
     </div>
+  );
+}
+
+interface DialogBodyProps
+  extends Pick<
+    ExportDialogProps,
+    'sessions' | 'threads' | 'blockOrder' | 'title' | 'repo' | 'manuscript' | 'onClose'
+  > {
+  rounds: readonly ReviewRound[];
+  latestRound: ReviewRound | undefined;
+  roundPath: string;
+  selected: readonly string[];
+  toggle: (path: string) => void;
+  chooseRound: (path: string) => void;
+  previewRound: ReviewRound | undefined;
+  onExport: () => void;
+  exportDisabled: boolean;
+}
+function DialogBody(props: DialogBodyProps) {
+  const { rounds, latestRound, roundPath, onExport } = props;
+  return (
+    <>
+      {latestRound !== undefined && (
+        <>
+          <RoundSelect rounds={rounds} value={roundPath} onChange={props.chooseRound} />
+          <ResponsePreview
+            sessions={props.sessions}
+            selected={props.selected}
+            threads={props.threads}
+            blockOrder={props.blockOrder}
+            title={props.title}
+            repo={props.repo}
+            manuscript={props.manuscript}
+            round={props.previewRound}
+          />
+        </>
+      )}
+      <SessionList
+        sessions={props.sessions}
+        selected={props.selected}
+        onToggle={props.toggle}
+      />
+      <DialogActions
+        onExport={onExport}
+        onClose={props.onClose}
+        exportDisabled={props.exportDisabled}
+      />
+    </>
   );
 }
 
@@ -262,35 +240,34 @@ export function ExportDialog({
 }: ExportDialogProps) {
   const store = useMemo(() => storage ?? browserStorage(), [storage]);
   const key = useMemo(() => exportStorageKey(repo, manuscript), [repo, manuscript]);
-  const { rounds, latestRound, roundPath, selected, toggle, chooseRound } = useRoundSelection(
-    sessions,
-    store,
-    key,
-    now,
-  );
-  const handleExport = (): void => {
-    const at = now();
-    const text = buildResponseText({
-      sessions,
-      selected,
-      threads,
-      blockOrder,
-      ...(title === undefined ? {} : { title }),
-    });
-    (download ?? downloadMarkdown)(responseFileName(manuscript, at), text);
-    writeLastExport(store, key, at);
-    onClose?.();
-  };
+  const { rounds, latestRound, roundPath, selected, toggle, chooseRound } =
+    useRoundSelection(sessions, store, key, now);
+  const previewRound = rounds.find((round) => round.path === roundPath) ?? latestRound;
+  const handleExport = createExportHandler({
+    sessions, selected, threads, blockOrder, ...(title === undefined ? {} : { title }),
+    manuscript, at: now, storage: store, key,
+    ...(download === undefined ? {} : { download }),
+    ...(onClose === undefined ? {} : { onClose }),
+  });
   return (
     <section data-testid="export-dialog" className={DIALOG}>
       <h2 className={TITLE}>Export response to reviewers</h2>
-      {latestRound !== undefined && (
-        <RoundSelect rounds={rounds} value={roundPath} onChange={chooseRound} />
-      )}
-      <SessionList sessions={sessions} selected={selected} onToggle={toggle} />
-      <DialogActions
-        onExport={handleExport}
+      <DialogBody
+        sessions={sessions}
+        threads={threads}
+        blockOrder={blockOrder}
+        title={title}
+        repo={repo}
+        manuscript={manuscript}
         onClose={onClose}
+        rounds={rounds}
+        latestRound={latestRound}
+        roundPath={roundPath}
+        selected={selected}
+        toggle={toggle}
+        chooseRound={chooseRound}
+        previewRound={previewRound}
+        onExport={handleExport}
         exportDisabled={selected.length === 0}
       />
     </section>
