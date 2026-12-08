@@ -108,6 +108,12 @@ user permissions (members, emails, administration, etc.). The app never asks
 for installation tokens at runtime: the optional private key (see section 5) is
 only used to mint short-lived app JWTs for repo-level installation lookups.
 
+> **Merge settings are owner-managed.** OpenDraft merges with **merge commits
+> only** so the commit graph review anchors depend on stays reachable. Repository
+> owners must disable **Allow squash merging** and **Allow rebase merging** in
+> the repository settings. The app has no Administration permission and cannot
+> change these settings itself.
+
 ## 3. Client secret
 
 After creating the app, generate a client secret on the app's settings page and
@@ -300,6 +306,8 @@ is best-effort.
       read/write; repository creation (or Administration read/write if the
       narrower option is unavailable).
 - [ ] No account permissions.
+- [ ] Repository merge settings: squash and rebase merging disabled by the
+      owner (the app has no Administration permission to change this).
 - [ ] Suggest edits: required permissions stay Contents and Pull requests
       read/write; contributors without write access install on their personal
       account with All repositories.

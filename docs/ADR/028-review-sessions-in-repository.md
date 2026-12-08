@@ -3,7 +3,7 @@
 **Status:** Accepted  
 **Date:** 2026-11-27  
 **Depends on:** [ADR-001](001-guiding-principle.md), [ADR-010](010-github-integration.md)  
-**Related:** [ADR-020](020-milkdown-editor-adoption.md), [ADR-023](023-block-editor-section-identity.md)
+**Related:** [ADR-016](016-mvp-scope.md), [ADR-020](020-milkdown-editor-adoption.md), [ADR-023](023-block-editor-section-identity.md)
 
 ## Context
 
@@ -33,12 +33,18 @@ manuscripts/<id>/_review/<YYYYMMDD-HHmmss>-<login>.yml
 The timestamp is UTC, the same formatter used for suggestion branches. One
 session by one person is exactly one file, so **nothing in this design ever has
 two people writing one file**. After a session is sent it is append-only: items
-may be added, never edited or removed.
+may be added, never edited or removed; an edit (`revise`) or retraction is a new
+response item targeting the original.
 
 ```yaml
 schema: opendraft/review@1
 base: <40-hex sha>          # default base for items
 summary: |                  # optional markdown
+verdict: approve            # optional: approve | changes-requested | comment
+request:                    # optional; starts a review round
+  reviewers: [budi]         # optional GitHub logins
+  due: 2026-12-05           # optional YYYY-MM-DD
+  message: "…"              # optional markdown
 items:
   - id: budi-7k2f           # <login>-<base36>, unique per manuscript
     file: blocks/_intro.qmd # optional; relative to manuscript dir
@@ -51,12 +57,28 @@ items:
     replace: "X"            # optional; presence = suggestion
     base: <sha>             # optional per-item override
     at: 2026-11-27T10:15:00Z
-  - re: budi-7k2f
-    comment: "…"
-    decision: accepted      # accepted | rejected | resolved | reopened
-    commit: <sha>           # commit that applied an accepted suggestion
+  - id: siti-2p9a           # optional reply id, same <login>-<base36> pattern
+    re: budi-7k2f           # thread id or reply id
+    comment: "…"            # a response needs at least one of comment | decision | revise
+    decision: addressed     # optional; see decisions below
+    revise:                 # optional; author-only edit of the targeted item
+      comment: "…"          # replacement comment
+      replace: "…"          # replacement suggested text
+    retracted: true         # optional; author-only retraction flag
+    commit: <sha>           # commit that applied an accepted or addressed suggestion
     at: 2026-11-28T09:00:00Z
 ```
+
+The serialized key order is `schema`, `base`, `summary`, `verdict`, `request`,
+`items`. `verdict` and `request` are optional and appear only when set. Every
+response item (`re:`) gains optional `id` (the same `<login>-<base36>` pattern as
+thread ids) and optional `revise: { comment?, replace? }` (`minProperties: 1`,
+`additionalProperties: false`). A response must carry at least one of `comment`,
+`decision` or `revise`, and `re` may reference a thread id **or** a reply id.
+
+Decision values: `accepted | rejected | resolved | reopened | withdrawn |
+addressed | retracted`. `REVIEW_DECISIONS` is a readonly tuple in `session-io.ts`
+from which `ReviewDecision` is derived.
 
 Anchor levels:
 
@@ -104,21 +126,79 @@ block editor reloads and does not autosave. Because the text change and the
 acceptance land in the same commit, such an acceptance omits `commit` (the
 effective commit is the one the session file ships in).
 
-Thread state is derived, never stored per thread: fold all items of all
-sessions ordered by `at`, then session filename, then item index.
+### Causal ordering
+
+Thread state is derived, never stored per thread: fold all items of all sessions
+ordered by `at` (the UTC timestamp on the item), then by session filename, then
+by item index. A reply may target a thread root or another reply (`re`), and a
+decision only applies to items that causally precede it under this order. Because
+each session file is one author's ordered log, two people can reply concurrently
+with no coordination.
 
 - **Comment:** `open` ↔ `resolved` (via `resolved` / `reopened`).
-- **Suggestion:** `open` → `accepted` | `rejected` (final).
+- **Suggestion:** `open` → `accepted` | `rejected` | `withdrawn` | `addressed`
+  (final).
 
-Display-only states come from anchoring: `outdated` and `orphaned`.
+`withdrawn` and `addressed` are thread states. `retracted` is a flag on the
+targeted item, not a thread state. Display-only states come from anchoring:
+`outdated` and `orphaned`.
 
 Policy:
 
-- Accept and reject require push access.
+- Accept and reject on someone else's suggestion require push access.
 - Resolve and reopen are allowed to the thread author or anyone with push
   access.
-- A suggestion author may withdraw their own suggestion (record `rejected`).
-- Unauthorized decisions are kept as replies without changing state.
+- A suggestion author may **withdraw** their own suggestion: `withdrawn` is
+  final and suggestion-only.
+- A suggestion is **addressed** once a push-gated actor has changed the text;
+  `addressed` is push-gated, suggestion-only and final, and may carry the
+  applying `commit`.
+- **Retract** is available only to the author of the targeted item (thread root
+  or reply); it sets a `retracted` flag rather than a thread state.
+- **Revise** is available only to the author of the targeted item; the latest
+  text wins, the item is marked `edited: true`, and the previous text is kept in
+  `revisions`.
+- Unauthorized decisions are kept as replies without changing state, carrying
+  `pending: true` when they were refused only for lack of a push grant.
+
+### Authority: the default branch is the authority
+
+The review data on the **default branch** is the authority. A proposal head may
+carry review sessions too; those are **pending** until merged. When the reader
+opens a proposal, the default-branch session files form the trusted set and every
+head session whose path **and** content are not in it is treated as `pending`.
+With no trusted map set (plain reader route, editor) every loaded session is
+trusted.
+
+A **push-gated decision** — accept/reject on someone else's suggestion,
+`addressed`, and resolve/reopen on someone else's comment — is authorized when
+the session is trusted (it is on the default branch), or when it is a `draft`
+session whose actor is the viewer and the viewer can push. Author-based rules
+(withdraw, retract, revise, and the author branch of resolve/reopen) are
+evaluated identically in every origin. Thread state never depends on the
+viewer's push access. A decision refused only for lack of a push grant in a
+pending session is kept as a reply with `pending: true`.
+
+### Mentions, bulk actions, edit and retract
+
+Comments and summaries may mention `@<login>`. Mentions are plain markdown and
+drive no notifications in this ADR (notifications are out of scope). **Bulk**
+actions apply one decision (accept, reject, resolve, addressed) to a selected set
+of threads in a single session append, with the same per-item authorization as a
+single action. An author edits their own item through `revise` (latest text
+wins, previous text kept in `revisions`) or retracts it (`retracted: true`).
+
+### Rounds and readiness
+
+A **round** starts at each session carrying a `request`, ordered by session file
+timestamp (`YYYYMMDD-HHmmss`); later sessions belong to the latest round that
+started at or before them. Per reviewer the latest verdict within the round
+counts, and a new round resets verdicts. Named reviewers without an
+`approve`/`changes-requested` verdict are **awaiting**. A round is **overdue**
+when its `due` date has passed (UTC end of day) and someone is still awaiting.
+**Revision needed** means any reviewer filed `changes-requested`. Session meta
+(`verdict`, `request`) is staged in the draft and delivered with the next save
+(reader save and editor flush).
 
 ### Anchoring
 
@@ -219,6 +299,8 @@ Clicking a thread whose block is collapsed in the editor expands that block. The
 ### Export
 
 The response-to-reviewers export is plain markdown, download only. It is
+**round-scoped**: the export covers the selected round (default: the latest round,
+or all sessions since the user's last export when no round exists), and is
 grouped per reviewer with their summary, numbered points in manuscript order
 then general points, each with the quote, comment or suggested change, replies,
 decision and "changed in `<short sha>`". The default selection is all sessions
@@ -263,6 +345,11 @@ Suggesting mode; the body autosave stays inert. The YAML session format and the
 accept/reject semantics are unchanged: Accept splices `replace` into the raw file
 as today, and Reject records the decision and drops that change from the local
 document.
+
+**Closed suggestions.** When an own suggestion is withdrawn, accepted or
+rejected, the live document drops that suggestion's text again. The rebuild is a
+programmatic transaction tagged on `suggestKey` (the same idiom as `applyOwn`),
+because `filterTransaction` refuses untagged document changes while Suggesting.
 
 **Draft flush.** Tracked changes flush to the review draft through
 `addItem`/`updateItem`/`removeItem` **300ms after the last edit**, and
@@ -343,3 +430,6 @@ makes typed markdown literal, at the cost of refusing edits that touch custom
 node views.
 - Reader saves require a network round trip through a temporary clone; the reuse
 of an open review PR keeps that cost to one branch update per reviewer.
+- Co-author and colleague review of a living manuscript (withdraw, addressed,
+  revise, retract, rounds, readiness and mentions) is in scope; formal peer
+  review workflows remain deferred in [ADR-016](016-mvp-scope.md).
