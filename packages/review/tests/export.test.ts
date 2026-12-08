@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { renderResponse } from '../src/export';
+import { collapsedAcceptedLine } from '../src/export-points';
 import { foldThreads } from '../src/threads';
 import type { FoldSession, ThreadDecider } from '../src/threads';
 import type { ReviewSession } from '../src/session-io';
@@ -203,6 +204,60 @@ describe('renderResponse point detail', () => {
     expect(markdown).toContain('\n   Suggested change: ~~B~~ -> X');
     expect(markdown).toContain('\n   - budi: Agreed.');
     expect(markdown).toContain('\n   Decision: Accepted, changed in bbbbbbb');
+    expect(markdown).toContain('1. blocks/_intro.qmd');
+  });
+});
+
+function collapsedSessions(count: number): FoldSession[] {
+  const items: ReviewSession['items'] = Array.from({ length: count }, (_, i) => {
+    const id = `budi-${i + 1}`;
+    const at = `2026-01-01T09:0${i + 1}:00Z`;
+    return [
+      { id, replace: 'B', at },
+      { re: id, decision: 'accepted' as const, commit: APPLIED, at },
+    ];
+  }).flat();
+  return [
+    {
+      path: 'manuscripts/x/_review/20260101-000000-budi.yml',
+      session: session(items),
+    },
+  ];
+}
+
+describe('renderResponse collapsed accepted suggestions', () => {
+  it('summarizes accepted suggestions without replies instead of numbering them', () => {
+    const sessions = collapsedSessions(3);
+    const markdown = renderResponse({
+      threads: threadsOf(sessions),
+      sessions,
+      blockOrder: [],
+    });
+    expect(markdown).toContain('Accepted 3 editorial suggestions.');
+    expect(markdown).not.toMatch(/\d+\./);
+    expect(collapsedAcceptedLine(1)).toBe('Accepted 1 editorial suggestion.');
+  });
+});
+
+describe('renderResponse addressed decisions', () => {
+  it('prints the short sha of an addressed thread', () => {
+    const commit = `abc1234${'0'.repeat(33)}`;
+    const at = '2026-01-01T09:00:00Z';
+    const sessions: FoldSession[] = [
+      {
+        path: 'manuscripts/x/_review/20260101-000000-budi.yml',
+        session: session([
+          { id: 'budi-1', replace: 'B', comment: 'Fix.', at },
+          { re: 'budi-1', decision: 'addressed', commit, at },
+        ]),
+      },
+    ];
+    const markdown = renderResponse({
+      threads: threadsOf(sessions),
+      sessions,
+      blockOrder: [],
+    });
+    expect(markdown).toContain('Decision: Addressed, changed in abc1234');
   });
 });
 
