@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+/**
+ * RoundBar approve-and-merge tests: the action only appears on a pull route
+ * whose latest round has no outstanding changes-requested verdict, and opens
+ * the approve-and-merge dialog when clicked.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+
+import type { ReviewRound, Thread } from '@opendraft/review';
+
+import type { UseReviewResult } from './use-review';
+import { RoundBar } from './RoundBar';
+
+/** Mutable value returned by the mocked review context. */
+const contextState = vi.hoisted(() => ({ value: null as unknown }));
+
+vi.mock('./review-context', () => ({
+  useOptionalReviewContext: (): unknown => contextState.value,
+}));
+
+vi.mock('../reader/github-tags', () => ({
+  listTags: async (): Promise<string[]> => [],
+}));
+
+const BASE = 'a'.repeat(40);
+
+/** Build the latest review round with the fields the bar renders. */
+function round(overrides: Partial<ReviewRound> = {}): ReviewRound {
+  return {
+    index: 2,
+    path: 'reviews/sari/sari-20260101-000000.yaml',
+    author: 'sari',
+    base: BASE,
+    start: '20260101-000000',
+    end: null,
+    reviewers: ['@budi'],
+    sessions: [],
+    verdicts: { budi: 'comment' },
+    awaiting: [],
+    overdue: false,
+    ...overrides,
+  };
+}
+
+/** Build a minimal review context around one round. */
+function reviewState(latest: ReviewRound, threads: readonly Thread[] = []): UseReviewResult {
+  return {
+    rounds: [latest],
+    threads: [...threads],
+    sessionMeta: {},
+    unsavedCount: 0,
+    setSessionMeta: vi.fn(),
+    stageDecision: vi.fn(),
+  } as unknown as UseReviewResult;
+}
+
+/** Render the bar inside the given URL and review state. */
+function renderBar(pathname: string, latest: ReviewRound, threads: readonly Thread[] = []) {
+  window.history.pushState({}, '', pathname);
+  contextState.value = reviewState(latest, threads);
+  return render(<RoundBar />);
+}
+
+afterEach(() => {
+  window.history.pushState({}, '', '/');
+  contextState.value = null;
+});
+
+describe('RoundBar approve and merge visibility', () => {
+  it('shows Approve & merge on a pull route when no changes-requested verdict is outstanding', () => {
+    renderBar('/octocat/draft/pull/12', round({ verdicts: { budi: 'approve' } }));
+
+    expect(screen.getByRole('button', { name: 'Approve & merge' })).toBeInTheDocument();
+  });
+
+  it('hides Approve & merge when a changes-requested verdict is outstanding', () => {
+    renderBar('/octocat/draft/pull/12', round({ verdicts: { budi: 'changes-requested' } }));
+
+    expect(screen.queryByRole('button', { name: 'Approve & merge' })).not.toBeInTheDocument();
+  });
+
+  it('hides Approve & merge when the route has no pull', () => {
+    renderBar('/octocat/draft', round({ verdicts: { budi: 'approve' } }));
+
+    expect(screen.queryByRole('button', { name: 'Approve & merge' })).not.toBeInTheDocument();
+  });
+
+  it('opens the approve and merge dialog when clicked', () => {
+    renderBar('/octocat/draft/pull/12', round({ verdicts: { budi: 'approve' } }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & merge' }));
+
+    expect(screen.getByRole('dialog', { name: 'Approve and merge round' })).toBeInTheDocument();
+  });
+});
