@@ -71,13 +71,15 @@ export const CLOSED_STATES: ReadonlySet<ThreadState> = new Set<ThreadState>([
   'resolved',
   'accepted',
   'rejected',
+  'withdrawn',
+  'addressed',
 ]);
 
 /**
  * Decide whether a thread state is visible under a filter.
  *
- * Resolved, accepted and rejected threads are hidden unless the resolved
- * filter is on, which shows exactly those closed threads.
+ * Resolved, accepted, rejected, withdrawn and addressed threads are hidden
+ * unless the resolved filter is on, which shows exactly those closed threads.
  *
  * @param state - Folded thread state.
  * @param filter - Active filter.
@@ -133,6 +135,7 @@ function threadVisible(
   filter: ThreadFilter,
   options: ThreadViewOptions,
 ): boolean {
+  if (thread.retracted === true) return false;
   return stateVisible(thread.state, filter) && matchesKind(thread, filter, options);
 }
 
@@ -227,9 +230,10 @@ function groupThreads(
  * @returns Progress counters.
  */
 function countThreads(threads: readonly ViewThread[]): ThreadViewCounts {
+  const current = threads.filter((thread) => thread.retracted !== true);
   return {
-    open: threads.filter((thread) => thread.state === 'open').length,
-    total: threads.length,
+    open: current.filter((thread) => thread.state === 'open').length,
+    total: current.length,
   };
 }
 
@@ -238,13 +242,17 @@ function countThreads(threads: readonly ViewThread[]): ThreadViewCounts {
  *
  * Open comments and open suggestions both count. Resolved, accepted and
  * rejected threads are final, and an open thread whose anchor is outdated no
- * longer points at the text it reviewed, so neither counts.
+ * longer points at the text it reviewed, so neither counts. Retracted threads
+ * are no longer content the viewer authored and never count.
  *
  * @param threads - Folded threads, including their display-only anchor state.
  * @returns Number of open, still-anchored threads.
  */
 export function countCurrentOpen(threads: readonly ViewThread[]): number {
-  return threads.filter((thread) => thread.state === 'open' && thread.outdated !== true).length;
+  return threads.filter(
+    (thread) =>
+      thread.retracted !== true && thread.state === 'open' && thread.outdated !== true,
+  ).length;
 }
 
 /**
