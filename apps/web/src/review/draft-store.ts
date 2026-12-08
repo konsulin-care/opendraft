@@ -4,25 +4,20 @@
  */
 
 import { newItemId } from '@opendraft/review';
-import type { ReviewDecision, ReviewSession, ThreadItem } from '@opendraft/review';
-import {
-  buildSession,
-  clampAt,
-  emptyState,
-  formatAt,
-  restoreState,
-  toPersisted,
+import type { ResponseRevision, ReviewDecision, ReviewSession, ThreadItem } from '@opendraft/review';
+import { buildSession, clampAt, createWriter, emptyState, formatAt, restoreState, uniqueReplyId } from './draft-store-codec';
+import type {
+  DraftDecision,
+  DraftReply,
+  DraftRetraction,
+  DraftRevision,
+  DraftState,
+  DraftStorage,
+  DraftWriter,
 } from './draft-store-codec';
-import type { DraftDecision, DraftReply, DraftState } from './draft-store-codec';
 
-export type { DraftDecision, DraftReply } from './draft-store-codec';
-
-/** Minimal asynchronous key-value storage used by the draft. */
-export interface DraftStorage {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string): Promise<void>;
-  delete(key: string): Promise<void>;
-}
+export type { DraftDecision, DraftReply, DraftStorage } from './draft-store-codec';
+export { createMemoryDraftStorage, reviewDraftStorageKey } from './draft-store-codec';
 
 /** Configuration needed to build and identify a draft. */
 export interface ReviewDraftOptions {
@@ -66,38 +61,22 @@ export interface ReviewDraftStore {
   /** Revert the last item mutation; returns false when history is empty. */
   undo(): boolean;
   reply(threadId: string, comment: string): DraftReply;
+  /** Stage a revision of an item authored by this draft's login. */
+  revise(targetId: string, revision: ResponseRevision): DraftRevision;
+  /** Stage a retraction of an item authored by this draft's login. */
+  retract(targetId: string): DraftRetraction;
   stageDecision(threadId: string, decision: ReviewDecision | null): void;
   decisionFor(threadId: string): ReviewDecision | undefined;
   items(): ThreadItem[];
   replies(): DraftReply[];
   decisions(): DraftDecision[];
+  revisions(): DraftRevision[];
+  retractions(): DraftRetraction[];
   unsavedCount(): number;
   toSession(): ReviewSession;
   flush(): Promise<void>;
   clear(): Promise<void>;
 }
-
-interface DraftWriter {
-  persist(state: DraftState): void;
-  flush(): Promise<void>;
-  clear(): Promise<void>;
-}
-
-/** Create a writer that serializes writes and never rejects. */
-const createWriter = (storage: DraftStorage, key: string): DraftWriter => {
-  let written: Promise<void> = Promise.resolve();
-  const enqueue = (action: () => Promise<void>): void => {
-    written = written.then(action).catch(() => undefined);
-  };
-  return {
-    persist: (state) => enqueue(() => storage.set(key, JSON.stringify(toPersisted(state)))),
-    flush: () => written,
-    clear: () => {
-      enqueue(() => storage.delete(key));
-      return written;
-    },
-  };
-};
 
 /** Mutable draft store; see {@link ReviewDraftStore}. */
 class DraftStore implements ReviewDraftStore {
@@ -160,8 +139,25 @@ class DraftStore implements ReviewDraftStore {
     return true;
   }
   reply(threadId: string, comment: string): DraftReply {
-    const entry: DraftReply = { re: threadId, comment, at: this.atFor(threadId) };
+    const entry: DraftReply = {
+      re: threadId,
+      id: uniqueReplyId(this.options.login, this.random, this.takenIds()),
+      comment,
+      at: this.atFor(threadId),
+    };
     this.commit({ ...this.state, replies: [...this.state.replies, entry] });
+    return entry;
+  }
+  revise(targetId: string, revision: ResponseRevision): DraftRevision {
+    const revisions = this.state.revisions.filter((entry) => entry.targetId !== targetId);
+    const entry: DraftRevision = { targetId, revise: revision, at: this.atFor(targetId) };
+    this.commit({ ...this.state, revisions: [...revisions, entry] });
+    return entry;
+  }
+  retract(targetId: string): DraftRetraction {
+    const retractions = this.state.retractions.filter((entry) => entry.targetId !== targetId);
+    const entry: DraftRetraction = { targetId, at: this.atFor(targetId) };
+    this.commit({ ...this.state, retractions: [...retractions, entry] });
     return entry;
   }
   stageDecision(threadId: string, decision: ReviewDecision | null): void {
@@ -176,9 +172,12 @@ class DraftStore implements ReviewDraftStore {
   items = (): ThreadItem[] => [...this.state.items];
   replies = (): DraftReply[] => [...this.state.replies];
   decisions = (): DraftDecision[] => [...this.state.decisions];
+  revisions = (): DraftRevision[] => [...this.state.revisions];
+  retractions = (): DraftRetraction[] => [...this.state.retractions];
   unsavedCount(): number {
-    const { items, replies, decisions } = this.state;
-    return items.length + replies.length + decisions.length;
+    const { items, replies, decisions, revisions, retractions } = this.state;
+    return items.length + replies.length + decisions.length +
+      revisions.length + retractions.length;
   }
   toSession(): ReviewSession {
     return buildSession(this.state, this.options.base);
@@ -194,6 +193,14 @@ class DraftStore implements ReviewDraftStore {
   private atFor(threadId: string): string {
     return clampAt(this.now(), this.options.latestAt?.(threadId));
   }
+  private takenIds(): Set<string> {
+    const ids = new Set<string>(this.options.taken ?? []);
+    for (const item of this.state.items) ids.add(item.id);
+    for (const reply of this.state.replies) {
+      if (reply.id !== undefined) ids.add(reply.id);
+    }
+    return ids;
+  }
   private rememberItems(): void {
     this.history.push([...this.state.items]);
   }
@@ -201,37 +208,6 @@ class DraftStore implements ReviewDraftStore {
     this.state = state;
     this.writer.persist(state);
   }
-}
-
-/**
- * Build the storage key for one repository and manuscript.
- *
- * @param repo - Repository in `owner/name` form.
- * @param manuscript - Manuscript id or directory.
- * @returns A stable key for the draft.
- */
-export function reviewDraftStorageKey(repo: string, manuscript: string): string {
-  return `review-draft:${repo}:${manuscript}`;
-}
-
-/**
- * Create an empty in-memory draft storage.
- *
- * @returns Storage backed by a `Map`.
- */
-export function createMemoryDraftStorage(): DraftStorage {
-  const entries = new Map<string, string>();
-  return {
-    async get(key) {
-      return entries.get(key) ?? null;
-    },
-    async set(key, value) {
-      entries.set(key, value);
-    },
-    async delete(key) {
-      entries.delete(key);
-    },
-  };
 }
 
 /**
