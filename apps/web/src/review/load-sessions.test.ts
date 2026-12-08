@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MemoryWorkspace } from '@opendraft/workspace';
 import { parseSession } from '@opendraft/review';
-import { loadReviewSessions } from './load-sessions';
+import { loadReviewSessions, setTrustedSessions, trustedSessions } from './load-sessions';
 
 vi.mock('@opendraft/review', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@opendraft/review')>();
@@ -89,5 +89,56 @@ describe('loadReviewSessions', () => {
     await loadReviewSessions(ws, DIR);
 
     expect(parseCallsFor(content)).toBe(1);
+  });
+});
+
+describe('loadReviewSessions trusted origin', () => {
+  afterEach(() => setTrustedSessions(null));
+
+  /** Write one valid session and return its path and content. */
+  async function writeSession(): Promise<{ path: string; text: string; ws: MemoryWorkspace }> {
+    const text = validSession('budi-origin', '0004');
+    const path = `${DIR}/_review/20261127-101500-budi.yml`;
+    const ws = new MemoryWorkspace();
+    await ws.writeFile(path, text);
+    return { path, text, ws };
+  }
+
+  it('tags every session trusted when no map is set', async () => {
+    setTrustedSessions(null);
+    const { ws } = await writeSession();
+
+    const result = await loadReviewSessions(ws, DIR);
+    expect(trustedSessions()).toBeNull();
+    expect(result.sessions[0]?.origin).toBe('trusted');
+  });
+
+  it('tags a session trusted when its path and content match the map', async () => {
+    const { path, text, ws } = await writeSession();
+    setTrustedSessions(new Map([[path, text]]));
+
+    const result = await loadReviewSessions(ws, DIR);
+
+    expect(trustedSessions()?.get(path)).toBe(text);
+    expect(result.sessions[0]?.origin).toBe('trusted');
+  });
+
+  it('tags a session pending when the map lacks its path', async () => {
+    const { path, ws } = await writeSession();
+    setTrustedSessions(new Map([[`${DIR}/_review/other.yml`, 'unused']]));
+
+    const result = await loadReviewSessions(ws, DIR);
+
+    expect(result.sessions[0]?.path).toBe(path);
+    expect(result.sessions[0]?.origin).toBe('pending');
+  });
+
+  it('tags a session pending when the map holds different content', async () => {
+    const { path, ws } = await writeSession();
+    setTrustedSessions(new Map([[path, 'schema: opendraft/review@1\nitems: []\n']]));
+
+    const result = await loadReviewSessions(ws, DIR);
+
+    expect(result.sessions[0]?.origin).toBe('pending');
   });
 });

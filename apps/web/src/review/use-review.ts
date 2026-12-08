@@ -6,28 +6,27 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { canDecide, foldThreads, sessionFilePath } from '@opendraft/review';
+import { authorityDecider, foldThreads, sessionFilePath } from '@opendraft/review';
 import type {
   FoldSession,
   ReviewDecision,
   Thread,
-  ThreadDecider,
   ThreadItem,
 } from '@opendraft/review';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 
-import { anchorThreads, applyAccepted, readManuscriptFiles } from './apply-accept';
+import { applyAccepted } from './apply-accept';
 import { buildThreadView } from './thread-view';
 import type { ThreadView, ViewThread } from './thread-view';
 import { createReviewDraftStore, reviewDraftStorageKey } from './draft-store';
 import type { DraftItemInput, DraftReply, DraftStorage, ReviewDraftStore } from './draft-store';
 import { loadReviewSessions } from './load-sessions';
 import type { LoadedReviewSession } from './load-sessions';
-import { planReviewSave } from './save-plan';
-import type { PlanReviewSaveResult } from './save-plan';
-import { saveReview } from './save-review';
-import type { ReviewSaveDeps, SaveReviewResult } from './save-review';
-import { decideReviewRoute } from './save-route';
+import type { ReviewSaveDeps } from './save-review';
+import { useSaver } from './use-review-save';
+import type { UseReviewSaveResult } from './use-review-save';
+
+export type { UseReviewSaveResult } from './use-review-save';
 
 export interface UseReviewOptions {
   workspace: WorkspaceAdapter;
@@ -44,10 +43,6 @@ export interface UseReviewOptions {
   now?: () => Date;
   random?: () => number;
 }
-export type UseReviewSaveResult =
-  | SaveReviewResult
-  | { ok: false; kind: 'unavailable'; errors: string[] }
-  | { ok: false; kind: 'conflict'; conflicts: string[]; outdated?: string[] };
 export interface UseReviewResult {
   threads: ViewThread[];
   view: ThreadView;
@@ -91,34 +86,6 @@ async function loadDraft(
   await store.load();
   return store;
 }
-async function buildSavePlan(context: {
-  workspace: WorkspaceAdapter;
-  manuscriptDir: string;
-  login: string;
-  threads: readonly Thread[];
-  store: ReviewDraftStore;
-  base: string;
-  now: Date;
-  random?: () => number;
-}): Promise<PlanReviewSaveResult> {
-  const files = await readManuscriptFiles(context.workspace, context.manuscriptDir);
-  return planReviewSave({
-    draft: {
-      items: context.store.items(),
-      replies: context.store.replies(),
-      decisions: context.store.decisions(),
-    },
-    threads: context.threads,
-    files,
-    anchors: anchorThreads(context.threads, files),
-    manuscriptDir: context.manuscriptDir,
-    login: context.login,
-    base: context.base,
-    now: context.now,
-    takenIds: new Set(context.threads.map((thread) => thread.id)),
-    ...(context.random !== undefined ? { random: context.random } : {}),
-  });
-}
 function useLoadedReview(options: UseReviewOptions) {
   const latest = useRef(options);
   latest.current = options;
@@ -158,43 +125,6 @@ function useLoadedReview(options: UseReviewOptions) {
   }, [workspace, manuscriptDir, scope, login, storage, bump]);
 
   return { sessions, loading, version, storeRef, baseRef, reload, bump };
-}
-interface SaverContext extends Omit<Parameters<typeof buildSavePlan>[0], 'store' | 'base'> {
-  canPush: boolean;
-  loaded: ReturnType<typeof useLoadedReview>;
-  saveDeps?: ReviewSaveDeps;
-}
-function useSaver(context: SaverContext) {
-  const [saving, setSaving] = useState(false);
-  const save = useCallback(async (): Promise<UseReviewSaveResult> => {
-    const store = context.loaded.storeRef.current;
-    if (store === null || context.saveDeps === undefined) {
-      return { ok: false, kind: 'unavailable', errors: ['Review save is not configured'] };
-    }
-    setSaving(true);
-    try {
-      const plan = await buildSavePlan({ ...context, store, base: context.loaded.baseRef.current });
-      if (!plan.ok) return { ...plan, kind: 'conflict' };
-      const route = decideReviewRoute({
-        hasTextChanges: plan.textChanges !== null,
-        canPush: context.canPush,
-      });
-      const result = await saveReview(
-        context.saveDeps,
-        { textChanges: plan.textChanges, sessionFor: plan.sessionFor, login: context.login },
-        { route, draftBranch: `od-${context.login}/draft`, defaultBranch: 'main', now: context.now },
-      );
-      if (result.ok) {
-        await store.clear();
-        await context.loaded.reload();
-        context.loaded.bump();
-      }
-      return result;
-    } finally {
-      setSaving(false);
-    }
-  }, [context]);
-  return { saving, save };
 }
 interface ActionsContext {
   loaded: ReturnType<typeof useLoadedReview>;
@@ -267,10 +197,10 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
     const fold: FoldSession[] = loaded.sessions.map((entry) => ({
       path: entry.path,
       session: entry.session,
+      origin: entry.origin,
     }));
-    if (draft !== null && draft.items.length > 0) fold.push({ path, session: draft });
-    const decider: ThreadDecider = (actor, thread, decision) =>
-      canDecide({ login: actor, canPush: options.canPush }, thread, decision);
+    if (draft !== null && draft.items.length > 0) fold.push({ path, session: draft, origin: 'draft' });
+    const decider = authorityDecider({ login: options.login, canPush: options.canPush });
     return foldThreads(fold, decider).threads;
   }, [loaded.sessions, loaded.version, options]);
   const actions = useActions({ loaded, options, threads, bumpRevision });
@@ -286,7 +216,6 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
   const saver = useSaver({
     ...options,
     threads,
-    now: options.now?.() ?? new Date(),
     loaded,
   });
   return {

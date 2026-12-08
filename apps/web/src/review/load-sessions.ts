@@ -32,6 +32,49 @@ export interface LoadedReviewSession {
   timestamp: string;
   /** Parsed and validated session content. */
   session: ReviewSession;
+  /** Whether the file matches the trusted default-branch set. */
+  origin: 'trusted' | 'pending';
+}
+
+/** Trusted session contents keyed by path; `null` marks every session trusted. */
+let trustedFiles: ReadonlyMap<string, string> | null = null;
+
+/**
+ * Set the trusted session contents for subsequent loads.
+ *
+ * The proposal reader passes the default-branch session files here so that
+ * sessions coming from a proposal are marked pending until accepted.
+ *
+ * @param files - Trusted path-to-content map, or `null` to trust everything.
+ */
+export function setTrustedSessions(files: ReadonlyMap<string, string> | null): void {
+  trustedFiles = files;
+}
+
+/**
+ * Read the trusted session contents used by the loader.
+ *
+ * @returns The configured trusted map, or `null` when all sessions trust.
+ */
+export function trustedSessions(): ReadonlyMap<string, string> | null {
+  return trustedFiles;
+}
+
+/**
+ * Classify one loaded session against the trusted map.
+ *
+ * @param path - Repository-relative path of the session file.
+ * @param text - Raw content of the session file.
+ * @param trusted - Trusted path-to-content map, or `null`.
+ * @returns `pending` when the map lacks the path or content differs.
+ */
+function originOf(
+  path: string,
+  text: string,
+  trusted: ReadonlyMap<string, string> | null,
+): 'trusted' | 'pending' {
+  if (trusted === null) return 'trusted';
+  return trusted.get(path) === text ? 'trusted' : 'pending';
 }
 
 /** One skipped or invalid session file with its validation messages. */
@@ -114,6 +157,50 @@ function isYamlFile(name: string): boolean {
 }
 
 /**
+ * Validate one session file and build its loaded record.
+ *
+ * @param path - Repository-relative path of the session file.
+ * @param text - Raw YAML content.
+ * @param errors - Error sink for invalid files.
+ * @param trusted - Trusted path-to-content map, or `null`.
+ * @returns The loaded session and cross-file entry, or `null` when skipped.
+ */
+function readSession(
+  path: string,
+  text: string,
+  errors: ReviewSessionError[],
+  trusted: ReadonlyMap<string, string> | null,
+): { entry: SessionFileEntry; loaded: LoadedReviewSession } | null {
+  const parsed = parseCached(text);
+  if (!parsed.ok) {
+    errors.push({ path, messages: describeParseErrors(parsed.errors) });
+    return null;
+  }
+  const messages = checkSession(path, parsed.session);
+  const fileName = parseSessionFileName(path);
+  if (messages.length > 0 || fileName === null) {
+    errors.push({
+      path,
+      messages:
+        messages.length > 0
+          ? messages
+          : [`${path}: file name is not a review session name`],
+    });
+    return null;
+  }
+  return {
+    entry: { path, session: parsed.session },
+    loaded: {
+      path,
+      login: fileName.login,
+      timestamp: fileName.timestamp,
+      session: parsed.session,
+      origin: originOf(path, text, trusted),
+    },
+  };
+}
+
+/**
  * Load every review session file of a manuscript.
  *
  * Lists `<manuscriptDir>/_review`, reads each YAML file, validates it with
@@ -129,6 +216,7 @@ export async function loadReviewSessions(
   manuscriptDir: string,
 ): Promise<LoadedReviewSessions> {
   const reviewDir = `${normalizeDir(manuscriptDir)}/_review`;
+  const trusted = trustedFiles;
   const names = (await workspace.listFiles(reviewDir)).filter(isYamlFile).sort();
   const sessions: LoadedReviewSession[] = [];
   const errors: ReviewSessionError[] = [];
@@ -140,30 +228,12 @@ export async function loadReviewSessions(
     if (text === null) {
       continue;
     }
-    const parsed = parseCached(text);
-    if (!parsed.ok) {
-      errors.push({ path, messages: describeParseErrors(parsed.errors) });
+    const record = readSession(path, text, errors, trusted);
+    if (record === null) {
       continue;
     }
-    const messages = checkSession(path, parsed.session);
-    const fileName = parseSessionFileName(path);
-    if (messages.length > 0 || fileName === null) {
-      errors.push({
-        path,
-        messages:
-          messages.length > 0
-            ? messages
-            : [`${path}: file name is not a review session name`],
-      });
-      continue;
-    }
-    entries.push({ path, session: parsed.session });
-    sessions.push({
-      path,
-      login: fileName.login,
-      timestamp: fileName.timestamp,
-      session: parsed.session,
-    });
+    entries.push(record.entry);
+    sessions.push(record.loaded);
   }
 
   const crossFileErrors = checkManuscriptIds(entries);
