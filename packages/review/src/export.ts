@@ -17,6 +17,8 @@ export interface ResponseExportInput {
   blockOrder: readonly string[];
   /** Optional document title; defaults to "Response to reviewers". */
   title?: string;
+  /** Optional resolver for an evidence link of settled points. */
+  evidenceHref?: (thread: Thread) => string | undefined;
 }
 
 /** A reviewer section collected from threads and session summaries. */
@@ -87,11 +89,13 @@ function collectSections(
  *
  * @param section - Section to render.
  * @param blockOrder - Manuscript block paths in reading order.
+ * @param evidenceHref - Optional resolver for evidence links of points.
  * @returns Markdown lines of the section.
  */
 function renderSection(
   section: ReviewerSection,
   blockOrder: readonly string[],
+  evidenceHref?: (thread: Thread) => string | undefined,
 ): string[] {
   const name = section.transcribed
     ? `${section.key} (via ${section.author})`
@@ -103,7 +107,7 @@ function renderSection(
   if (collapsed > 0) lines.push(collapsedAcceptedLine(collapsed), '');
   const visible = points.filter((thread) => !isCollapsedAccepted(thread));
   visible.forEach((thread, index) => {
-    lines.push(...renderPoint(thread, index + 1), '');
+    lines.push(...renderPoint(thread, index + 1, evidenceHref), '');
   });
   return lines;
 }
@@ -127,7 +131,9 @@ export function renderResponse(input: ResponseExportInput): string {
   const lines = [`# ${input.title ?? 'Response to reviewers'}`, ''];
   const visible = input.threads.filter((thread) => thread.retracted !== true);
   for (const section of collectSections(visible, input.sessions)) {
-    lines.push(...renderSection(section, input.blockOrder));
+    lines.push(
+      ...renderSection(section, input.blockOrder, input.evidenceHref),
+    );
   }
   return `${lines.join('\n').trimEnd()}\n`;
 }

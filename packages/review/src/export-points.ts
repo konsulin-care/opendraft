@@ -162,13 +162,44 @@ export function collapsedAcceptedLine(count: number): string {
 }
 
 /**
+ * Tell whether a thread state counts as settled for evidence links.
+ *
+ * @param state - Folded thread state.
+ * @returns `true` for resolved, accepted or addressed threads.
+ */
+function isSettled(state: ThreadState): boolean {
+  return state === 'resolved' || state === 'accepted' || state === 'addressed';
+}
+
+/**
+ * Resolve the evidence line of a settled thread, if any.
+ *
+ * @param thread - Thread to resolve evidence for.
+ * @param evidenceHref - Optional resolver for an evidence link of a point.
+ * @returns The evidence href, or `undefined` when no line is rendered.
+ */
+function evidenceLine(
+  thread: Thread,
+  evidenceHref?: (thread: Thread) => string | undefined,
+): string | undefined {
+  if (!isSettled(thread.state)) return undefined;
+  const href = evidenceHref?.(thread);
+  return href === undefined || href === '' ? undefined : href;
+}
+
+/**
  * Render one thread as a numbered response point.
  *
  * @param thread - Thread to render.
  * @param number - One-based point number within the reviewer section.
+ * @param evidenceHref - Optional resolver for an evidence link of a point.
  * @returns Markdown lines of the point.
  */
-export function renderPoint(thread: Thread, number: number): string[] {
+export function renderPoint(
+  thread: Thread,
+  number: number,
+  evidenceHref?: (thread: Thread) => string | undefined,
+): string[] {
   const label = thread.file ?? GENERAL_LABEL;
   const lines = [`${number}. ${label}`, ''];
   if (thread.exact !== undefined) {
@@ -193,5 +224,7 @@ export function renderPoint(thread: Thread, number: number): string[] {
     lines.push('');
   }
   lines.push(`${DETAIL_INDENT}Decision: ${decisionText(thread)}`);
+  const href = evidenceLine(thread, evidenceHref);
+  if (href !== undefined) lines.push(`${DETAIL_INDENT}Evidence: ${href}`);
   return lines;
 }
