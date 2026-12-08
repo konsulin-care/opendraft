@@ -4,6 +4,7 @@ import {
   loadPublicSnapshot,
   NotFoundError,
   RateLimitedError,
+  rawFileUrl,
   resolveCommit,
   type TreeEntry,
 } from './github-public';
@@ -12,7 +13,6 @@ const OWNER = 'konsulin-care';
 const REPO = 'citizen-science';
 const SHA = 'abc123';
 const TREE_SHA = 'tree456';
-
 const COMMIT = { sha: SHA, commit: { tree: { sha: TREE_SHA } } };
 
 const TREE: { tree: TreeEntry[] } = {
@@ -105,11 +105,9 @@ function snapshotFetch(): ReturnType<typeof vi.fn> {
 describe('resolveCommit', () => {
   it('calls the GitHub commits API with the ref and JSON accept header', async () => {
     const fetchFn = vi.fn(async () => jsonResponse(COMMIT));
-
     await expect(
       resolveCommit(OWNER, REPO, 'feature/x', fetchFn as unknown as typeof fetch),
     ).resolves.toEqual({ sha: SHA, treeSha: TREE_SHA });
-
     expect(fetchFn).toHaveBeenCalledWith(
       `https://api.github.com/repos/${OWNER}/${REPO}/commits/feature%2Fx`,
       { headers: { Accept: 'application/vnd.github+json' } },
@@ -118,9 +116,7 @@ describe('resolveCommit', () => {
 
   it('defaults the ref to HEAD', async () => {
     const fetchFn = vi.fn(async () => jsonResponse(COMMIT));
-
     await resolveCommit(OWNER, REPO, undefined, fetchFn as unknown as typeof fetch);
-
     expect(fetchFn).toHaveBeenCalledWith(
       `https://api.github.com/repos/${OWNER}/${REPO}/commits/HEAD`,
       { headers: { Accept: 'application/vnd.github+json' } },
@@ -131,14 +127,7 @@ describe('resolveCommit', () => {
 describe('listTree', () => {
   it('requests the tree recursively and returns its entries', async () => {
     const fetchFn = vi.fn(async () => jsonResponse(TREE));
-
-    const entries = await listTree(
-      OWNER,
-      REPO,
-      TREE_SHA,
-      fetchFn as unknown as typeof fetch,
-    );
-
+    const entries = await listTree(OWNER, REPO, TREE_SHA, fetchFn as unknown as typeof fetch);
     expect(entries).toEqual(TREE.tree);
     expect(fetchFn).toHaveBeenCalledWith(
       `https://api.github.com/repos/${OWNER}/${REPO}/git/trees/${TREE_SHA}?recursive=1`,
@@ -158,25 +147,21 @@ describe('loadPublicSnapshot', () => {
       if (url.endsWith('/manuscripts/sub/notes.md')) return textResponse('notes\n');
       throw new Error(`unexpected URL ${url}`);
     });
-
     const snapshot = await loadPublicSnapshot(
       OWNER,
       REPO,
       'main',
       fetchFn as unknown as typeof fetch,
     );
-
     expect(snapshot.sha).toBe(SHA);
     expect([...snapshot.files.entries()]).toEqual([
       ['opendraft.yml', 'schema: 1\n'],
       ['manuscripts/chapter one.qmd', '# Chapter\n'],
       ['manuscripts/sub/notes.md', 'notes\n'],
     ]);
-
     const rawCalls = fetchFn.mock.calls
       .map(([input]) => String(input))
       .filter((url) => url.startsWith('https://raw.githubusercontent.com/'));
-
     expect(rawCalls).toEqual([
       `https://raw.githubusercontent.com/${OWNER}/${REPO}/${SHA}/opendraft.yml`,
       `https://raw.githubusercontent.com/${OWNER}/${REPO}/${SHA}/manuscripts/chapter%20one.qmd`,
@@ -184,6 +169,45 @@ describe('loadPublicSnapshot', () => {
     ]);
     expect(rawCalls.some((url) => url.includes('README.md'))).toBe(false);
     expect(rawCalls.some((url) => url.includes('huge.qmd'))).toBe(false);
+  });
+});
+
+describe('loadPublicSnapshot binary filtering', () => {
+  it('does not fetch binary blobs and still fetches markdown blocks', async () => {
+    const tree: { tree: TreeEntry[] } = {
+      tree: [
+        { type: 'blob', path: 'manuscripts/demo/index.qmd', sha: 'sha-index', size: 10 },
+        { type: 'blob', path: 'manuscripts/demo/figures/plot.png', sha: 'sha-plot', size: 42 },
+        { type: 'blob', path: 'manuscripts/demo/appendix.PDF', sha: 'sha-pdf', size: 42 },
+      ],
+    };
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/git/trees/')) return jsonResponse(tree);
+      if (url.endsWith('/manuscripts/demo/index.qmd')) return textResponse('intro\n');
+      throw new Error(`unexpected URL ${url}`);
+    });
+    const snapshot = await loadPublicSnapshot(
+      OWNER,
+      REPO,
+      SHA,
+      fetchFn as unknown as typeof fetch,
+      { commit: { sha: SHA, treeSha: TREE_SHA } },
+    );
+    const rawCalls = fetchFn.mock.calls
+      .map(([input]) => String(input))
+      .filter((url) => url.startsWith('https://raw.githubusercontent.com/'));
+    expect(rawCalls.some((url) => url.includes('manuscripts/demo/figures/plot.png'))).toBe(false);
+    expect(rawCalls.some((url) => url.includes('appendix.PDF'))).toBe(false);
+    expect(snapshot.files.get('manuscripts/demo/index.qmd')).toBe('intro\n');
+  });
+});
+
+describe('rawFileUrl', () => {
+  it('builds a raw.githubusercontent.com URL pinned to the commit SHA', () => {
+    expect(rawFileUrl('o', 'r', SHA, 'manuscripts/demo/figures/plot.png')).toBe(
+      `https://raw.githubusercontent.com/o/r/${SHA}/manuscripts/demo/figures/plot.png`,
+    );
   });
 });
 
@@ -196,10 +220,8 @@ describe('loadPublicSnapshot concurrency', () => {
     const promise = loadPublicSnapshot(OWNER, REPO, SHA, fetchFn as unknown as typeof fetch, {
       commit: { sha: SHA, treeSha: TREE_SHA },
     });
-
     await drainUntilSettled(pending, promise);
     const snapshot = await promise;
-
     expect(maxInFlight()).toBe(6);
     expect(snapshot.files.size).toBe(entries.length);
     expect([...snapshot.files.keys()]).toEqual(entries.map((e) => e.path));
@@ -210,7 +232,6 @@ describe('loadPublicSnapshot concurrency', () => {
 
   it('skips the commit lookup when a resolved commit is given', async () => {
     const fetchFn = snapshotFetch();
-
     const snapshot = await loadPublicSnapshot(
       OWNER,
       REPO,
@@ -218,14 +239,12 @@ describe('loadPublicSnapshot concurrency', () => {
       fetchFn as unknown as typeof fetch,
       { commit: { sha: SHA, treeSha: TREE_SHA } },
     );
-
     expect(snapshot.sha).toBe(SHA);
     expect([...snapshot.files.keys()]).toEqual([
       'opendraft.yml',
       'manuscripts/chapter one.qmd',
       'manuscripts/sub/notes.md',
     ]);
-
     const calledUrls = fetchFn.mock.calls.map(([input]) => String(input));
     expect(calledUrls.some((url) => url.includes('/commits/'))).toBe(false);
   });
@@ -234,7 +253,6 @@ describe('loadPublicSnapshot concurrency', () => {
 describe('GitHub error mapping', () => {
   it('throws NotFoundError for a 404 API answer', async () => {
     const fetchFn = vi.fn(async () => jsonResponse({ message: 'Not Found' }, 404));
-
     await expect(
       resolveCommit(OWNER, REPO, 'HEAD', fetchFn as unknown as typeof fetch),
     ).rejects.toBeInstanceOf(NotFoundError);
@@ -248,14 +266,12 @@ describe('GitHub error mapping', () => {
         'x-ratelimit-reset': String(reset),
       }),
     );
-
     const error = await resolveCommit(
       OWNER,
       REPO,
       'HEAD',
       fetchFn as unknown as typeof fetch,
     ).catch((caught: unknown) => caught);
-
     expect(error).toBeInstanceOf(RateLimitedError);
     expect((error as RateLimitedError).resetAt).toEqual(new Date(reset * 1000));
   });
@@ -264,17 +280,13 @@ describe('GitHub error mapping', () => {
     const fetchFn = vi.fn(async () =>
       jsonResponse({ message: 'Too many requests' }, 429, { 'x-ratelimit-remaining': '0' }),
     );
-
     await expect(
       resolveCommit(OWNER, REPO, 'HEAD', fetchFn as unknown as typeof fetch),
     ).rejects.toBeInstanceOf(RateLimitedError);
   });
 
   it('throws RateLimitedError for a 429 without rate limit headers', async () => {
-    const fetchFn = vi.fn(async () =>
-      jsonResponse({ message: 'Too many requests' }, 429),
-    );
-
+    const fetchFn = vi.fn(async () => jsonResponse({ message: 'Too many requests' }, 429));
     await expect(
       resolveCommit(OWNER, REPO, 'HEAD', fetchFn as unknown as typeof fetch),
     ).rejects.toBeInstanceOf(RateLimitedError);

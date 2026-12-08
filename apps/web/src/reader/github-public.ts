@@ -13,6 +13,23 @@ const GITHUB_RAW = 'https://raw.githubusercontent.com';
 const API_ACCEPT = 'application/vnd.github+json';
 const MAX_FILE_SIZE = 1_000_000;
 
+/** File extensions treated as binary and excluded from text download. */
+const BINARY_EXTENSIONS = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'tif',
+  'tiff',
+  'eps',
+  'pdf',
+  'docx',
+  'xlsx',
+  'pptx',
+  'zip',
+]);
+
 /** Raised when GitHub answers 404 for a repository, ref, tree or blob. */
 export class NotFoundError extends Error {
   /**
@@ -168,7 +185,22 @@ function isSnapshotPath(path: string): boolean {
 }
 
 /**
+ * Check whether a path has a binary file extension.
+ *
+ * @param path - Repository-relative path.
+ * @returns True when the extension is in the binary exclusion list.
+ */
+function isBinaryPath(path: string): boolean {
+  const dot = path.lastIndexOf('.');
+  if (dot === -1) return false;
+  return BINARY_EXTENSIONS.has(path.slice(dot + 1).toLowerCase());
+}
+
+/**
  * Build the raw download URL for one blob, pinned to a commit SHA.
+ *
+ * Exported for image consumers that need to reference binary files the
+ * snapshot loader deliberately skips.
  *
  * @param owner - Repository owner login.
  * @param repo - Repository name.
@@ -176,7 +208,7 @@ function isSnapshotPath(path: string): boolean {
  * @param path - Repository-relative blob path.
  * @returns The absolute raw.githubusercontent.com URL.
  */
-function rawUrl(owner: string, repo: string, sha: string, path: string): string {
+export function rawFileUrl(owner: string, repo: string, sha: string, path: string): string {
   const encodedPath = path.split('/').map(encodeURIComponent).join('/');
   return `${GITHUB_RAW}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${sha}/${encodedPath}`;
 }
@@ -223,7 +255,10 @@ export async function loadPublicSnapshot(
 
   const eligible = entries.filter(
     (entry) =>
-      entry.type === 'blob' && entry.size <= MAX_FILE_SIZE && isSnapshotPath(entry.path),
+      entry.type === 'blob' &&
+      entry.size <= MAX_FILE_SIZE &&
+      isSnapshotPath(entry.path) &&
+      !isBinaryPath(entry.path),
   );
   const concurrency = Math.max(1, Math.floor(options.concurrency ?? DEFAULT_CONCURRENCY));
   const contents: string[] = new Array(eligible.length);
@@ -239,7 +274,7 @@ export async function loadPublicSnapshot(
         continue;
       }
 
-      const response = await fetchFn(rawUrl(owner, repo, commit.sha, entry.path));
+      const response = await fetchFn(rawFileUrl(owner, repo, commit.sha, entry.path));
       assertOk(response);
       const text = await response.text();
       contents[index] = text;
