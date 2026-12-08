@@ -38,11 +38,12 @@ response item targeting the original.
 
 ```yaml
 schema: opendraft/review@1
+from: Prof. Siti             # optional display name when feedback was transcribed
 base: <40-hex sha>          # default base for items
 summary: |                  # optional markdown
 verdict: approve            # optional: approve | changes-requested | comment
 request:                    # optional; starts a review round
-  reviewers: [budi]         # optional GitHub logins
+  reviewers: [budi, Siti]   # optional: @login or plain display name
   due: 2026-12-05           # optional YYYY-MM-DD
   message: "…"              # optional markdown
 items:
@@ -69,8 +70,9 @@ items:
     at: 2026-11-28T09:00:00Z
 ```
 
-The serialized key order is `schema`, `base`, `summary`, `verdict`, `request`,
-`items`. `verdict` and `request` are optional and appear only when set. Every
+The serialized key order is `schema`, `from`, `base`, `summary`, `verdict`,
+`request`, `items`. `from`, `verdict` and `request` are optional and appear only
+when set. Every
 response item (`re:`) gains optional `id` (the same `<login>-<base36>` pattern as
 thread ids) and optional `revise: { comment?, replace? }` (`minProperties: 1`,
 `additionalProperties: false`). A response must carry at least one of `comment`,
@@ -91,9 +93,14 @@ measured in the raw `.qmd` text of `file` at `base`.
 
 ### Identity and storage
 
-Authors are identified by their login. Anonymous authors use the reserved handle
-`_local`; the underscore is invalid in GitHub logins, so a local handle can never
-collide with a real account. Per project kind:
+Authors are identified by their login. A session-level `from: <name>` marks a
+session whose feedback was **transcribed** by the mentee for a supervisor or
+committee member without a GitHub account; the session's verdict is attributed
+to `from`, while author-based rules still act on the session's login.
+`request.reviewers` entries are either `@login` (a GitHub user) or a plain
+display name. Anonymous authors use the reserved handle `_local`; the underscore
+is invalid in GitHub logins, so a local handle can never collide with a real
+account. Per project kind:
 
 | Project | Author | `canPush` | `base` |
 | --- | --- | --- | --- |
@@ -190,15 +197,48 @@ wins, previous text kept in `revisions`) or retracts it (`retracted: true`).
 
 ### Rounds and readiness
 
-A **round** starts at each session carrying a `request`, ordered by session file
+A **round** is one **pull request**, opened by a session that carries a
+`request`. A round starts at each such session, ordered by session file
 timestamp (`YYYYMMDD-HHmmss`); later sessions belong to the latest round that
 started at or before them. Per reviewer the latest verdict within the round
-counts, and a new round resets verdicts. Named reviewers without an
-`approve`/`changes-requested` verdict are **awaiting**. A round is **overdue**
-when its `due` date has passed (UTC end of day) and someone is still awaiting.
-**Revision needed** means any reviewer filed `changes-requested`. Session meta
-(`verdict`, `request`) is staged in the draft and delivered with the next save
-(reader save and editor flush).
+counts, and a new round resets verdicts. A session's `from` name and any plain
+name in `request.reviewers` count as reviewers just like `@login` entries.
+Named reviewers without an `approve`/`changes-requested` verdict are
+**awaiting**. A round is **overdue** when its `due` date has passed (UTC end of
+day) and someone is still awaiting.
+
+**Readiness rule:** a round is **approvable** when no reviewer's latest verdict
+is `changes-requested`. An explicit `approve` from anyone is not required;
+silence is approval. **Revision needed** means at least one reviewer has an
+outstanding `changes-requested` verdict. `comment` verdicts do not block.
+
+**Approve & merge** is the corresponding author's action: it merges the round's
+PR (merge commit only, as for every PR) and then creates an annotated semver tag
+`vX.Y.Z` on the merge commit. No pre-releases; unsigned tags created through the
+API are fine.
+
+Semver policy for the tag:
+
+- **major** — a journal submission stage (a new submission milestone);
+- **minor** — an approved round;
+- **patch** — post-approval fixes.
+
+Session meta (`from`, `verdict`, `request`) is staged in the draft and delivered
+with the next save (reader save and editor flush). The **handoff packet** is the
+copy-able message produced by the request dialog: it names the round, the due
+date and the reader link, so a supervisor can open the manuscript and reply over
+email or WhatsApp. Transcribed replies come back as a session with `from`. The
+**round response letter** is the round-scoped export described under Export; it
+collapses accepted editorial suggestions, nests markdown correctly, carries
+evidence links and previews in the reader.
+
+The reader's **inbox** lists the rounds awaiting the viewer (as a named
+reviewer or where their `from` name matches), newest first. Reader routes mirror
+GitHub: `/<owner>/<repo>/compare/<base>...<head>`, `/<owner>/<repo>/compare/<ref>`
+(default branch vs `ref`) and `/<owner>/<repo>/pull/<n>`. Refs are full 40-hex
+SHAs, tag or branch names, or the literal `HEAD`; short SHAs (7–39 hex chars)
+are rejected. `?since=` and `?review=` are removed with no alias. Anonymous
+viewers resolve public PRs in the browser against api.github.com.
 
 ### Anchoring
 
@@ -276,6 +316,11 @@ Pull requests are merge-only:
   to main (review-only) with `base = head sha`. A thread belongs to a proposal
   when its effective base is one of the PR's commits.
 - The merge dialog warns about open threads on the proposal.
+- Saving a `request` on a PR route requests GitHub reviewers for every `@login`
+  entry and puts the request message (the handoff brief) in the PR body; plain
+  display names are only listed.
+- The corresponding author runs **Approve & merge** to merge the PR and tag the
+  merge commit `vX.Y.Z` (see the semver policy under Rounds and readiness).
 
 ### Scale
 
@@ -298,9 +343,11 @@ Clicking a thread whose block is collapsed in the editor expands that block. The
 
 ### Export
 
-The response-to-reviewers export is plain markdown, download only. It is
-**round-scoped**: the export covers the selected round (default: the latest round,
-or all sessions since the user's last export when no round exists), and is
+The response-to-reviewers export is the **round response letter**: plain
+markdown, download only, with an in-reader preview. It is **round-scoped**: the
+export covers the selected round (default: the latest round, or all sessions
+since the user's last export when no round exists), collapses accepted
+editorial suggestions, nests markdown correctly, carries evidence links, and is
 grouped per reviewer with their summary, numbered points in manuscript order
 then general points, each with the quote, comment or suggested change, replies,
 decision and "changed in `<short sha>`". The default selection is all sessions
