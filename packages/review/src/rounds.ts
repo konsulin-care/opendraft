@@ -1,3 +1,4 @@
+import { matchesReviewer } from './reviewer-match';
 import { parseSessionFileName } from './session-file';
 import type { FoldSession } from './threads';
 import type { ReviewVerdict } from './session-io';
@@ -24,7 +25,7 @@ export interface ReviewRound {
   message?: string;
   /** Paths of the session files belonging to the round. */
   sessions: string[];
-  /** Latest verdict per login within the round. */
+  /** Latest verdict per login or transcribed `from` name within the round. */
   verdicts: Record<string, ReviewVerdict>;
   /** Named reviewers without an approve or changes-requested verdict. */
   awaiting: string[];
@@ -38,6 +39,12 @@ interface ParsedSession {
   timestamp: string;
   login: string;
   source: FoldSession;
+}
+
+/** A round being folded, plus the verdict keys that came from `from` names. */
+interface RoundDraft {
+  round: ReviewRound;
+  fromKeys: Set<string>;
 }
 
 /**
@@ -114,29 +121,41 @@ function openRound(parsed: ParsedSession, index: number): ReviewRound {
  * List the named reviewers still awaiting a decisive verdict.
  *
  * @param round - Round whose reviewers and verdicts are inspected.
- * @returns Reviewers without an approve or changes-requested verdict.
+ * @param fromKeys - Verdict keys that came from a session `from` name.
+ * @returns Original reviewer entries without a decisive verdict match.
  */
-function awaitingReviewers(round: ReviewRound): string[] {
-  return round.reviewers.filter((login) => {
-    const verdict = round.verdicts[login];
-    return verdict !== 'approve' && verdict !== 'changes-requested';
+function awaitingReviewers(
+  round: ReviewRound,
+  fromKeys: ReadonlySet<string>,
+): string[] {
+  return round.reviewers.filter((reviewer) => {
+    for (const [key, verdict] of Object.entries(round.verdicts)) {
+      if (verdict !== 'approve' && verdict !== 'changes-requested') {
+        continue;
+      }
+      if (matchesReviewer(reviewer, { key, from: fromKeys.has(key) })) {
+        return false;
+      }
+    }
+    return true;
   });
 }
 
 /**
  * Fill in the closing facts of a round: its end, awaiting list and overdue flag.
  *
- * @param round - Round to finalize.
+ * @param draft - Round draft to finalize.
  * @param end - Start timestamp of the next round, or `null` for the latest.
  * @param now - Instant used to decide whether the round is overdue.
  * @returns A finalized copy of the round.
  */
 function closeRound(
-  round: ReviewRound,
+  draft: RoundDraft,
   end: string | null,
   now: Date,
 ): ReviewRound {
-  const awaiting = awaitingReviewers(round);
+  const { round, fromKeys } = draft;
+  const awaiting = awaitingReviewers(round, fromKeys);
   const deadline = round.due !== undefined ? dueDeadline(round.due) : null;
   const overdue =
     deadline !== null && awaiting.length > 0 && now.getTime() > deadline;
@@ -158,26 +177,37 @@ export function foldRounds(
   sessions: readonly FoldSession[],
   now: Date,
 ): ReviewRound[] {
-  const drafts: ReviewRound[] = [];
+  const drafts: RoundDraft[] = [];
 
   for (const parsed of parseSessions(sessions)) {
     const { session } = parsed.source;
     if (session.request !== undefined) {
-      drafts.push(openRound(parsed, drafts.length + 1));
+      drafts.push({
+        round: openRound(parsed, drafts.length + 1),
+        fromKeys: new Set<string>(),
+      });
     }
 
-    const round = drafts[drafts.length - 1];
-    if (round === undefined) {
+    const draft = drafts[drafts.length - 1];
+    if (draft === undefined) {
       continue;
     }
-    round.sessions.push(parsed.path);
+    draft.round.sessions.push(parsed.path);
     if (session.verdict !== undefined) {
-      round.verdicts[parsed.login] = session.verdict;
+      const key = session.from ?? parsed.login;
+      if (session.from !== undefined) {
+        draft.fromKeys.add(key);
+      }
+      draft.round.verdicts[key] = session.verdict;
     }
   }
 
   return drafts.map((draft, position) => {
     const next = drafts[position + 1];
-    return closeRound(draft, next !== undefined ? next.start : null, now);
+    return closeRound(
+      draft,
+      next !== undefined ? next.round.start : null,
+      now,
+    );
   });
 }

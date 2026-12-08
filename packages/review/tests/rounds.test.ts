@@ -29,13 +29,13 @@ function entry(name: string, extras: Partial<ReviewSession> = {}): FoldSession {
 }
 
 const budiRoundOne = entry('20260101-000000-budi.yml', {
-  request: { reviewers: ['cara', 'dodi'], due: '2026-01-05' },
+  request: { reviewers: ['@cara', '@dodi'], due: '2026-01-05' },
 });
 const caraComment = entry('20260102-000000-cara.yml', { verdict: 'comment' });
 const caraApprove = entry('20260103-000000-cara.yml', { verdict: 'approve' });
 const dodiRoundTwo = entry('20260104-000000-dodi.yml', {
   verdict: 'changes-requested',
-  request: { reviewers: ['budi'] },
+  request: { reviewers: ['@budi'] },
 });
 const budiApprove = entry('20260105-000000-budi.yml', { verdict: 'approve' });
 
@@ -57,8 +57,8 @@ describe('foldRounds round boundaries', () => {
     expect(rounds.map((round) => round.index)).toEqual([1, 2]);
     expect(rounds.map((round) => round.author)).toEqual(['budi', 'dodi']);
     expect(rounds.map((round) => round.reviewers)).toEqual([
-      ['cara', 'dodi'],
-      ['budi'],
+      ['@cara', '@dodi'],
+      ['@budi'],
     ]);
   });
 
@@ -84,7 +84,7 @@ describe('foldRounds round boundaries', () => {
 describe('foldRounds request metadata', () => {
   it('keeps the due date and message of the opening request', () => {
     const messenger = entry('20260101-000000-budi.yml', {
-      request: { reviewers: ['cara'], due: '2026-02-01', message: 'Please look' },
+      request: { reviewers: ['@cara'], due: '2026-02-01', message: 'Please look' },
     });
 
     const rounds = foldRounds([messenger], new Date('2026-01-02T00:00:00Z'));
@@ -122,6 +122,23 @@ describe('foldRounds verdicts', () => {
     });
   });
 
+  it('keys a transcribed verdict by its from name, not the file login', () => {
+    const request = entry('20260101-000000-budi.yml', {
+      request: { reviewers: ['Dr. Sari'] },
+    });
+    const transcribed = entry('20260102-000000-budi.yml', {
+      from: 'dr. sari',
+      verdict: 'changes-requested',
+    });
+
+    const rounds = foldRounds(
+      [request, transcribed],
+      new Date('2026-01-02T00:00:00Z'),
+    );
+
+    expect(rounds[0]?.verdicts).toEqual({ 'dr. sari': 'changes-requested' });
+  });
+
   it('resets verdicts at a new round', () => {
     const rounds = foldRounds(
       [budiRoundOne, caraApprove, dodiRoundTwo],
@@ -140,16 +157,50 @@ describe('foldRounds awaiting and overdue', () => {
       new Date('2026-01-02T00:00:00Z'),
     );
 
-    expect(rounds[0]?.awaiting).toEqual(['dodi']);
+    expect(rounds[0]?.awaiting).toEqual(['@dodi']);
   });
 
+  it('matches an at-login reviewer to a session without from', () => {
+    const request = entry('20260101-000000-budi.yml', {
+      request: { reviewers: ['@sari'] },
+    });
+    const approved = entry('20260102-000000-sari.yml', { verdict: 'approve' });
+
+    const rounds = foldRounds(
+      [request, approved],
+      new Date('2026-01-02T00:00:00Z'),
+    );
+
+    expect(rounds[0]?.awaiting).toEqual([]);
+  });
+
+  it('matches a display name to a transcribed from name whatever the file login', () => {
+    const request = entry('20260101-000000-budi.yml', {
+      request: { reviewers: ['Dr. Sari'] },
+    });
+    const transcribed = entry('20260102-000000-budi.yml', {
+      from: 'dr. sari',
+      verdict: 'changes-requested',
+    });
+
+    const rounds = foldRounds(
+      [request, transcribed],
+      new Date('2026-01-02T00:00:00Z'),
+    );
+
+    expect(rounds[0]?.awaiting).toEqual([]);
+  });
+
+});
+
+describe('foldRounds overdue', () => {
   it('marks the round overdue when the due date passed and someone is awaiting', () => {
     const rounds = foldRounds(
       [budiRoundOne, caraApprove],
       new Date('2026-01-06T00:00:00Z'),
     );
 
-    expect(rounds[0]?.awaiting).toEqual(['dodi']);
+    expect(rounds[0]?.awaiting).toEqual(['@dodi']);
     expect(rounds[0]?.overdue).toBe(true);
   });
 
