@@ -1,16 +1,19 @@
-/**
- * Reader snapshot cache.
- *
- * Anonymous reader snapshots are persisted per commit in IndexedDB so that a
- * reload or a later navigation does not re-fetch the whole repository. A
- * snapshot is only considered complete once the marker file has been written
- * as the last step of `saveSnapshot`.
- */
+/** Reader snapshot cache persisted per commit in IndexedDB. */
 
 import { IndexedDBWorkspace, workspaceDbName } from '@opendraft/workspace';
+import type { LazyWorkspaceEntry } from './lazy-workspace';
 
 /** Marker written after every file of a snapshot has been stored. */
 export const COMPLETE_MARKER = '.opendraft-reader-complete';
+
+/** File holding the JSON tree manifest of a cached snapshot. */
+export const READER_TREE = '.opendraft-reader-tree';
+
+/** Cached file map plus the tree manifest used to build a lazy workspace. */
+export interface CachedSnapshot extends Map<string, string> {
+  /** Paths and blob SHAs known without a download. */
+  tree?: LazyWorkspaceEntry[];
+}
 
 /** Workspace id of the registry that tracks private reader snapshots. */
 const PRIVATE_REGISTRY_ID = 'reader-index';
@@ -25,6 +28,8 @@ const LATEST_PREFIX = 'latest/';
 export interface SaveSnapshotOptions {
   /** Record this snapshot for deletion when the viewer signs out. */
   private?: boolean;
+  /** Tree manifest that lets a later open list files without downloading. */
+  tree?: LazyWorkspaceEntry[];
 }
 
 /**
@@ -124,6 +129,9 @@ export async function saveSnapshot(
     for (const [path, content] of files) {
       await workspace.writeFile(path, content);
     }
+    if (options?.tree) {
+      await workspace.writeFile(READER_TREE, JSON.stringify(options.tree));
+    }
     await workspace.writeFile(COMPLETE_MARKER, '1');
   } finally {
     await workspace.close();
@@ -147,17 +155,27 @@ export async function loadSnapshot(
   owner: string,
   repo: string,
   sha: string,
-): Promise<Map<string, string> | null> {
+): Promise<CachedSnapshot | null> {
   const workspace = new IndexedDBWorkspace(readerWorkspaceId(owner, repo, sha));
   try {
     const marker = await workspace.readFile(COMPLETE_MARKER);
     if (marker === null) return null;
 
-    const files = new Map<string, string>();
+    const files: CachedSnapshot = new Map<string, string>();
     for (const path of await workspace.listAll()) {
-      if (path === COMPLETE_MARKER) continue;
+      if (path === COMPLETE_MARKER || path === READER_TREE) continue;
       const content = await workspace.readFile(path);
       if (content !== null) files.set(path, content);
+    }
+
+    const rawTree = await workspace.readFile(READER_TREE);
+    if (rawTree !== null) {
+      try {
+        const tree: unknown = JSON.parse(rawTree);
+        if (Array.isArray(tree)) files.tree = tree as LazyWorkspaceEntry[];
+      } catch {
+        // A corrupt manifest only disables lazy loading; files stay usable.
+      }
     }
     return files;
   } finally {

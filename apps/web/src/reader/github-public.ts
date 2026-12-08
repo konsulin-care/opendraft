@@ -7,6 +7,7 @@
  */
 
 import type { BlobCacheAdapter } from './blob-cache';
+import type { LazyWorkspaceEntry } from './lazy-workspace';
 
 const GITHUB_API = 'https://api.github.com';
 const GITHUB_RAW = 'https://raw.githubusercontent.com';
@@ -93,8 +94,12 @@ export interface TreeEntry {
 export interface PublicSnapshot {
   /** Commit SHA the snapshot was taken at. */
   sha: string;
-  /** File contents keyed by repository-relative path. */
+  /** Eagerly downloaded file contents keyed by repository-relative path. */
   files: Map<string, string>;
+  /** Complete text tree, including lazily loaded block blobs. */
+  tree?: LazyWorkspaceEntry[];
+  /** Download one lazy blob by path and SHA, reusing the blob cache. */
+  fetchBlob?: (path: string, sha: string) => Promise<string>;
 }
 
 /**
@@ -174,40 +179,24 @@ export async function listTree(
   return body.tree;
 }
 
-/**
- * Check whether a path is part of the snapshot whitelist.
- *
- * @param path - Repository-relative path.
- * @returns True for `opendraft.yml` and everything below `manuscripts/`.
- */
+/** Check whether a path is `opendraft.yml` or below `manuscripts/`. */
 function isSnapshotPath(path: string): boolean {
   return path === 'opendraft.yml' || path.startsWith('manuscripts/');
 }
 
-/**
- * Check whether a path has a binary file extension.
- *
- * @param path - Repository-relative path.
- * @returns True when the extension is in the binary exclusion list.
- */
+/** Check whether a path has an extension in the binary exclusion list. */
 function isBinaryPath(path: string): boolean {
   const dot = path.lastIndexOf('.');
   if (dot === -1) return false;
   return BINARY_EXTENSIONS.has(path.slice(dot + 1).toLowerCase());
 }
 
-/**
- * Build the raw download URL for one blob, pinned to a commit SHA.
- *
- * Exported for image consumers that need to reference binary files the
- * snapshot loader deliberately skips.
- *
- * @param owner - Repository owner login.
- * @param repo - Repository name.
- * @param sha - Commit SHA.
- * @param path - Repository-relative blob path.
- * @returns The absolute raw.githubusercontent.com URL.
- */
+/** Check whether a path is a generated block below `manuscripts/<name>/blocks/`. */
+function isLazyBlockPath(path: string): boolean {
+  return /^manuscripts\/[^/]+\/blocks\//.test(path);
+}
+
+/** Build the raw download URL for one blob, pinned to a commit SHA. */
 export function rawFileUrl(owner: string, repo: string, sha: string, path: string): string {
   const encodedPath = path.split('/').map(encodeURIComponent).join('/');
   return `${GITHUB_RAW}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${sha}/${encodedPath}`;
@@ -226,21 +215,48 @@ export interface LoadPublicSnapshotOptions {
 /** Default number of concurrent blob downloads. */
 const DEFAULT_CONCURRENCY = 6;
 
+/** Check whether a tree entry is an eligible reader text blob. */
+function isEligibleEntry(entry: TreeEntry): boolean {
+  return (
+    entry.type === 'blob' &&
+    entry.size <= MAX_FILE_SIZE &&
+    isSnapshotPath(entry.path) &&
+    !isBinaryPath(entry.path)
+  );
+}
+
+/** Download entries through a bounded worker pool, preserving input order. */
+async function downloadEntries(
+  entries: TreeEntry[],
+  concurrency: number,
+  download: (entry: TreeEntry) => Promise<string>,
+): Promise<string[]> {
+  const contents: string[] = new Array(entries.length);
+  const workerCount = Math.min(concurrency, entries.length);
+  let cursor = 0;
+
+  const worker = async (): Promise<void> => {
+    while (cursor < entries.length) {
+      const index = cursor++;
+      contents[index] = await download(entries[index]);
+    }
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return contents;
+}
+
 /**
- * Load the reader-visible files of a public repository at one commit.
- *
- * Only `opendraft.yml` and `manuscripts/**` blobs up to 1 MB are downloaded.
- * The ref is resolved to a SHA first so every blob pins to the same commit.
- * Eligible blobs are downloaded through a bounded worker pool; the first error
- * rejects the whole call. When a blob cache is supplied, cached blob SHAs are
- * reused and fresh downloads are stored. Files are returned in tree order.
+ * Load reader-visible files of a public repository at one commit.
+ * Config and non-block manuscript files download eagerly; blocks load lazily
+ * through the returned tree manifest and blob cache.
  *
  * @param owner - Repository owner login.
  * @param repo - Repository name.
  * @param ref - Ref to load; defaults to `HEAD`.
  * @param fetchFn - Fetch implementation; injectable for tests.
  * @param options - Optional resolved commit and concurrency cap.
- * @returns The commit SHA and the downloaded files keyed by path.
+ * @returns Commit SHA, eager files, tree manifest and lazy blob fetcher.
  */
 // eslint-disable-next-line max-params -- public API keeps ref/fetchFn positional for compatibility
 export async function loadPublicSnapshot(
@@ -252,41 +268,29 @@ export async function loadPublicSnapshot(
 ): Promise<PublicSnapshot> {
   const commit = options.commit ?? (await resolveCommit(owner, repo, ref, fetchFn));
   const entries = await listTree(owner, repo, commit.treeSha, fetchFn);
-
-  const eligible = entries.filter(
-    (entry) =>
-      entry.type === 'blob' &&
-      entry.size <= MAX_FILE_SIZE &&
-      isSnapshotPath(entry.path) &&
-      !isBinaryPath(entry.path),
-  );
+  const eligible = entries.filter(isEligibleEntry);
+  const eager = eligible.filter((entry) => !isLazyBlockPath(entry.path));
   const concurrency = Math.max(1, Math.floor(options.concurrency ?? DEFAULT_CONCURRENCY));
-  const contents: string[] = new Array(eligible.length);
-  let cursor = 0;
 
-  const worker = async (): Promise<void> => {
-    while (cursor < eligible.length) {
-      const index = cursor++;
-      const entry = eligible[index];
-      const cached = options.blobs ? await options.blobs.get(entry.sha) : null;
-      if (cached !== null) {
-        contents[index] = cached;
-        continue;
-      }
+  const download = async (entry: TreeEntry): Promise<string> => {
+    const cached = options.blobs ? await options.blobs.get(entry.sha) : null;
+    if (cached !== null) return cached;
 
-      const response = await fetchFn(rawFileUrl(owner, repo, commit.sha, entry.path));
-      assertOk(response);
-      const text = await response.text();
-      contents[index] = text;
-      if (options.blobs) await options.blobs.set(entry.sha, text);
-    }
+    const response = await fetchFn(rawFileUrl(owner, repo, commit.sha, entry.path));
+    assertOk(response);
+    const text = await response.text();
+    if (options.blobs) await options.blobs.set(entry.sha, text);
+    return text;
   };
 
-  const workers = Math.min(concurrency, eligible.length);
-  await Promise.all(Array.from({ length: workers }, () => worker()));
-
+  const contents = await downloadEntries(eager, concurrency, download);
   const files = new Map<string, string>();
-  eligible.forEach((entry, index) => files.set(entry.path, contents[index]));
+  eager.forEach((entry, index) => files.set(entry.path, contents[index]));
 
-  return { sha: commit.sha, files };
+  return {
+    sha: commit.sha,
+    files,
+    tree: eligible.map((entry) => ({ path: entry.path, sha: entry.sha })),
+    fetchBlob: (path, sha) => download({ type: 'blob', path, sha, size: 0 }),
+  };
 }
