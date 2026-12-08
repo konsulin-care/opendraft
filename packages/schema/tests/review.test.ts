@@ -168,10 +168,29 @@ describe('validateReviewSession — request', () => {
     expect(result.valid).toBe(true);
   });
 
+  it('accepts @login and display-name reviewers', () => {
+    const result = validateReviewSession({
+      ...validSession(),
+      request: { reviewers: ['@sari', 'Dr. Sari Wulandari'] },
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+});
+
+describe('validateReviewSession — request validation', () => {
   it('rejects a malformed reviewer login', () => {
     const result = validateReviewSession({
       ...validSession(),
-      request: { reviewers: ['bad login'] },
+      request: { reviewers: ['@bad login'] },
+    });
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects an empty reviewer', () => {
+    const result = validateReviewSession({
+      ...validSession(),
+      request: { reviewers: [''] },
     });
     expect(result.valid).toBe(false);
   });
@@ -190,6 +209,20 @@ describe('validateReviewSession — request', () => {
       request: { message: 'hi', nope: 'x' },
     });
     expect(result.valid).toBe(false);
+  });
+});
+
+describe('validateReviewSession — from', () => {
+  it('accepts a transcribed feedback name', () => {
+    const result = validateReviewSession({ ...validSession(), from: 'Dr. Sari Wulandari' });
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it.each(['', 'Dr.\nSari', '@sari'])('rejects from %j', (from) => {
+    const result = validateReviewSession({ ...validSession(), from });
+    expect(result.valid).toBe(false);
+    expect(result.errors.map((e) => e.path)).toContain('from');
   });
 });
 

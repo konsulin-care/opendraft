@@ -19,6 +19,11 @@
       "type": "string",
       "description": "Optional markdown summary for this review session."
     },
+    "from": {
+      "type": "string",
+      "pattern": "^[^@\\s][^\\n]{0,99}$",
+      "description": "Optional name of the person whose feedback was transcribed into this session."
+    },
     "verdict": {
       "type": "string",
       "enum": ["approve", "changes-requested", "comment"],
@@ -30,10 +35,10 @@
       "properties": {
         "reviewers": {
           "type": "array",
-          "description": "GitHub logins of requested reviewers.",
+          "description": "Requested reviewers: GitHub @logins or plain display names.",
           "items": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+            "pattern": "^(?:@[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})|[^@\\s][^\\n]{0,99})$"
           }
         },
         "due": {
