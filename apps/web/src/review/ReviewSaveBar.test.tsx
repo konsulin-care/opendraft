@@ -12,6 +12,11 @@ import { ReviewSaveBar } from './ReviewSaveBar';
 import type { SaveBarResult } from './ReviewSaveBar';
 import { loginUrl } from '../github/bff-client';
 
+const { announceRound } = vi.hoisted(() => ({ announceRound: vi.fn(async () => undefined) }));
+vi.mock('../github/bff-review', () => ({ announceRound }));
+
+const PULL = { owner: 'konsulin-care', repo: 'citizen-science', pull: 7 };
+
 describe('ReviewSaveBar saving', () => {
   it('shows the number of unsaved changes and calls save on Save', async () => {
     const onSave = vi.fn(async (): Promise<SaveBarResult> => ({ ok: true }));
@@ -85,6 +90,77 @@ describe('ReviewSaveBar anonymous', () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('ReviewSaveBar round announcement', () => {
+  it('announces the planned reviewers after a successful save on a pull route', async () => {
+    announceRound.mockClear();
+    const onSave = vi.fn(async (): Promise<SaveBarResult> => ({ ok: true }));
+    render(
+      <ReviewSaveBar
+        unsavedCount={1}
+        canPush={false}
+        request={{ reviewers: ['@sari', 'Dr. Sari Wulandari'] }}
+        route={PULL}
+        handoff={() => 'Round 1 brief'}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('save-bar-save'));
+
+    await waitFor(() =>
+      expect(announceRound).toHaveBeenCalledWith('konsulin-care', 'citizen-science', 7, {
+        reviewers: ['sari'],
+        body: 'Round 1 brief',
+      }),
+    );
+  });
+});
+
+describe('ReviewSaveBar round announcement failures', () => {
+  it('does not announce without a pull route', async () => {
+    announceRound.mockClear();
+    const onSave = vi.fn(async (): Promise<SaveBarResult> => ({ ok: true }));
+    render(
+      <ReviewSaveBar
+        unsavedCount={1}
+        canPush={false}
+        request={{ reviewers: ['@sari'] }}
+        route={{ owner: 'konsulin-care', repo: 'citizen-science' }}
+        handoff={() => 'Round 1 brief'}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('save-bar-save'));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(announceRound).not.toHaveBeenCalled();
+  });
+
+  it('shows a non-blocking notice when the announcement fails', async () => {
+    announceRound.mockClear();
+    announceRound.mockRejectedValueOnce(new Error('rate limited'));
+    const onSave = vi.fn(async (): Promise<SaveBarResult> => ({ ok: true }));
+    render(
+      <ReviewSaveBar
+        unsavedCount={1}
+        canPush={false}
+        request={{ reviewers: ['@sari'] }}
+        route={PULL}
+        handoff={() => 'Round 1 brief'}
+        onSave={onSave}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('save-bar-save'));
+
+    expect(await screen.findByTestId('save-bar-announce-notice')).toHaveTextContent(
+      'Saved, but GitHub reviewers could not be requested',
+    );
+    expect(screen.queryByTestId('save-bar-errors')).not.toBeInTheDocument();
   });
 });
 
