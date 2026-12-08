@@ -4,7 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { completeMention, mentionQuery } from './mention-complete';
+import type { ReviewRound } from '@opendraft/review';
+
+import { completeMention, mentionParticipants, mentionQuery } from './mention-complete';
 
 describe('mentionQuery', () => {
   it('returns the partial login after an @ at the caret', () => {
@@ -59,5 +61,32 @@ describe('completeMention', () => {
 
   it('returns no suggestions when nothing matches', () => {
     expect(completeMention(PARTICIPANTS, 'zz', 'budi')).toEqual([]);
+  });
+});
+
+describe('mentionParticipants', () => {
+  /** Build a round with the given reviewers. */
+  function round(reviewers: string[]): ReviewRound {
+    return {
+      index: 1,
+      path: 'manuscripts/paper/_review/20261127-100000-cara.yml',
+      author: 'cara',
+      base: 'a'.repeat(40),
+      start: '20261127-100000',
+      end: null,
+      reviewers,
+      sessions: [],
+      verdicts: {},
+      awaiting: [],
+      overdue: false,
+    };
+  }
+
+  it('strips the leading @ of reviewer logins from the latest round', () => {
+    expect(mentionParticipants([], [round(['@sari', '@budi'])])).toEqual(['sari', 'budi']);
+  });
+
+  it('skips display-name reviewer entries', () => {
+    expect(mentionParticipants([], [round(['@sari', 'Dr. Sari Wulandari'])])).toEqual(['sari']);
   });
 });

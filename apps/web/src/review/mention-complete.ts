@@ -103,7 +103,9 @@ export function insertMention(
  * Collect the logins a comment may suggest mentioning.
  *
  * Thread and reply authors come first, then the reviewers named by the latest
- * round start. Duplicates are dropped case-insensitively, keeping the first
+ * round start. Reviewers are either `@login` entries, whose leading `@` is
+ * stripped, or plain display names, which are skipped because they are not
+ * mentionable. Duplicates are dropped case-insensitively, keeping the first
  * spelling.
  *
  * @param threads - Folded threads of the manuscript.
@@ -124,6 +126,8 @@ export function mentionParticipants(
     for (const reply of thread.replies) add(reply.author);
   }
   const latest = rounds[rounds.length - 1];
-  for (const login of latest?.reviewers ?? []) add(login);
+  for (const reviewer of latest?.reviewers ?? []) {
+    if (reviewer.startsWith('@')) add(reviewer.slice(1));
+  }
   return [...logins.values()];
 }

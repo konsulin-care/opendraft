@@ -53,7 +53,7 @@ const SESSION_PATH = `${DIR}/_review/20261127-100000-sari.yml`;
 const SESSION = serializeSession({
   schema: 'opendraft/review@1',
   base: BASE,
-  request: { reviewers: ['cara', 'dani'] },
+  request: { reviewers: ['@cara', '@dani'] },
   items: [
     {
       id: 'sari-7k2f',
