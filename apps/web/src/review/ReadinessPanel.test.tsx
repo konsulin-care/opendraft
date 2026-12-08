@@ -68,7 +68,7 @@ describe('ReadinessPanel changes since last round', () => {
   const sha = 'b'.repeat(40);
   const route: ReaderRoute = { owner: 'o', repo: 'r', manuscript: 'alpha' };
 
-  it('links to the previous round base with the manuscript and since', () => {
+  it('links to a compare of the previous round base against HEAD with the manuscript', () => {
     render(
       <ReadinessPanel
         round={round()}
@@ -81,7 +81,7 @@ describe('ReadinessPanel changes since last round', () => {
 
     expect(screen.getByRole('link', { name: 'Changes since last round' })).toHaveAttribute(
       'href',
-      `/o/r?manuscript=alpha&since=${sha}`,
+      `/o/r/compare/${sha}...HEAD?manuscript=alpha`,
     );
   });
 

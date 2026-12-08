@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import { roundReadiness } from '@opendraft/review';
 import type { ReviewRound, ReviewVerdict, Thread } from '@opendraft/review';
 
-import { readerSinceHref } from '../reader/route';
+import { readerCompareHref } from '../reader/route-refs';
 import type { ReaderRoute } from '../reader/route';
 
 /** Props for {@link ReadinessPanel}. */
@@ -90,7 +90,7 @@ export function ReadinessPanel({
   const readiness = roundReadiness(round, threads);
   const sinceHref =
     route !== null && route !== undefined && previousBase !== undefined
-      ? readerSinceHref(route, previousBase)
+      ? readerCompareHref(route, previousBase, route.compare?.head ?? route.ref ?? 'HEAD')
       : null;
   return (
     <section data-testid="readiness-panel" className={PANEL}>
