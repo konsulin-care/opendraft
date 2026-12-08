@@ -13,6 +13,7 @@ import type { ReviewRequest } from '@opendraft/review';
 
 import { parseReaderRoute } from '../reader/route';
 import type { ReaderRoute } from '../reader/route';
+import { BulkActions } from './BulkActions';
 import { useOptionalReviewContext } from './review-context';
 import { ReadinessPanel } from './ReadinessPanel';
 import { RequestReviewDialog } from './RequestReviewDialog';
@@ -54,6 +55,11 @@ export function RoundBar(): ReactNode {
           previousBase={previous?.base}
         />
       )}
+      <BulkActions
+        threads={review.threads}
+        rounds={review.rounds}
+        onDecide={review.stageDecision}
+      />
       <div className="flex items-center justify-end gap-2">
         <button type="button" className={BUTTON} onClick={() => setOpen(true)}>
           Request review
