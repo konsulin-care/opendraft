@@ -60,6 +60,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 		owners := newOwnersHandler(auth, deps)
 		proposals := newProposalsHandler(auth, deps)
 		tags := newTagsHandler(auth, deps)
+		round := newPullsRoundHandler(auth, deps)
 
 		api.HandleFunc("GET "+loginPath, auth.handleLogin)
 		api.HandleFunc("GET "+installPath, auth.handleInstall)
@@ -80,6 +81,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 		api.HandleFunc("POST "+mergeUpstreamPath, suggestions.handleMergeUpstream)
 		api.HandleFunc("POST "+mergePullPath, suggestions.handleMergePull)
 		api.HandleFunc("POST "+tagsPath, tags.handleCreate)
+		api.HandleFunc("POST "+pullRoundPath, round.handleRound)
 		api.HandleFunc("GET "+gitRelayPath, git.handleRelay)
 		api.HandleFunc("POST "+gitRelayPath, git.handleRelay)
 	}
