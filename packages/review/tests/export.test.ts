@@ -15,11 +15,13 @@ const allowAll: ThreadDecider = () => true;
  *
  * @param items - Review items of the session.
  * @param summary - Optional session summary.
+ * @param from - Optional person whose transcribed feedback the session holds.
  * @returns A schema-valid review session.
  */
 function session(
   items: ReviewSession['items'],
   summary?: string,
+  from?: string,
 ): ReviewSession {
   const value: ReviewSession = {
     schema: 'opendraft/review@1',
@@ -27,6 +29,7 @@ function session(
     items,
   };
   if (summary !== undefined) value.summary = summary;
+  if (from !== undefined) value.from = from;
   return value;
 }
 
@@ -196,9 +199,46 @@ describe('renderResponse point detail', () => {
     });
 
     expect(markdown).toContain('   > B');
-    expect(markdown).toContain('Comment: Please fix this.');
-    expect(markdown).toContain('Suggested change: ~~B~~ -> X');
-    expect(markdown).toContain('- budi: Agreed.');
-    expect(markdown).toContain('Decision: Accepted, changed in bbbbbbb');
+    expect(markdown).toContain('\n   Comment: Please fix this.');
+    expect(markdown).toContain('\n   Suggested change: ~~B~~ -> X');
+    expect(markdown).toContain('\n   - budi: Agreed.');
+    expect(markdown).toContain('\n   Decision: Accepted, changed in bbbbbbb');
+  });
+});
+
+describe('renderResponse transcribed reviewers', () => {
+  it('renders threads and summaries of a transcribed session under the from heading', () => {
+    const sessions: FoldSession[] = [
+      {
+        path: 'manuscripts/x/_review/20260102-000000-budi.yml',
+        session: session(
+          [
+            {
+              id: 'budi-1',
+              comment: 'Please add a limitations section.',
+              at: '2026-01-02T09:00:00Z',
+            },
+          ],
+          'Feedback transcribed from email.',
+          'Dr. Sari',
+        ),
+      },
+    ];
+
+    const markdown = renderResponse({
+      threads: threadsOf(sessions),
+      sessions,
+      blockOrder: [],
+    });
+
+    expect(markdown).toContain('## Dr. Sari (via budi)');
+    expect(markdown).not.toContain('## budi');
+    const section = markdown.slice(markdown.indexOf('## Dr. Sari (via budi)'));
+    expect(section.indexOf('Feedback transcribed from email.')).toBeGreaterThan(
+      section.indexOf('## Dr. Sari (via budi)'),
+    );
+    expect(section.indexOf('Feedback transcribed from email.')).toBeLessThan(
+      section.indexOf('Please add a limitations section.'),
+    );
   });
 });

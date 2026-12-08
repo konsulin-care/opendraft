@@ -111,17 +111,20 @@ function quoteLines(exact: string): string[] {
   return exact.split('\n').map((line) => `   > ${line}`);
 }
 
+/** Indentation placing point detail lines under their numbered item. */
+const DETAIL_INDENT = '   ';
+
 /**
  * Render a reply comment as a markdown bullet, keeping multi-line replies.
  *
  * @param author - Reply author login.
  * @param comment - Reply text.
- * @returns Bullet lines.
+ * @returns Bullet lines indented under the numbered item.
  */
 function replyLines(author: string, comment: string): string[] {
   const [first, ...rest] = comment.split('\n');
-  const lines = [`- ${author}: ${first ?? ''}`];
-  for (const line of rest) lines.push(`  ${line}`);
+  const lines = [`${DETAIL_INDENT}- ${author}: ${first ?? ''}`];
+  for (const line of rest) lines.push(`${DETAIL_INDENT}  ${line}`);
   return lines;
 }
 
@@ -153,11 +156,14 @@ function renderPoint(thread: Thread, number: number): string[] {
     lines.push(...quoteLines(thread.exact), '');
   }
   if (thread.comment !== undefined && thread.comment !== '') {
-    lines.push(`Comment: ${thread.comment}`, '');
+    lines.push(`${DETAIL_INDENT}Comment: ${thread.comment}`, '');
   }
   if (thread.replace !== undefined) {
     const from = thread.exact ?? '';
-    lines.push(`Suggested change: ~~${from}~~ -> ${thread.replace}`, '');
+    lines.push(
+      `${DETAIL_INDENT}Suggested change: ~~${from}~~ -> ${thread.replace}`,
+      '',
+    );
   }
   const replies = thread.replies.filter((reply) => reply.retracted !== true);
   for (const reply of replies) {
@@ -167,74 +173,95 @@ function renderPoint(thread: Thread, number: number): string[] {
   if (replies.some((reply) => reply.comment !== undefined)) {
     lines.push('');
   }
-  lines.push(`Decision: ${decisionText(thread)}`);
+  lines.push(`${DETAIL_INDENT}Decision: ${decisionText(thread)}`);
   return lines;
 }
 
+/** A reviewer section collected from threads and session summaries. */
+interface ReviewerSection {
+  /** Section key: the transcribed source name or the author login. */
+  key: string;
+  /** GitHub login behind the section, used for `via` headings. */
+  author: string;
+  /** `true` when the section holds transcribed feedback. */
+  transcribed: boolean;
+  threads: Thread[];
+  summaries: string[];
+}
+
 /**
- * Collect session summaries per reviewer login, joined in session order.
+ * Group threads and their session summaries by `from ?? author`.
  *
- * @param sessions - Session files of the manuscript.
- * @returns Map from login to combined summary text.
+ * @param threads - Threads of the manuscript.
+ * @param sessions - Session files carrying the summaries.
+ * @returns Sections ordered by key.
  */
-function summariesByLogin(
+function collectSections(
+  threads: readonly Thread[],
   sessions: readonly FoldSession[],
-): Map<string, string> {
+): ReviewerSection[] {
+  const sections = new Map<string, ReviewerSection>();
+  const ensure = (key: string, author: string, transcribed: boolean) => {
+    const existing = sections.get(key);
+    if (existing !== undefined) return existing;
+    const section: ReviewerSection = {
+      key,
+      author,
+      transcribed,
+      threads: [],
+      summaries: [],
+    };
+    sections.set(key, section);
+    return section;
+  };
+  for (const thread of threads) {
+    const section = ensure(
+      thread.from ?? thread.author,
+      thread.author,
+      thread.from !== undefined,
+    );
+    section.threads.push(thread);
+  }
   const ordered = [...sessions].sort((a, b) => (a.path < b.path ? -1 : 1));
-  const summaries = new Map<string, string>();
   for (const entry of ordered) {
     const login = parseSessionFileName(entry.path)?.login;
     const summary = entry.session.summary?.trim();
     if (login === undefined || summary === undefined || summary === '') {
       continue;
     }
-    const previous = summaries.get(login);
-    const combined =
-      previous === undefined ? summary : `${previous}\n\n${summary}`;
-    summaries.set(login, combined);
+    const transcribed = entry.session.from !== undefined;
+    const section = ensure(entry.session.from ?? login, login, transcribed);
+    if (transcribed) section.transcribed = true;
+    section.summaries.push(summary);
   }
-  return summaries;
-}
-
-/**
- * Group threads by their author login.
- *
- * @param threads - Threads of the manuscript.
- * @returns Map from login to that reviewer's threads.
- */
-function threadsByLogin(threads: readonly Thread[]): Map<string, Thread[]> {
-  const grouped = new Map<string, Thread[]>();
-  for (const thread of threads) {
-    const list = grouped.get(thread.author);
-    if (list === undefined) grouped.set(thread.author, [thread]);
-    else list.push(thread);
-  }
-  return grouped;
+  return [...sections.values()].sort((a, b) =>
+    a.key < b.key ? -1 : a.key > b.key ? 1 : 0,
+  );
 }
 
 /**
  * Render the response-to-reviewers markdown export.
  *
- * One `## <login>` section per reviewer, ordered by login, prints that
- * reviewer's session summary and their numbered points. Points follow
- * `blockOrder`, text-anchored points before block-level points of the same
- * block, and manuscript-level ("General") points last. Retracted threads and
- * retracted replies are omitted from the export.
+ * One section per `from ?? author` key, ordered by key, prints the session
+ * summaries and the numbered points of that reviewer. Transcribed
+ * sections are headed `## <from> (via <author>)`. Points follow `blockOrder`,
+ * text-anchored points before block-level points of the same block, and
+ * manuscript-level ("General") points last. Retracted threads and retracted
+ * replies are omitted from the export.
  *
  * @param input - Threads, sessions, block order and optional title.
  * @returns Markdown document ending with a newline.
  */
 export function renderResponse(input: ResponseExportInput): string {
   const lines = [`# ${input.title ?? 'Response to reviewers'}`, ''];
-  const summaries = summariesByLogin(input.sessions);
   const visible = input.threads.filter((thread) => thread.retracted !== true);
-  const grouped = threadsByLogin(visible);
-  const logins = [...grouped.keys()].sort((a, b) => (a < b ? -1 : 1));
-  for (const login of logins) {
-    lines.push(`## ${login}`, '');
-    const summary = summaries.get(login);
-    if (summary !== undefined) lines.push(summary, '');
-    const points = orderPoints(grouped.get(login) ?? [], input.blockOrder);
+  for (const section of collectSections(visible, input.sessions)) {
+    const name = section.transcribed
+      ? `${section.key} (via ${section.author})`
+      : section.key;
+    lines.push(`## ${name}`, '');
+    for (const summary of section.summaries) lines.push(summary, '');
+    const points = orderPoints(section.threads, input.blockOrder);
     points.forEach((thread, index) => {
       lines.push(...renderPoint(thread, index + 1), '');
     });
