@@ -183,6 +183,7 @@ describe('responses with id and revise', () => {
 const withMeta: ReviewSession = {
   schema: 'opendraft/review@1',
   base: BASE,
+  from: 'Dr. Sari Wulandari',
   summary: 'Ready for review.',
   verdict: 'changes-requested',
   request: { reviewers: ['budi', 'sari-2'], due: '2026-12-01', message: 'Please review' },
@@ -192,7 +193,7 @@ const withMeta: ReviewSession = {
 describe('session verdict and request', () => {
   it('writes verdict and request after summary and before items', () => {
     const text = serializeSession(withMeta);
-    const keys = ['schema:', 'base:', 'summary:', 'verdict:', 'request:', 'items:'];
+    const keys = ['schema:', 'base:', 'from:', 'summary:', 'verdict:', 'request:', 'items:'];
     const positions = keys.map((key) => text.search(new RegExp(`^${key}`, 'm')));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
@@ -205,6 +206,19 @@ describe('session verdict and request', () => {
       expect(parsed.session.verdict).toBe('changes-requested');
       expect(parsed.session.request).toEqual(withMeta.request);
       expect(parsed.session).toEqual(withMeta);
+    }
+  });
+
+  it('omits from when unset', () => {
+    const text = serializeSession({ schema: 'opendraft/review@1', base: BASE, items: [] });
+    expect(text).not.toContain('from:');
+  });
+
+  it('round-trips a session from value unchanged', () => {
+    const parsed = parseSession(serializeSession(withMeta));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.session.from).toBe('Dr. Sari Wulandari');
     }
   });
 });

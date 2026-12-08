@@ -103,6 +103,8 @@ export interface ReviewSession {
   schema: typeof REVIEW_SCHEMA_ID;
   /** Default base commit SHA for items in this session. */
   base: string;
+  /** Person whose transcribed feedback this session records, when not the author. */
+  from?: string;
   /** Optional markdown summary of the whole session. */
   summary?: string;
   /** Optional overall verdict for this review round. */
@@ -198,6 +200,7 @@ export function serializeSession(session: ReviewSession): string {
   const document = {
     schema: session.schema,
     base: session.base,
+    ...(session.from !== undefined ? { from: session.from } : {}),
     ...(session.summary !== undefined ? { summary: session.summary } : {}),
     ...(session.verdict !== undefined ? { verdict: session.verdict } : {}),
     ...(session.request !== undefined ? { request: session.request } : {}),
