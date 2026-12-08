@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { BffError } from './bff-http';
-import { listProposals, mergePull, proposalCommits } from './bff-review';
+import { createTag, listProposals, mergePull, proposalCommits } from './bff-review';
 
 /** Build a minimal fetch Response double. */
 function response(body: unknown, status = 200): Response {
@@ -56,6 +56,41 @@ describe('mergePull', () => {
     await expect(
       mergePull('octocat', 'draft', 7, HEAD, fetchFn as unknown as typeof fetch),
     ).rejects.toBeInstanceOf(BffError);
+  });
+});
+
+describe('createTag', () => {
+  it('posts tag, sha and message to the tags endpoint', async () => {
+    const fetchFn = vi.fn(async () => response({ tag: 'v1.2.0' }, 201));
+
+    await expect(
+      createTag(
+        'octocat',
+        'draft',
+        { tag: 'v1.2.0', sha: MERGE_SHA, message: 'Approved round 2' },
+        fetchFn as unknown as typeof fetch,
+      ),
+    ).resolves.toEqual({ kind: 'created' });
+
+    expect(fetchFn).toHaveBeenCalledWith('/@api/repos/octocat/draft/tags', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag: 'v1.2.0', sha: MERGE_SHA, message: 'Approved round 2' }),
+    });
+  });
+
+  it('returns kind exists on a 409 answer', async () => {
+    const fetchFn = vi.fn(async () => response({ error: 'tag_exists' }, 409));
+
+    await expect(
+      createTag(
+        'octocat',
+        'draft',
+        { tag: 'v1.2.0', sha: MERGE_SHA, message: 'Approved round 2' },
+        fetchFn as unknown as typeof fetch,
+      ),
+    ).resolves.toEqual({ kind: 'exists' });
   });
 });
 

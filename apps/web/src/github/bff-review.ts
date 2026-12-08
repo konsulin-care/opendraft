@@ -41,6 +41,19 @@ export type MergePullResult =
   | { kind: 'not-mergeable' }
   | { kind: 'head-moved' };
 
+/** Annotated tag to create on a merge commit. */
+export interface TagInput {
+  /** Tag name, e.g. `v1.2.0`. */
+  tag: string;
+  /** Full 40-hex commit SHA the tag points at. */
+  sha: string;
+  /** Annotated tag message. */
+  message: string;
+}
+
+/** Outcome of {@link createTag}. */
+export type CreateTagResult = { kind: 'created' } | { kind: 'exists' };
+
 /**
  * Build the BFF path of a repository resource.
  * @param owner - Repository owner login.
@@ -81,6 +94,31 @@ export async function mergePull(
       if (error.code === NOT_MERGEABLE_CODE) return { kind: 'not-mergeable' };
       if (error.code === HEAD_MOVED_CODE) return { kind: 'head-moved' };
     }
+    throw error;
+  }
+}
+
+/**
+ * Create an annotated tag on a commit, treating an existing tag as benign.
+ * @param owner - Repository owner login.
+ * @param repo - Repository name.
+ * @param input - Tag name, target commit SHA and annotation message.
+ * @param fetchFn - Fetch implementation; injectable for tests.
+ * @returns `created` when the tag was created, `exists` when it already did.
+ * @throws {@link BffError} for any other non-2xx BFF answer.
+ */
+export async function createTag(
+  owner: string,
+  repo: string,
+  input: TagInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<CreateTagResult> {
+  const path = `${repoPath(owner, repo)}/tags`;
+  try {
+    await post(path, { tag: input.tag, sha: input.sha, message: input.message }, fetchFn);
+    return { kind: 'created' };
+  } catch (error) {
+    if (error instanceof BffError && error.status === 409) return { kind: 'exists' };
     throw error;
   }
 }
