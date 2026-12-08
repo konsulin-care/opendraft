@@ -26,8 +26,11 @@ function sameLogin(a: string, b: string): boolean {
  * Decide whether an actor may record a decision on a thread.
  *
  * Suggestions accept/reject need push access, except that a suggestion's own
- * author may withdraw it by recording `rejected`. Comments resolve/reopen for
- * the thread author or an actor with push access.
+ * author may withdraw it by recording `rejected`. `withdrawn` and `addressed`
+ * only apply to suggestions: withdrawn is author-only, addressed needs push
+ * access. `retracted` is not a thread decision here and is always refused;
+ * the fold handles it against the targeted item's author. Comments
+ * resolve/reopen for the thread author or an actor with push access.
  *
  * @param actor GitHub login and push access of the actor.
  * @param thread Author and kind of the thread being decided.
@@ -47,6 +50,12 @@ export function canDecide(
     }
     if (decision === 'rejected') {
       return actor.canPush || isAuthor;
+    }
+    if (decision === 'withdrawn') {
+      return isAuthor;
+    }
+    if (decision === 'addressed') {
+      return actor.canPush;
     }
     return false;
   }

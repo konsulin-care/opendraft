@@ -39,6 +39,29 @@ describe('canDecide', () => {
     expect(canDecide(pushActor, comment, 'accepted')).toBe(false);
     expect(canDecide(pushActor, comment, 'rejected')).toBe(false);
   });
+});
+
+describe('canDecide lifecycle decisions', () => {
+  it('allows withdrawn only to the suggestion author and never on comments', () => {
+    expect(canDecide(plainActor, suggestion, 'withdrawn')).toBe(true);
+    expect(canDecide({ login: 'sari', canPush: false }, suggestion, 'withdrawn')).toBe(false);
+    expect(canDecide(pushActor, suggestion, 'withdrawn')).toBe(false);
+    expect(canDecide(plainActor, comment, 'withdrawn')).toBe(false);
+    expect(canDecide(pushActor, comment, 'withdrawn')).toBe(false);
+  });
+
+  it('allows addressed on a suggestion only with push access', () => {
+    expect(canDecide(pushActor, suggestion, 'addressed')).toBe(true);
+    expect(canDecide(plainActor, suggestion, 'addressed')).toBe(false);
+    expect(canDecide({ login: 'sari', canPush: false }, suggestion, 'addressed')).toBe(false);
+    expect(canDecide(pushActor, comment, 'addressed')).toBe(false);
+  });
+
+  it('never decides retracted at the thread level', () => {
+    expect(canDecide(plainActor, suggestion, 'retracted')).toBe(false);
+    expect(canDecide(pushActor, suggestion, 'retracted')).toBe(false);
+    expect(canDecide(plainActor, comment, 'retracted')).toBe(false);
+  });
 
   it('compares logins case-insensitively', () => {
     expect(canDecide({ login: 'Budi', canPush: false }, suggestion, 'rejected')).toBe(true);
