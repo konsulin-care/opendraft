@@ -1,4 +1,5 @@
 import type { ReviewDecision } from './session-io';
+import type { ThreadDecider } from './threads';
 
 /** Actor asking to record a decision. */
 export interface PolicyActor {
@@ -54,4 +55,35 @@ export function canDecide(
     return actor.canPush || isAuthor;
   }
   return false;
+}
+
+/**
+ * Build a thread decider from the viewer's identity and push access.
+ *
+ * Push-gated decisions are authorized when the session is trusted (absent
+ * origin), or when it is a draft session owned by the viewer and the viewer
+ * can push. Author-based rules apply identically in every origin.
+ *
+ * @param viewer GitHub login and push access of the current viewer.
+ * @returns A decider suitable for `foldThreads`.
+ */
+export function authorityDecider(viewer: PolicyActor): ThreadDecider {
+  return (actor, thread, decision, origin) => {
+    const pushGrant =
+      origin === undefined ||
+      origin === 'trusted' ||
+      (origin === 'draft' &&
+        sameLogin(actor, viewer.login) &&
+        viewer.canPush);
+    const authorOnly = canDecide(
+      { login: actor, canPush: false },
+      thread,
+      decision,
+    );
+    if (authorOnly) return true;
+    return (
+      pushGrant &&
+      canDecide({ login: actor, canPush: true }, thread, decision)
+    );
+  };
 }

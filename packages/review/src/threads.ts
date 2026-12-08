@@ -7,10 +7,15 @@ import type {
   ThreadItem,
 } from './session-io';
 
+/** Where a session file came from: trusted, pending, or a local draft. */
+export type SessionOrigin = 'trusted' | 'pending' | 'draft';
+
 /** One session file and the path it was read from. */
 export interface FoldSession {
   path: string;
   session: ReviewSession;
+  /** Origin of the session; absent means trusted. */
+  origin?: SessionOrigin;
 }
 
 /** Kind of a review thread, derived from the presence of `replace`. */
@@ -31,6 +36,8 @@ export interface ThreadReply {
   at: string;
   /** `true` when the decision changed the thread state. */
   applied: boolean;
+  /** `true` when only a missing push grant prevented the decision. */
+  pending?: boolean;
 }
 
 /** A thread folded from all review sessions of a manuscript. */
@@ -71,8 +78,9 @@ export interface FoldResult {
  */
 export type ThreadDecider = (
   actor: string,
-  thread: Thread,
+  thread: Pick<Thread, 'author' | 'kind'>,
   decision: ReviewDecision,
+  origin?: SessionOrigin,
 ) => boolean;
 
 interface Located {
@@ -81,6 +89,7 @@ interface Located {
   index: number;
   author: string;
   base: string;
+  origin?: SessionOrigin;
 }
 
 interface FoldContext {
@@ -110,6 +119,7 @@ function locate(sessions: readonly FoldSession[]): Located[] {
         index,
         author,
         base: entry.session.base,
+        origin: entry.origin,
       });
     });
   }
@@ -204,11 +214,13 @@ function toReply(
   response: ResponseItem,
   located: Located,
   applied: boolean,
+  pending: boolean,
 ): ThreadReply {
   const reply: ThreadReply = {
     author: located.author,
     at: response.at,
     applied,
+    pending,
   };
   if (response.comment !== undefined) reply.comment = response.comment;
   if (response.decision !== undefined) reply.decision = response.decision;
@@ -230,12 +242,18 @@ function applyResponse(
   }
   const allowed =
     response.decision !== undefined &&
-    context.canDecide(located.author, thread, response.decision);
+    context.canDecide(
+      located.author,
+      thread,
+      response.decision,
+      located.origin,
+    );
   const applied =
     response.decision !== undefined
       ? applyDecision(thread, response.decision, response.commit, allowed)
       : false;
-  thread.replies.push(toReply(response, located, applied));
+  const pending = response.decision !== undefined && !allowed;
+  thread.replies.push(toReply(response, located, applied, pending));
 }
 
 /**
