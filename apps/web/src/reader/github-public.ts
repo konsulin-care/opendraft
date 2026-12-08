@@ -24,13 +24,30 @@ export class NotFoundError extends Error {
 
 /** Raised when the GitHub anonymous rate limit is exhausted (403/429). */
 export class RateLimitedError extends Error {
+  /** Moment the rate limit resets, parsed from `x-ratelimit-reset`. */
+  resetAt?: Date;
+
   /**
    * @param message - Human readable description of the rate limit failure.
+   * @param resetAt - Optional moment the rate limit resets.
    */
-  constructor(message = 'rate limited') {
+  constructor(message = 'rate limited', resetAt?: Date) {
     super(message);
     this.name = 'RateLimitedError';
+    this.resetAt = resetAt;
   }
+}
+
+/**
+ * Parse the `x-ratelimit-reset` header (epoch seconds) into a Date.
+ *
+ * @param value - Raw header value, or null when absent.
+ * @returns The reset moment, or undefined when the header is missing/invalid.
+ */
+function parseResetAt(value: string | null): Date | undefined {
+  if (value === null) return undefined;
+  const seconds = Number(value);
+  return Number.isFinite(seconds) ? new Date(seconds * 1000) : undefined;
 }
 
 /** A resolved commit: its SHA plus the SHA of its root tree. */
@@ -68,8 +85,9 @@ export interface PublicSnapshot {
 function assertOk(response: Response): void {
   if (response.status === 404) throw new NotFoundError();
   const rateLimitRemaining = response.headers.get('x-ratelimit-remaining');
-  if ((response.status === 403 || response.status === 429) && rateLimitRemaining === '0') {
-    throw new RateLimitedError();
+  if (response.status === 429 || (response.status === 403 && rateLimitRemaining === '0')) {
+    const resetAt = parseResetAt(response.headers.get('x-ratelimit-reset'));
+    throw new RateLimitedError(undefined, resetAt);
   }
   if (!response.ok) {
     throw new Error(`GitHub request failed with status ${response.status}`);

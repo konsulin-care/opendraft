@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectDiscovery } from '@opendraft/manuscript';
 import type { BffSession } from '../github/bff-client';
-import { createPullRequest, forkRepo, loginUrl } from '../github/bff-client';
+import { createPullRequest, forkRepo } from '../github/bff-client';
 import { ManuscriptView } from '../components/ManuscriptView';
 import type { ReviewSaveDeps } from '../review/save-review';
 import { createTransientReviewDeps } from '../review/temp-clone';
@@ -11,8 +11,8 @@ import { ManuscriptIndex } from './ManuscriptIndex';
 import { NonCompliantNotice } from './NonCompliantNotice';
 import type { ConvertResult } from './convert';
 import type { LoadedRepo } from './load-repo';
-import { NotFoundError, RateLimitedError } from './github-public';
 import { clearIntent } from './intent-url';
+import { ReaderLoadError } from './ReaderLoadError';
 import { READER_COPY } from './reader-copy';
 import { ReaderLoading } from './ReaderLoading';
 import { ReaderUpdateBanner } from './ReaderUpdateBanner';
@@ -145,30 +145,6 @@ function readerReviewSaveDeps(
   };
 }
 
-/** Render the rate-limit, not-found or generic load error. */
-function LoadError({ error, returnTo }: { error: unknown; returnTo: string }) {
-  if (error instanceof RateLimitedError) {
-    return (
-      <section className="flex flex-col gap-2 rounded-md border border-outline p-4">
-        <p className="text-sm text-black">
-          GitHub rate limit reached. Sign in for higher limits.
-        </p>
-        <a href={loginUrl(returnTo)} className="text-sm font-medium text-inline-code underline">
-          Sign in for higher limits
-        </a>
-      </section>
-    );
-  }
-  if (error instanceof NotFoundError) {
-    return <p className="text-sm text-black">Repository not found or private.</p>;
-  }
-  return (
-    <p role="alert" className="text-sm text-error">
-      {error instanceof Error ? error.message : String(error)}
-    </p>
-  );
-}
-
 interface OpenDraftContentProps {
   route: ReaderRoute;
   state: ReaderState;
@@ -234,7 +210,7 @@ function PlainRepositoryContent({
   canWrite: boolean;
 }) {
   if (discoveryError !== null) {
-    return <LoadError error={discoveryError} returnTo={readerPath(route)} />;
+    return <ReaderLoadError error={discoveryError} returnTo={readerPath(route)} />;
   }
   if (discovery === null) return <p className="text-sm text-black">{READER_COPY.discovering}</p>;
   return (
@@ -267,7 +243,7 @@ export function ReaderContent({
       />
     );
   }
-  if (error !== null) return <LoadError error={error} returnTo={readerPath(route)} />;
+  if (error !== null) return <ReaderLoadError error={error} returnTo={readerPath(route)} />;
   if (repo === null) return null;
   const banner = state.updateAvailable === null
     ? null

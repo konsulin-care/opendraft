@@ -26,14 +26,6 @@ const TREE: { tree: TreeEntry[] } = {
   ],
 };
 
-/**
- * Build a minimal fetch Response double.
- *
- * @param body - JSON body returned by `json()`.
- * @param status - HTTP status.
- * @param headers - Optional response headers.
- * @returns The response double.
- */
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return {
     ok: status >= 200 && status < 300,
@@ -43,13 +35,6 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
   } as unknown as Response;
 }
 
-/**
- * Build a minimal text fetch Response double.
- *
- * @param text - Body returned by `text()`.
- * @param status - HTTP status.
- * @returns The response double.
- */
 function textResponse(text: string, status = 200): Response {
   return {
     ok: status >= 200 && status < 300,
@@ -72,12 +57,6 @@ interface ManualBlobFetch {
   maxInFlight: () => number;
 }
 
-/**
- * Build a fetch double that holds blob requests open until resolved manually.
- *
- * @param entries - Tree entries returned by the trees API.
- * @returns The fetch double plus its pending queue and in-flight tracker.
- */
 function createManualBlobFetch(entries: TreeEntry[]): ManualBlobFetch {
   const pending: PendingBlob[] = [];
   let inFlight = 0;
@@ -100,13 +79,6 @@ function createManualBlobFetch(entries: TreeEntry[]): ManualBlobFetch {
   return { fetchFn, pending, maxInFlight: () => maxInFlight };
 }
 
-/**
- * Resolve pending blob requests until the snapshot promise settles.
- *
- * @param pending - Queue of blob requests awaiting resolution.
- * @param promise - Snapshot promise that settles once all work is done.
- * @returns A promise resolved after the snapshot promise settles.
- */
 async function drainUntilSettled(pending: PendingBlob[], promise: Promise<unknown>): Promise<void> {
   let settled = false;
   promise.finally(() => {
@@ -119,11 +91,6 @@ async function drainUntilSettled(pending: PendingBlob[], promise: Promise<unknow
   }
 }
 
-/**
- * Build a fetch double that answers tree and eligible blob requests.
- *
- * @returns A fetch double serving the shared fixture tree and blobs.
- */
 function snapshotFetch(): ReturnType<typeof vi.fn> {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -273,9 +240,29 @@ describe('GitHub error mapping', () => {
     ).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it('throws RateLimitedError for a 403 with an exhausted rate limit', async () => {
+  it('throws RateLimitedError carrying resetAt for a 403 with an exhausted rate limit', async () => {
+    const reset = 1_700_000_000;
     const fetchFn = vi.fn(async () =>
-      jsonResponse({ message: 'API rate limit exceeded' }, 403, { 'x-ratelimit-remaining': '0' }),
+      jsonResponse({ message: 'API rate limit exceeded' }, 403, {
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(reset),
+      }),
+    );
+
+    const error = await resolveCommit(
+      OWNER,
+      REPO,
+      'HEAD',
+      fetchFn as unknown as typeof fetch,
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(RateLimitedError);
+    expect((error as RateLimitedError).resetAt).toEqual(new Date(reset * 1000));
+  });
+
+  it('throws RateLimitedError for a 429 with an exhausted rate limit', async () => {
+    const fetchFn = vi.fn(async () =>
+      jsonResponse({ message: 'Too many requests' }, 429, { 'x-ratelimit-remaining': '0' }),
     );
 
     await expect(
@@ -283,9 +270,9 @@ describe('GitHub error mapping', () => {
     ).rejects.toBeInstanceOf(RateLimitedError);
   });
 
-  it('throws RateLimitedError for a 429 with an exhausted rate limit', async () => {
+  it('throws RateLimitedError for a 429 without rate limit headers', async () => {
     const fetchFn = vi.fn(async () =>
-      jsonResponse({ message: 'Too many requests' }, 429, { 'x-ratelimit-remaining': '0' }),
+      jsonResponse({ message: 'Too many requests' }, 429),
     );
 
     await expect(
