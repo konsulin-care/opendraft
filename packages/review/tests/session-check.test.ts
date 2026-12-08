@@ -33,7 +33,38 @@ function sessionWith(
   };
 }
 
-describe('checkSession', () => {
+/**
+ * Build a session with one thread and one identified reply.
+ *
+ * @param threadId - Thread id to use.
+ * @param replyId - Reply id to use.
+ * @returns A session ready for checking.
+ */
+function threadAndReply(threadId: string, replyId: string): ReviewSession {
+  const session = sessionWith(threadId);
+  session.items.push({
+    re: threadId,
+    id: replyId,
+    comment: 'Agreed.',
+    at: '2026-11-27T10:20:00Z',
+  });
+  return session;
+}
+
+describe('checkSession ids', () => {
+  it('reports a reply id not prefixed with the file login', () => {
+    const errors = checkSession(PATH, threadAndReply('budi-7k2f', 'ada-8m3x'));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('ada-8m3x');
+    expect(errors[0]).toContain('budi');
+  });
+
+  it('accepts reply ids prefixed with the file login', () => {
+    expect(
+      checkSession(PATH, threadAndReply('budi-7k2f', 'budi-8m3x')),
+    ).toEqual([]);
+  });
+
   it('reports a thread id not prefixed with the file login', () => {
     const errors = checkSession(PATH, sessionWith('ada-7k2f'));
     expect(errors).toHaveLength(1);
@@ -50,7 +81,9 @@ describe('checkSession', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('notes.yml');
   });
+});
 
+describe('checkSession offsets', () => {
   it('reports start greater than end', () => {
     const errors = checkSession(
       PATH,
@@ -82,8 +115,7 @@ describe('checkSession', () => {
 
 describe('checkManuscriptIds', () => {
   it('reports a thread id defined in two session files, naming both paths', () => {
-    const other =
-      'manuscripts/paper/_review/20261128-090000-budi.yml';
+    const other = 'manuscripts/paper/_review/20261128-090000-budi.yml';
     const errors = checkManuscriptIds([
       { path: PATH, session: sessionWith('budi-7k2f') },
       { path: other, session: sessionWith('budi-7k2f') },
@@ -91,6 +123,18 @@ describe('checkManuscriptIds', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain(PATH);
     expect(errors[0]).toContain('20261128-090000-budi.yml');
+    expect(errors[0]).toContain('budi-7k2f');
+  });
+
+  it('reports an id reused between a thread and a reply across sessions', () => {
+    const other = 'manuscripts/paper/_review/20261128-090000-ada.yml';
+    const errors = checkManuscriptIds([
+      { path: PATH, session: sessionWith('budi-7k2f') },
+      { path: other, session: threadAndReply('ada-9x1q', 'budi-7k2f') },
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(PATH);
+    expect(errors[0]).toContain('20261128-090000-ada.yml');
     expect(errors[0]).toContain('budi-7k2f');
   });
 

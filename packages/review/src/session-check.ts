@@ -12,11 +12,25 @@ export interface SessionFileEntry {
 /**
  * Narrow a review item to a thread definition.
  *
+ * Responses carry `re` and may also carry an `id`, so the discriminator is the
+ * absence of `re` rather than the presence of `id`.
+ *
  * @param item - Thread or response item.
  * @returns `true` when the item defines a thread.
  */
 function isThreadItem(item: ReviewItem): item is ThreadItem {
-  return typeof (item as ThreadItem).id === 'string';
+  return typeof (item as { re?: unknown }).re !== 'string';
+}
+
+/**
+ * Read the optional id of a thread or identified response.
+ *
+ * @param item - Thread or response item.
+ * @returns The id, or `undefined` when the item has none.
+ */
+function itemId(item: ReviewItem): string | undefined {
+  const id = (item as { id?: unknown }).id;
+  return typeof id === 'string' ? id : undefined;
 }
 
 /**
@@ -32,9 +46,9 @@ function codePointLength(text: string): number {
 /**
  * Validate one session file against the manuscript conventions.
  *
- * Checks that the file name parses, that thread ids carry the author's login
- * prefix, that offsets are ordered and that an explicit quote matches the
- * offsets it claims to cover.
+ * Checks that the file name parses, that thread and reply ids carry the
+ * author's login prefix, that offsets are ordered and that an explicit quote
+ * matches the offsets it claims to cover.
  *
  * @param path - Repository-relative path of the session file.
  * @param session - Parsed session to validate.
@@ -48,12 +62,17 @@ export function checkSession(path: string, session: ReviewSession): string[] {
   }
   const login = fileName?.login;
   session.items.forEach((item, index) => {
-    if (!isThreadItem(item)) {
+    const id = itemId(item);
+    if (id === undefined) {
       return;
     }
-    const label = `${path}: item ${index} (${item.id})`;
-    if (login !== undefined && !item.id.startsWith(`${login}-`)) {
-      errors.push(`${label}: thread id must start with "${login}-"`);
+    const label = `${path}: item ${index} (${id})`;
+    const kind = isThreadItem(item) ? 'thread' : 'reply';
+    if (login !== undefined && !id.startsWith(`${login}-`)) {
+      errors.push(`${label}: ${kind} id must start with "${login}-"`);
+    }
+    if (!isThreadItem(item)) {
+      return;
     }
     if (item.start !== undefined && item.end !== undefined) {
       if (item.start > item.end) {
@@ -74,7 +93,8 @@ export function checkSession(path: string, session: ReviewSession): string[] {
 }
 
 /**
- * Detect thread ids defined more than once across a manuscript's sessions.
+ * Detect thread and reply ids defined more than once across a manuscript's
+ * sessions. Thread roots and identified replies share one id space.
  *
  * @param sessions - Session files of one manuscript.
  * @returns Empty when ids are unique, otherwise one message per repeat.
@@ -86,16 +106,15 @@ export function checkManuscriptIds(
   const seen = new Map<string, string>();
   for (const entry of sessions) {
     for (const item of entry.session.items) {
-      if (!isThreadItem(item)) {
+      const id = itemId(item);
+      if (id === undefined) {
         continue;
       }
-      const previous = seen.get(item.id);
+      const previous = seen.get(id);
       if (previous === undefined) {
-        seen.set(item.id, entry.path);
+        seen.set(id, entry.path);
       } else {
-        errors.push(
-          `thread id ${item.id} defined in both ${previous} and ${entry.path}`,
-        );
+        errors.push(`id ${id} defined in both ${previous} and ${entry.path}`);
       }
     }
   }
