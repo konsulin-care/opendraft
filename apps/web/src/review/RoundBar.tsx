@@ -17,6 +17,7 @@ import { BulkActions } from './BulkActions';
 import { useOptionalReviewContext } from './review-context';
 import { ReadinessPanel } from './ReadinessPanel';
 import { RequestReviewDialog } from './RequestReviewDialog';
+import { TranscribeControl } from './TranscribeControl';
 
 const BAR = 'flex flex-col gap-2';
 const BUTTON =
@@ -59,6 +60,11 @@ export function RoundBar(): ReactNode {
         threads={review.threads}
         rounds={review.rounds}
         onDecide={review.stageDecision}
+      />
+      <TranscribeControl
+        from={review.sessionMeta.from}
+        unsavedCount={review.unsavedCount}
+        onStage={(from) => review.setSessionMeta({ from })}
       />
       <div className="flex items-center justify-end gap-2">
         <button type="button" className={BUTTON} onClick={() => setOpen(true)}>
