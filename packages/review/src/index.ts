@@ -33,6 +33,8 @@ export {
   parseSession,
   serializeSession,
 } from './session-io';
+export { foldRounds } from './rounds';
+export type { ReviewRound } from './rounds';
 export { foldThreads } from './threads';
 export type {
   FoldResult,
