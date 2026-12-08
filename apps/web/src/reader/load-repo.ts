@@ -3,6 +3,7 @@
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { MemoryWorkspace, readOnlyWorkspace } from '@opendraft/workspace';
 import { parse } from 'yaml';
+import { defaultBlobCache } from './blob-cache';
 import { loadPublicSnapshot as loadGithubPublicSnapshot, NotFoundError } from './github-public';
 import type { PublicSnapshot, ResolvedCommit } from './github-public';
 import type { SaveSnapshotOptions } from './reader-cache';
@@ -159,7 +160,7 @@ export function loadPublicSnapshotAtCommit(
   ref: string | undefined,
   commit: ResolvedCommit,
 ): Promise<PublicSnapshot> {
-  return loadGithubPublicSnapshot(owner, repo, ref, fetch, { commit });
+  return loadGithubPublicSnapshot(owner, repo, ref, fetch, { commit, blobs: defaultBlobCache });
 }
 
 /** Store the latest-SHA pointer when the cache dependency supports it. */

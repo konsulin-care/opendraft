@@ -6,6 +6,8 @@
  * token is ever involved.
  */
 
+import type { BlobCacheAdapter } from './blob-cache';
+
 const GITHUB_API = 'https://api.github.com';
 const GITHUB_RAW = 'https://raw.githubusercontent.com';
 const API_ACCEPT = 'application/vnd.github+json';
@@ -64,6 +66,8 @@ export interface TreeEntry {
   type: string;
   /** Repository-relative path. */
   path: string;
+  /** Git object SHA; the blob SHA for `blob` entries. */
+  sha: string;
   /** Blob size in bytes; 0 for trees. */
   size: number;
 }
@@ -183,6 +187,8 @@ export interface LoadPublicSnapshotOptions {
   commit?: ResolvedCommit;
   /** Maximum number of concurrent blob downloads; defaults to 6. */
   concurrency?: number;
+  /** Content-addressed cache; cached blob SHAs skip the raw download. */
+  blobs?: BlobCacheAdapter;
 }
 
 /** Default number of concurrent blob downloads. */
@@ -194,7 +200,8 @@ const DEFAULT_CONCURRENCY = 6;
  * Only `opendraft.yml` and `manuscripts/**` blobs up to 1 MB are downloaded.
  * The ref is resolved to a SHA first so every blob pins to the same commit.
  * Eligible blobs are downloaded through a bounded worker pool; the first error
- * rejects the whole call. Files are returned in tree order.
+ * rejects the whole call. When a blob cache is supplied, cached blob SHAs are
+ * reused and fresh downloads are stored. Files are returned in tree order.
  *
  * @param owner - Repository owner login.
  * @param repo - Repository name.
@@ -226,9 +233,17 @@ export async function loadPublicSnapshot(
     while (cursor < eligible.length) {
       const index = cursor++;
       const entry = eligible[index];
+      const cached = options.blobs ? await options.blobs.get(entry.sha) : null;
+      if (cached !== null) {
+        contents[index] = cached;
+        continue;
+      }
+
       const response = await fetchFn(rawUrl(owner, repo, commit.sha, entry.path));
       assertOk(response);
-      contents[index] = await response.text();
+      const text = await response.text();
+      contents[index] = text;
+      if (options.blobs) await options.blobs.set(entry.sha, text);
     }
   };
 

@@ -17,12 +17,12 @@ const COMMIT = { sha: SHA, commit: { tree: { sha: TREE_SHA } } };
 
 const TREE: { tree: TreeEntry[] } = {
   tree: [
-    { type: 'blob', path: 'opendraft.yml', size: 12 },
-    { type: 'blob', path: 'manuscripts/chapter one.qmd', size: 20 },
-    { type: 'tree', path: 'manuscripts/sub', size: 0 },
-    { type: 'blob', path: 'manuscripts/sub/notes.md', size: 5 },
-    { type: 'blob', path: 'manuscripts/huge.qmd', size: 1_000_001 },
-    { type: 'blob', path: 'README.md', size: 8 },
+    { type: 'blob', path: 'opendraft.yml', sha: 'sha-opendraft', size: 12 },
+    { type: 'blob', path: 'manuscripts/chapter one.qmd', sha: 'sha-chapter', size: 20 },
+    { type: 'tree', path: 'manuscripts/sub', sha: 'sha-sub-tree', size: 0 },
+    { type: 'blob', path: 'manuscripts/sub/notes.md', sha: 'sha-notes', size: 5 },
+    { type: 'blob', path: 'manuscripts/huge.qmd', sha: 'sha-huge', size: 1_000_001 },
+    { type: 'blob', path: 'README.md', sha: 'sha-readme', size: 8 },
   ],
 };
 
@@ -190,7 +190,7 @@ describe('loadPublicSnapshot', () => {
 describe('loadPublicSnapshot concurrency', () => {
   it('never has more than 6 blob requests in flight and returns the eligible files', async () => {
     const entries: TreeEntry[] = Array.from({ length: 20 }, (_, index) => ({
-      type: 'blob', path: `manuscripts/file-${index}.qmd`, size: 1,
+      type: 'blob', path: `manuscripts/file-${index}.qmd`, sha: `sha-file-${index}`, size: 1,
     }));
     const { fetchFn, pending, maxInFlight } = createManualBlobFetch(entries);
     const promise = loadPublicSnapshot(OWNER, REPO, SHA, fetchFn as unknown as typeof fetch, {
