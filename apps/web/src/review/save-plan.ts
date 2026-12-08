@@ -9,18 +9,19 @@
 
 import {
   applyAccepted,
-  newItemId,
   REVIEW_SCHEMA_ID,
   serializeSession,
   sessionFilePath,
 } from '@opendraft/review';
 import type {
+  ResponseRevision,
   ReviewDecision,
-  ReviewItem,
   ReviewSession,
   Thread,
   ThreadItem,
 } from '@opendraft/review';
+
+import { buildItems } from './save-plan-items';
 
 /** Current anchor of a thread in the text being saved. */
 export interface CurrentAnchor {
@@ -38,10 +39,14 @@ export interface CurrentAnchor {
 export interface PlanReviewDraft {
   /** New threads created in the draft; ids are assigned on save. */
   items?: readonly (Omit<ThreadItem, 'id'> & { id?: string })[];
-  /** Replies to existing threads; the save stamps their time. */
-  replies?: readonly { re: string; comment?: string; at?: string }[];
+  /** Replies to existing threads; the save stamps their time and keeps their ids. */
+  replies?: readonly { re: string; id?: string; comment?: string; at?: string }[];
   /** Staged decisions on existing threads. */
   decisions?: readonly { threadId: string; decision: ReviewDecision; at?: string }[];
+  /** Staged revisions of items authored by the saving user. */
+  revisions?: readonly { targetId: string; revise: ResponseRevision; at?: string }[];
+  /** Staged retractions of items authored by the saving user. */
+  retractions?: readonly { targetId: string; at?: string }[];
 }
 
 /** Input of {@link planReviewSave}. */
@@ -111,15 +116,6 @@ interface ResolvedSuggestion {
   end: number;
   exact: string;
   replace: string;
-}
-
-/** Keep the last decision staged per thread. */
-function latestDecisions(
-  decisions: readonly { threadId: string; decision: ReviewDecision }[],
-): Map<string, ReviewDecision> {
-  const latest = new Map<string, ReviewDecision>();
-  for (const entry of decisions) latest.set(entry.threadId, entry.decision);
-  return latest;
 }
 
 /** Turn a staged acceptance into a concrete splice target. */
@@ -192,35 +188,6 @@ function spliceAccepted(
     };
   }
   return { textChanges };
-}
-
-/** Build the session items, assigning ids to new threads. */
-function buildItems(input: PlanReviewSaveInput): {
-  items: ReviewItem[];
-  acceptedIds: Set<string>;
-} {
-  const taken = new Set(input.takenIds);
-  const random = input.random ?? Math.random;
-  const items: ReviewItem[] = (input.draft.items ?? []).map((item) => {
-    const id = item.id ?? newItemId(input.login, random, taken);
-    taken.add(id);
-    return { ...item, id } as ThreadItem;
-  });
-  const at = input.now.toISOString().replace(/\.\d{3}Z$/, 'Z');
-  for (const reply of input.draft.replies ?? []) {
-    items.push({
-      re: reply.re,
-      ...(reply.comment !== undefined ? { comment: reply.comment } : {}),
-      at,
-    });
-  }
-  const latest = latestDecisions(input.draft.decisions ?? []);
-  const acceptedIds = new Set<string>();
-  for (const [threadId, decision] of latest) {
-    if (decision === 'accepted') acceptedIds.add(threadId);
-    items.push({ re: threadId, decision, at });
-  }
-  return { items, acceptedIds };
 }
 
 /** Collect the accepted suggestions that are still applyable. */
