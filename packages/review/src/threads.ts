@@ -6,12 +6,12 @@ import {
 } from './revise';
 import type { ThreadRevision } from './revise';
 import { parseSessionFileName } from './session-file';
+import { threadAttribution, toThread } from './thread-attribution';
 import type {
   ReviewDecision,
   ReviewItem,
   ReviewSession,
   ResponseItem,
-  ThreadItem,
 } from './session-io';
 
 /** Where a session file came from: trusted, pending, or a local draft. */
@@ -64,6 +64,8 @@ export interface Thread {
   id: string;
   /** GitHub login of the thread author. */
   author: string;
+  /** Person whose transcribed feedback defined the thread, when not the author. */
+  from?: string;
   kind: ThreadKind;
   file?: string;
   start?: number;
@@ -113,6 +115,7 @@ interface Located {
   path: string;
   index: number;
   author: string;
+  from?: string;
   base: string;
   origin?: SessionOrigin;
 }
@@ -143,38 +146,13 @@ function locate(sessions: readonly FoldSession[]): Located[] {
         path: entry.path,
         index,
         author,
+        from: threadAttribution(entry.session),
         base: entry.session.base,
         origin: entry.origin,
       });
     });
   }
   return located.sort(compareLocated);
-}
-
-function copyAnchor(thread: Thread, item: ThreadItem): void {
-  if (item.file !== undefined) thread.file = item.file;
-  if (item.start !== undefined) thread.start = item.start;
-  if (item.end !== undefined) thread.end = item.end;
-  if (item.exact !== undefined) thread.exact = item.exact;
-  if (item.prefix !== undefined) thread.prefix = item.prefix;
-  if (item.suffix !== undefined) thread.suffix = item.suffix;
-  if (item.comment !== undefined) thread.comment = item.comment;
-  if (item.replace !== undefined) thread.replace = item.replace;
-}
-
-function toThread(item: ThreadItem, located: Located): Thread {
-  const thread: Thread = {
-    id: item.id,
-    author: located.author,
-    kind: item.replace !== undefined ? 'suggestion' : 'comment',
-    base: item.base ?? located.base,
-    at: item.at,
-    state: 'open',
-    revisions: [],
-    replies: [],
-  };
-  copyAnchor(thread, item);
-  return thread;
 }
 
 function collectThreads(located: readonly Located[]): FoldContext {

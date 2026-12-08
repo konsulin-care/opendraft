@@ -15,10 +15,19 @@ const allowAll: ThreadDecider = () => true;
  * Build a session with the given items.
  *
  * @param items - Review items of the session.
+ * @param from - Person whose transcribed feedback the session records.
  * @returns A schema-valid review session.
  */
-function session(items: ReviewSession['items']): ReviewSession {
-  return { schema: 'opendraft/review@1', base: BASE, items };
+function session(
+  items: ReviewSession['items'],
+  from?: string,
+): ReviewSession {
+  return {
+    schema: 'opendraft/review@1',
+    base: BASE,
+    ...(from !== undefined ? { from } : {}),
+    items,
+  };
 }
 
 describe('foldThreads comment lifecycle', () => {
@@ -180,5 +189,47 @@ describe('foldThreads base resolution', () => {
       override,
       BASE,
     ]);
+  });
+});
+
+describe('foldThreads feedback attribution', () => {
+  it('attributes a thread to the from of the session that defined it', () => {
+    const path = 'manuscripts/x/_review/20260101-000000-budi.yml';
+    const sessions: FoldSession[] = [
+      {
+        path,
+        session: session(
+          [
+            {
+              id: 'budi-7',
+              comment: 'Please clarify',
+              at: '2026-01-01T09:00:00Z',
+            },
+          ],
+          'Dr. Sari',
+        ),
+      },
+    ];
+
+    const result = foldThreads(sessions, allowAll);
+
+    expect(result.threads[0]?.from).toBe('Dr. Sari');
+    expect(result.threads[0]?.author).toBe('budi');
+  });
+
+  it('leaves from undefined for threads from sessions without from', () => {
+    const path = 'manuscripts/x/_review/20260101-000000-budi.yml';
+    const sessions: FoldSession[] = [
+      {
+        path,
+        session: session([
+          { id: 'budi-8', comment: 'Please clarify', at: '2026-01-01T09:00:00Z' },
+        ]),
+      },
+    ];
+
+    const result = foldThreads(sessions, allowAll);
+
+    expect(result.threads[0]?.from).toBeUndefined();
   });
 });
