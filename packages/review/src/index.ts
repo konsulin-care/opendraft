@@ -23,7 +23,7 @@ export type {
   ApplyResult,
   ApplySuccess,
 } from './apply';
-export { openThreadCount, threadsForProposal } from './proposal';
+export { openThreadCount, pendingDecisionCount, threadsForProposal } from './proposal';
 export { preCommitReview } from './precommit';
 export type { PreCommitChange, PreCommitResult } from './precommit';
 export type { SessionFileEntry } from './session-check';

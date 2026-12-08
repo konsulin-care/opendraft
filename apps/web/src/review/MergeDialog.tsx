@@ -9,7 +9,7 @@
 
 import { useState } from 'react';
 
-import { openThreadCount, threadsForProposal } from '@opendraft/review';
+import { openThreadCount, pendingDecisionCount, threadsForProposal } from '@opendraft/review';
 import type { Thread } from '@opendraft/review';
 
 import { mergePull } from '../github/bff-review';
@@ -68,12 +68,28 @@ export function proposalOpenThreads(
   return openThreadCount(threadsForProposal(threads, new Set(commitShas)));
 }
 
+/**
+ * Count the pending decisions that belong to the proposal.
+ *
+ * @param threads - Threads folded from the manuscript's review sessions.
+ * @param commitShas - Commit SHAs that make up the proposal.
+ * @returns Number of pending replies on threads whose base is a proposal commit.
+ */
+export function proposalPendingDecisions(
+  threads: readonly Thread[],
+  commitShas: readonly string[],
+): number {
+  return pendingDecisionCount(threadsForProposal(threads, new Set(commitShas)));
+}
+
 /** Props for {@link MergeDialogContent}. */
 interface MergeDialogContentProps {
   /** Proposal being merged. */
   proposal: Proposal;
   /** Number of open threads on the proposal. */
   openThreads: number;
+  /** Number of pending decisions that take effect on merge. */
+  pendingDecisions: number;
   /** Error text shown instead of merging. */
   error: string | null;
 }
@@ -81,10 +97,15 @@ interface MergeDialogContentProps {
 /**
  * Render the title and the message lines of the dialog.
  *
- * @param props - Proposal, open thread count and current error.
+ * @param props - Proposal, open thread count, pending decision count and current error.
  * @returns The header element of the dialog.
  */
-function MergeDialogContent({ proposal, openThreads, error }: MergeDialogContentProps) {
+function MergeDialogContent({
+  proposal,
+  openThreads,
+  pendingDecisions,
+  error,
+}: MergeDialogContentProps) {
   return (
     <>
       <h2 data-testid="merge-dialog-title" className={TITLE}>
@@ -93,6 +114,11 @@ function MergeDialogContent({ proposal, openThreads, error }: MergeDialogContent
       {openThreads > 0 ? (
         <p data-testid="merge-dialog-open-threads" className={WARNING}>
           {`${openThreads} open threads on this proposal`}
+        </p>
+      ) : null}
+      {pendingDecisions > 0 ? (
+        <p data-testid="merge-dialog-pending-decisions" className={WARNING}>
+          {`${pendingDecisions} decisions take effect on merge`}
         </p>
       ) : null}
       {error !== null ? (
@@ -208,6 +234,7 @@ export function MergeDialog({
 }: MergeDialogProps) {
   const { merging, error, merge } = useMerge(owner, repo, proposal, fetchFn);
   const openThreads = proposalOpenThreads(threads, commitShas);
+  const pendingDecisions = proposalPendingDecisions(threads, commitShas);
 
   /** Merge the proposal, then close the dialog when it lands. */
   const handleMerge = async () => {
@@ -222,7 +249,12 @@ export function MergeDialog({
   return (
     <div className={BACKDROP} role="dialog" aria-modal="true" aria-label="Merge proposal">
       <div className={PANEL}>
-        <MergeDialogContent proposal={proposal} openThreads={openThreads} error={error} />
+        <MergeDialogContent
+          proposal={proposal}
+          openThreads={openThreads}
+          pendingDecisions={pendingDecisions}
+          error={error}
+        />
         <MergeDialogActions
           onCancel={onClose}
           onMerge={() => void handleMerge()}

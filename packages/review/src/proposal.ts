@@ -29,3 +29,19 @@ export function threadsForProposal(
 export function openThreadCount(threads: readonly Thread[]): number {
   return threads.filter((thread) => thread.state === 'open').length;
 }
+
+/**
+ * Count the replies whose decision only awaits the merge.
+ *
+ * A push-gated decision made in a pending session is recorded with
+ * `pending: true`; it takes effect once the proposal is merged.
+ *
+ * @param threads - Threads folded from the manuscript's review sessions.
+ * @returns Number of replies across `threads` with `pending` set to true.
+ */
+export function pendingDecisionCount(threads: readonly Thread[]): number {
+  return threads.reduce(
+    (total, thread) => total + thread.replies.filter((reply) => reply.pending === true).length,
+    0,
+  );
+}
