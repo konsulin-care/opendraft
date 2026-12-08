@@ -11,6 +11,8 @@ import type { ReactNode } from 'react';
 
 import type { ReviewRequest } from '@opendraft/review';
 
+import { parseReaderRoute } from '../reader/route';
+import type { ReaderRoute } from '../reader/route';
 import { useOptionalReviewContext } from './review-context';
 import { ReadinessPanel } from './ReadinessPanel';
 import { RequestReviewDialog } from './RequestReviewDialog';
@@ -34,6 +36,11 @@ export function RoundBar(): ReactNode {
     review.setSessionMeta({ request });
   };
   const round = review.rounds[review.rounds.length - 1];
+  const previous = review.rounds[review.rounds.length - 2];
+  const route: ReaderRoute | null =
+    typeof window === 'undefined'
+      ? null
+      : parseReaderRoute(window.location.pathname, window.location.search);
 
   return (
     <div data-testid="round-bar" className={BAR}>
@@ -43,6 +50,8 @@ export function RoundBar(): ReactNode {
           threads={review.threads}
           verdict={review.sessionMeta.verdict}
           onVerdict={(verdict) => review.setSessionMeta({ verdict })}
+          route={route}
+          previousBase={previous?.base}
         />
       )}
       <div className="flex items-center justify-end gap-2">

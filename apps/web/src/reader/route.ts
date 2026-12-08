@@ -153,6 +153,28 @@ function withQuery(
 }
 
 /**
+ * Build the href to open a reader at a route with a base commit to compare against.
+ *
+ * Preserves the owner, repository, ref and manuscript of the route and sets
+ * `since` to the given base commit sha.
+ *
+ * @param route - Route whose repository, ref and manuscript are kept.
+ * @param sha - Base commit sha to compare against.
+ * @returns The reader URL path with its `manuscript` and `since` query.
+ */
+export function readerSinceHref(route: ReaderRoute, sha: string): string {
+  const owner = encodeURIComponent(route.owner);
+  const repo = encodeURIComponent(route.repo);
+  const base = route.ref !== undefined
+    ? `/${owner}/${repo}/tree/${encodeURIComponent(route.ref)}`
+    : `/${owner}/${repo}`;
+  const query = new URLSearchParams();
+  if (route.manuscript !== undefined) query.set('manuscript', route.manuscript);
+  query.set('since', sha);
+  return `${base}?${query.toString()}`;
+}
+
+/**
  * Parse an SPA pathname into a reader route.
  *
  * Accepts `/{owner}/{repo}`, `/{owner}/{repo}/` and

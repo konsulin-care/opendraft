@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseReaderRoute, readerManuscript, readerReview, readerSince } from './route';
+import {
+  parseReaderRoute,
+  readerManuscript,
+  readerReview,
+  readerSince,
+  readerSinceHref,
+} from './route';
 
 describe('parseReaderRoute', () => {
   it('parses a bare owner/repo path with no ref', () => {
@@ -123,6 +129,38 @@ describe('parseReaderRoute since query', () => {
     expect(parseReaderRoute('/o/r', '?since=abc')).toEqual({ owner: 'o', repo: 'r' });
     expect(parseReaderRoute('/o/r', `?since=${'g'.repeat(40)}`)).toEqual({ owner: 'o', repo: 'r' });
     expect(parseReaderRoute('/o/r', '?since=')).toEqual({ owner: 'o', repo: 'r' });
+  });
+});
+
+describe('readerSinceHref', () => {
+  it('builds a reader URL carrying the manuscript and since parameters', () => {
+    const sha = 'c'.repeat(40);
+    expect(readerSinceHref({ owner: 'o', repo: 'r', manuscript: 'alpha' }, sha)).toBe(
+      `/o/r?manuscript=alpha&since=${sha}`,
+    );
+  });
+
+  it('keeps and encodes the tree ref without a manuscript', () => {
+    const sha = 'd'.repeat(40);
+    expect(readerSinceHref({ owner: 'o', repo: 'r', ref: 'feature/x' }, sha)).toBe(
+      `/o/r/tree/feature%2Fx?since=${sha}`,
+    );
+  });
+
+  it('round-trips through parseReaderRoute', () => {
+    const sha = 'e'.repeat(40);
+    const href = readerSinceHref(
+      { owner: 'o', repo: 'r', ref: 'main', manuscript: 'beta one' },
+      sha,
+    );
+    const url = new URL(href, 'https://example.test');
+    expect(parseReaderRoute(url.pathname, url.search)).toEqual({
+      owner: 'o',
+      repo: 'r',
+      ref: 'main',
+      manuscript: 'beta one',
+      since: sha,
+    });
   });
 });
 

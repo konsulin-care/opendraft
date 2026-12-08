@@ -12,6 +12,9 @@ import type { ReactNode } from 'react';
 import { roundReadiness } from '@opendraft/review';
 import type { ReviewRound, ReviewVerdict, Thread } from '@opendraft/review';
 
+import { readerSinceHref } from '../reader/route';
+import type { ReaderRoute } from '../reader/route';
+
 /** Props for {@link ReadinessPanel}. */
 export interface ReadinessPanelProps {
   /** Latest review round to summarize. */
@@ -22,6 +25,10 @@ export interface ReadinessPanelProps {
   verdict?: ReviewVerdict;
   /** Called with the verdict the viewer chooses. */
   onVerdict: (verdict: ReviewVerdict) => void;
+  /** Current reader route, or null outside the reader. */
+  route?: ReaderRoute | null;
+  /** Base commit of the previous round, absent for the first round. */
+  previousBase?: string;
 }
 
 /** Verdict picker options in display order. */
@@ -42,6 +49,7 @@ const PICKER = 'flex items-center gap-2 pt-1';
 const BUTTON =
   'rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100';
 const ACTIVE_BUTTON = `${BUTTON} border-gray-900 bg-gray-900 text-white`;
+const LINK = 'text-xs font-medium text-blue-700 underline hover:text-blue-900';
 
 /**
  * Format the awaiting reviewers for display.
@@ -76,14 +84,25 @@ export function ReadinessPanel({
   threads,
   verdict,
   onVerdict,
+  route,
+  previousBase,
 }: ReadinessPanelProps): ReactNode {
   const readiness = roundReadiness(round, threads);
+  const sinceHref =
+    route !== null && route !== undefined && previousBase !== undefined
+      ? readerSinceHref(route, previousBase)
+      : null;
   return (
     <section data-testid="readiness-panel" className={PANEL}>
       <p className={TITLE}>Round {round.index}</p>
       <p className={FACT}>Requested by {round.author}</p>
       <p className={FACT}>{awaitingLabel(round.awaiting)}</p>
       <p className={FACT}>{openPointsLabel(readiness.openPoints)}</p>
+      {sinceHref !== null && (
+        <a className={LINK} href={sinceHref}>
+          Changes since last round
+        </a>
+      )}
       <div className={BADGES}>
         {readiness.revisionNeeded && (
           <span className={REVISION_BADGE}>Revision needed</span>

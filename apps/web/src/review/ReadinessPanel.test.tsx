@@ -9,6 +9,8 @@ import '@testing-library/jest-dom/vitest';
 
 import type { ReviewRound, Thread } from '@opendraft/review';
 
+import type { ReaderRoute } from '../reader/route';
+
 import { ReadinessPanel } from './ReadinessPanel';
 
 /** Build a round with the fields the panel renders. */
@@ -59,6 +61,54 @@ describe('ReadinessPanel round facts', () => {
     expect(screen.getByText(/Requested by sari/)).toBeInTheDocument();
     expect(screen.getByText(/Awaiting: cara/)).toBeInTheDocument();
     expect(screen.getByText('2 open points')).toBeInTheDocument();
+  });
+});
+
+describe('ReadinessPanel changes since last round', () => {
+  const sha = 'b'.repeat(40);
+  const route: ReaderRoute = { owner: 'o', repo: 'r', manuscript: 'alpha' };
+
+  it('links to the previous round base with the manuscript and since', () => {
+    render(
+      <ReadinessPanel
+        round={round()}
+        threads={[]}
+        onVerdict={vi.fn()}
+        route={route}
+        previousBase={sha}
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: 'Changes since last round' })).toHaveAttribute(
+      'href',
+      `/o/r?manuscript=alpha&since=${sha}`,
+    );
+  });
+
+  it('hides the link in the first round', () => {
+    render(
+      <ReadinessPanel round={round({ index: 1 })} threads={[]} onVerdict={vi.fn()} route={route} />,
+    );
+
+    expect(
+      screen.queryByRole('link', { name: 'Changes since last round' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides the link outside the reader', () => {
+    render(
+      <ReadinessPanel
+        round={round()}
+        threads={[]}
+        onVerdict={vi.fn()}
+        route={null}
+        previousBase={sha}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('link', { name: 'Changes since last round' }),
+    ).not.toBeInTheDocument();
   });
 });
 
