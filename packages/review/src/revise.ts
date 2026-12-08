@@ -66,6 +66,32 @@ function superseded(
 }
 
 /**
+ * Retract a thread root or reply when its author asks for it.
+ *
+ * Only the author of the targeted item may retract it. Retracting sets a flag
+ * on the item rather than changing the folded thread state. A reply retraction
+ * leaves the owning thread untouched.
+ *
+ * @param target - Resolved thread or reply being retracted.
+ * @param author - Login of the responder.
+ * @returns `true` when the retraction marked the target; otherwise `false`.
+ */
+export function applyRetraction(
+  target: RevisionTarget,
+  author: string,
+): boolean {
+  const { thread, reply } = target;
+  if (reply !== undefined) {
+    if (!sameLogin(author, reply.author)) return false;
+    reply.retracted = true;
+    return true;
+  }
+  if (!sameLogin(author, thread.author)) return false;
+  thread.retracted = true;
+  return true;
+}
+
+/**
  * Apply a revision to a thread root or reply when its author asks for it.
  *
  * Only the target's author may revise. A suggestion's replacement text is

@@ -159,11 +159,12 @@ function renderPoint(thread: Thread, number: number): string[] {
     const from = thread.exact ?? '';
     lines.push(`Suggested change: ~~${from}~~ -> ${thread.replace}`, '');
   }
-  for (const reply of thread.replies) {
+  const replies = thread.replies.filter((reply) => reply.retracted !== true);
+  for (const reply of replies) {
     if (reply.comment === undefined || reply.comment === '') continue;
     lines.push(...replyLines(reply.author, reply.comment));
   }
-  if (thread.replies.some((reply) => reply.comment !== undefined)) {
+  if (replies.some((reply) => reply.comment !== undefined)) {
     lines.push('');
   }
   lines.push(`Decision: ${decisionText(thread)}`);
@@ -217,7 +218,8 @@ function threadsByLogin(threads: readonly Thread[]): Map<string, Thread[]> {
  * One `## <login>` section per reviewer, ordered by login, prints that
  * reviewer's session summary and their numbered points. Points follow
  * `blockOrder`, text-anchored points before block-level points of the same
- * block, and manuscript-level ("General") points last.
+ * block, and manuscript-level ("General") points last. Retracted threads and
+ * retracted replies are omitted from the export.
  *
  * @param input - Threads, sessions, block order and optional title.
  * @returns Markdown document ending with a newline.
@@ -225,7 +227,8 @@ function threadsByLogin(threads: readonly Thread[]): Map<string, Thread[]> {
 export function renderResponse(input: ResponseExportInput): string {
   const lines = [`# ${input.title ?? 'Response to reviewers'}`, ''];
   const summaries = summariesByLogin(input.sessions);
-  const grouped = threadsByLogin(input.threads);
+  const visible = input.threads.filter((thread) => thread.retracted !== true);
+  const grouped = threadsByLogin(visible);
   const logins = [...grouped.keys()].sort((a, b) => (a < b ? -1 : 1));
   for (const login of logins) {
     lines.push(`## ${login}`, '');

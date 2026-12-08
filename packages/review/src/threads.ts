@@ -1,5 +1,9 @@
 import { applyDecision } from './decide';
-import { applyRevision, resolveRevisionTarget } from './revise';
+import {
+  applyRetraction,
+  applyRevision,
+  resolveRevisionTarget,
+} from './revise';
 import type { ThreadRevision } from './revise';
 import { parseSessionFileName } from './session-file';
 import type {
@@ -51,6 +55,8 @@ export interface ThreadReply {
   pending?: boolean;
   /** `true` when the reply's author revised its comment. */
   edited?: boolean;
+  /** `true` when the reply's author retracted it. */
+  retracted?: boolean;
 }
 
 /** A thread folded from all review sessions of a manuscript. */
@@ -78,6 +84,8 @@ export interface Thread {
   edited?: boolean;
   /** Superseded versions of the thread text, oldest first. */
   revisions?: ThreadRevision[];
+  /** `true` when the thread's author retracted it. */
+  retracted?: boolean;
   replies: ThreadReply[];
 }
 
@@ -220,6 +228,11 @@ function applyResponse(
     return;
   }
   const thread = target.thread;
+  if (response.decision === 'retracted') {
+    const retracted = applyRetraction(target, located.author);
+    thread.replies.push(toReply(response, located, retracted, false));
+    return;
+  }
   if (
     response.revise !== undefined &&
     applyRevision(target, response.revise, response.at, located.author)
