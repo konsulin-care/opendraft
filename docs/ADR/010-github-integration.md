@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2024-01-01  
-**Amended:** 2025-01-01  
+**Amended:** 2025-01-01, 2025-02-01  
 **PROPOSAL.md:** §25
 
 ## Context
@@ -28,6 +28,43 @@ feature genuinely requires them.
 Anonymous reading of public repositories happens entirely in the browser
 against `api.github.com` and `raw.githubusercontent.com`. Both send CORS `*`,
 so the BFF is not involved in the reader path.
+
+#### Reader routes
+
+Reader routes mirror GitHub, so a link is interchangeable with its GitHub
+counterpart:
+
+- `/{owner}/{repo}/compare/{base}...{head}` — compare two refs.
+- `/{owner}/{repo}/compare/{ref}` — default branch versus `ref`.
+- `/{owner}/{repo}/pull/{n}` — a pull request by number.
+
+Refs are full 40-hex SHAs, tag or branch names, or the literal `HEAD`. Short
+SHAs (7–39 hex chars) are rejected. The legacy `?since=` and `?review=` query
+parameters are removed with no alias.
+
+#### Anonymous pull resolution
+
+Anonymous viewers resolve public pull requests **in the browser**. The reader
+calls `api.github.com` for the PR, its base/head refs and the compare API, so
+the BFF is not required to open a public PR link.
+
+#### Public loading
+
+Public reader loading is built to stay within GitHub's unauthenticated rate
+limits and to avoid downloading content it will not render:
+
+- **Blob cache** — a content-addressed cache keyed by git blob SHA. The same
+  blob is fetched once per session regardless of path or commit.
+- **Compare metadata** — a compare-API response supplies the changed-file
+  metadata (status, additions, deletions, head SHA) the reader needs before it
+  loads any file content.
+- **Binary skip** — files the compare API marks as binary are not downloaded as
+  text; the reader renders a placeholder instead.
+- **Lazy blocks with a tree manifest** — the reader fetches a tree manifest for
+  the head commit and loads block files only when they scroll into view.
+- **Rate-limit handling** — when `api.github.com` returns a rate-limit response
+  the reader shows explicit messaging (limit reset time and a sign-in
+  suggestion) instead of an empty or silently broken view.
 
 ### Conversion
 
