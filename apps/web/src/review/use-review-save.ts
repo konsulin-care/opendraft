@@ -4,23 +4,27 @@
  * size budget.
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { parseSession, serializeSession, sessionFilePath } from '@opendraft/review';
 import type { FoldSession, ResponseRevision, ReviewSession, Thread } from '@opendraft/review';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 
 import { anchorThreads, readManuscriptFiles } from './apply-accept';
-import type { DraftStorage, ReviewDraftStore } from './draft-store';
+import type { ReviewDraftStore } from './draft-store';
 import type { LoadedReviewSession } from './load-sessions';
 import { planReviewSave } from './save-plan';
 import type { PlanReviewSaveResult } from './save-plan';
 import { saveReview } from './save-review';
 import type { ReviewSaveDeps, SaveReviewResult } from './save-review';
 import { decideReviewRoute } from './save-route';
-import { clearSessionMeta, withSessionMeta, writeSessionMeta } from './session-meta';
+import { withSessionMeta } from './session-meta';
 import type { SessionMeta } from './session-meta';
+import { hasSessionMeta } from './session-meta-state';
 import type { UseReviewOptions } from './use-review';
+
+export { hasSessionMeta, useSessionMeta } from './session-meta-state';
+export type { StagedSessionMeta } from './session-meta-state';
 
 /**
  * Map loaded sessions to the fold input shape.
@@ -56,70 +60,6 @@ export function draftFold(
   const path = sessionFilePath(options.manuscriptDir, now, options.login);
   const next = withMeta ? withSessionMeta(session, meta) : session;
   return { path, session: next, origin: 'draft' };
-}
-
-/**
- * Whether staged meta carries a verdict or request worth delivering.
- *
- * @param meta - Staged session meta.
- * @returns `true` when at least one field is set.
- */
-export function hasSessionMeta(meta: SessionMeta): boolean {
-  return meta.verdict !== undefined || meta.request !== undefined;
-}
-
-/** Staged session meta plus the actions that persist and clear it. */
-export interface StagedSessionMeta {
-  /** Verdict and request staged for the next save. */
-  meta: SessionMeta;
-  /** Replace the staged meta and persist it under the draft key. */
-  setSessionMeta(meta: SessionMeta): void;
-  /** Restore meta read from storage without writing it back. */
-  restoreMeta(meta: SessionMeta): void;
-  /** Await the latest meta write. */
-  flushMeta(): Promise<void>;
-  /** Clear the staged meta after a successful save. */
-  clearMeta(): Promise<void>;
-}
-
-/**
- * Keep session meta in React state and draft storage until the next save.
- *
- * @param storage - Storage holding the draft and its meta sibling key.
- * @param draftKey - Draft storage key; meta lives under `<draftKey>:meta`.
- * @param onChange - Called after every staged change so the view refreshes.
- * @returns The staged meta and its actions.
- */
-export function useSessionMeta(
-  storage: DraftStorage,
-  draftKey: string,
-  onChange: () => void,
-): StagedSessionMeta {
-  const [meta, setMeta] = useState<SessionMeta>({});
-  const pending = useRef<Promise<void>>(Promise.resolve());
-  const persist = useCallback(
-    (next: SessionMeta) => {
-      setMeta(next);
-      onChange();
-      pending.current = (hasSessionMeta(next)
-        ? writeSessionMeta(storage, draftKey, next)
-        : clearSessionMeta(storage, draftKey)
-      ).catch(() => undefined);
-    },
-    [storage, draftKey, onChange],
-  );
-  const setSessionMeta = useCallback(
-    (next: SessionMeta) => persist(hasSessionMeta(next) ? next : {}),
-    [persist],
-  );
-  const restoreMeta = useCallback((next: SessionMeta) => setMeta(next), []);
-  const flushMeta = useCallback(() => pending.current, []);
-  const clearMeta = useCallback(async () => {
-    await pending.current;
-    setMeta({});
-    await clearSessionMeta(storage, draftKey);
-  }, [storage, draftKey]);
-  return { meta, setSessionMeta, restoreMeta, flushMeta, clearMeta };
 }
 
 /** Revision and retraction actions of the review reader. */

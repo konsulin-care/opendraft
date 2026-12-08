@@ -119,6 +119,38 @@ describe('useReview session meta request', () => {
   });
 });
 
+describe('useReview session meta merge', () => {
+  it('keeps a staged request when staging a verdict after it', async () => {
+    const workspace = new MemoryWorkspace();
+    const storage = createMemoryDraftStorage();
+    const hook = await setup(workspace, { saveDeps: saveDeps(workspace), storage });
+
+    act(() => hook.result.current.setSessionMeta({ request: REQUEST }));
+    act(() => hook.result.current.setSessionMeta({ verdict: 'changes-requested' }));
+
+    expect(hook.result.current.sessionMeta).toEqual(META);
+    await waitFor(async () => {
+      expect(await readSessionMeta(storage, DRAFT_KEY)).toEqual(META);
+    });
+  });
+
+  it('removes only the request when set to undefined', async () => {
+    const workspace = new MemoryWorkspace();
+    const storage = createMemoryDraftStorage();
+    const hook = await setup(workspace, { saveDeps: saveDeps(workspace), storage });
+
+    act(() => hook.result.current.setSessionMeta(META));
+    act(() => hook.result.current.setSessionMeta({ request: undefined }));
+
+    expect(hook.result.current.sessionMeta).toEqual({ verdict: 'changes-requested' });
+    await waitFor(async () => {
+      expect(await readSessionMeta(storage, DRAFT_KEY)).toEqual({
+        verdict: 'changes-requested',
+      });
+    });
+  });
+});
+
 describe('useReview rounds', () => {
   it('exposes rounds including the unsaved draft request', async () => {
     const hook = await setup(new MemoryWorkspace());
