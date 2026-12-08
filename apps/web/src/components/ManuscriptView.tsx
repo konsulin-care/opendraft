@@ -16,6 +16,7 @@ import type { ReviewSaveDeps } from '../review/save-review';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
 import { ReviewSaveBar } from '../review/ReviewSaveBar';
 import { SuggestingTag } from '../review/SuggestingTag';
+import { countCurrentOpen } from '../review/thread-view';
 import type { UseReviewResult } from '../review/use-review';
 import '../review/review.css';
 import type { EditorCommands } from '../editor-commands/types';
@@ -168,7 +169,7 @@ function ReviewSidebarHost({
   const { showComments } = useEditorMode();
   if (!showComments) return null;
   return (
-    <ReviewSidebar count={review.threads.length} projectKey={projectKey} reviewer={reviewer}>
+    <ReviewSidebar count={countCurrentOpen(review.threads)} projectKey={projectKey} reviewer={reviewer}>
       {reviewPanelOf(review, { login, reviewer, canPush }, projectKey)}
       {reviewSaveBarOf(review, login, canPush, saveBarEnabled)}
     </ReviewSidebar>
