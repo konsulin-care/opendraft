@@ -3,7 +3,6 @@ import type { CompareSpec } from './route-refs';
 
 const OWNER_RE = /^[A-Za-z0-9-]{1,39}$/;
 const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
-const SHA_RE = /^[0-9a-f]{40}$/;
 
 /** A parsed reader URL: the repository, an optional git ref and manuscript. */
 export interface ReaderRoute {
@@ -12,10 +11,6 @@ export interface ReaderRoute {
   ref?: string;
   /** Manuscript id from `?manuscript=<id>`, when present. */
   manuscript?: string;
-  /** Proposal number from `?review=<number>`, when present. */
-  review?: number;
-  /** Base commit sha from `?since=<40-hex>`, when present. */
-  since?: string;
   /** Compare refs from `/{owner}/{repo}/compare/{base}...{head}`, when present. */
   compare?: CompareSpec;
   /** Pull request number from `/{owner}/{repo}/pull/{n}`, when present. */
@@ -35,40 +30,6 @@ export function readerManuscript(search: string): string | undefined {
   const raw = search.startsWith('?') ? search.slice(1) : search;
   const value = new URLSearchParams(raw).get('manuscript');
   return value === null || value === '' ? undefined : value;
-}
-
-/**
- * Read the optional proposal number from a query string.
- *
- * Accepts a search string with or without the leading `?`. Values that are not
- * a non-negative integer resolve to undefined.
- *
- * @param search - URL query string such as `?review=7`.
- * @returns The proposal number, or undefined when the parameter is absent or invalid.
- */
-export function readerReview(search: string): number | undefined {
-  const raw = search.startsWith('?') ? search.slice(1) : search;
-  const value = new URLSearchParams(raw).get('review');
-  if (value === null || !/^\d+$/.test(value)) {
-    return undefined;
-  }
-  const review = Number(value);
-  return Number.isSafeInteger(review) ? review : undefined;
-}
-
-/**
- * Read the optional base commit sha from a query string.
- *
- * Accepts a search string with or without the leading `?`. Values that are not
- * a 40-character lowercase hex sha resolve to undefined.
- *
- * @param search - URL query string such as `?since=<sha>`.
- * @returns The base commit sha, or undefined when absent or malformed.
- */
-export function readerSince(search: string): string | undefined {
-  const raw = search.startsWith('?') ? search.slice(1) : search;
-  const value = new URLSearchParams(raw).get('since');
-  return value !== null && SHA_RE.test(value) ? value : undefined;
 }
 
 /** Decode one path segment, returning null when the encoding is malformed. */
@@ -145,40 +106,11 @@ function isReaderOwner(owner: string): boolean {
   return !owner.startsWith('@') && !owner.includes('.') && isValidOwner(owner);
 }
 
-/** Add the manuscript id, proposal number and base sha carried by the query string. */
-function withQuery(
-  route: ReaderRoute,
-  manuscript: string | undefined,
-  review: number | undefined,
-  since: string | undefined,
-): ReaderRoute {
+/** Add the manuscript id carried by the query string. */
+function withQuery(route: ReaderRoute, manuscript: string | undefined): ReaderRoute {
   const next: ReaderRoute = { ...route };
   if (manuscript !== undefined) next.manuscript = manuscript;
-  if (review !== undefined) next.review = review;
-  if (since !== undefined) next.since = since;
   return next;
-}
-
-/**
- * Build the href to open a reader at a route with a base commit to compare against.
- *
- * Preserves the owner, repository, ref and manuscript of the route and sets
- * `since` to the given base commit sha.
- *
- * @param route - Route whose repository, ref and manuscript are kept.
- * @param sha - Base commit sha to compare against.
- * @returns The reader URL path with its `manuscript` and `since` query.
- */
-export function readerSinceHref(route: ReaderRoute, sha: string): string {
-  const owner = encodeURIComponent(route.owner);
-  const repo = encodeURIComponent(route.repo);
-  const base = route.ref !== undefined
-    ? `/${owner}/${repo}/tree/${encodeURIComponent(route.ref)}`
-    : `/${owner}/${repo}`;
-  const query = new URLSearchParams();
-  if (route.manuscript !== undefined) query.set('manuscript', route.manuscript);
-  query.set('since', sha);
-  return `${base}?${query.toString()}`;
 }
 
 /** The shape fields contributed by the path suffix after `/{owner}/{repo}`. */
@@ -223,14 +155,13 @@ function parseRouteShape(decoded: string[]): RouteShape | null {
  * `/{owner}/{repo}/tree/{ref...}` where the ref may contain slashes,
  * `/{owner}/{repo}/compare/{base}...{head}` and `/{owner}/{repo}/pull/{n}`.
  * Every segment is individually URI-decoded. An optional search string supplies the
- * manuscript id (`?manuscript=<id>`), the proposal number (`?review=<n>`) and
- * the base commit sha (`?since=<40-hex>`).
+ * manuscript id (`?manuscript=<id>`); other query parameters are ignored.
  * Returns null for `/`, single-segment
  * paths, reserved or file-like first segments (starting with `@` or
  * containing a dot) and any other shape.
  *
  * @param pathname - The URL pathname to parse.
- * @param search - Optional URL query string with `?manuscript=<id>`, `?review=<n>` or `?since=<sha>`.
+ * @param search - Optional URL query string with `?manuscript=<id>`.
  * @returns The parsed route, or null when the path is not a reader route.
  */
 export function parseReaderRoute(pathname: string, search?: string): ReaderRoute | null {
@@ -251,8 +182,6 @@ export function parseReaderRoute(pathname: string, search?: string): ReaderRoute
   }
 
   const manuscript = search === undefined ? undefined : readerManuscript(search);
-  const review = search === undefined ? undefined : readerReview(search);
-  const since = search === undefined ? undefined : readerSince(search);
 
-  return withQuery({ owner, repo, ...shape }, manuscript, review, since);
+  return withQuery({ owner, repo, ...shape }, manuscript);
 }

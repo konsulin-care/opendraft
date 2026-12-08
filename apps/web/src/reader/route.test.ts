@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  parseReaderRoute,
-  readerManuscript,
-  readerReview,
-  readerSince,
-  readerSinceHref,
-} from './route';
+import * as route from './route';
+import { parseReaderRoute, readerManuscript } from './route';
 
 describe('parseReaderRoute', () => {
   it('parses a bare owner/repo path with no ref', () => {
@@ -72,118 +67,23 @@ describe('parseReaderRoute manuscript query', () => {
   });
 });
 
-describe('parseReaderRoute review query', () => {
-  it('parses the proposal number alongside the head sha', () => {
-    expect(parseReaderRoute('/o/r/tree/<sha>', '?review=7')).toEqual({
-      owner: 'o',
-      repo: 'r',
-      ref: '<sha>',
-      review: 7,
-    });
-    expect(parseReaderRoute('/o/r/tree/abc123', '?review=7')).toEqual({
-      owner: 'o',
-      repo: 'r',
-      ref: 'abc123',
-      review: 7,
-    });
-  });
-
-  it('leaves the review undefined when the query has none', () => {
-    expect(parseReaderRoute('/o/r', '?review=')).toEqual({ owner: 'o', repo: 'r' });
-    expect(parseReaderRoute('/o/r', '?review=abc')).toEqual({ owner: 'o', repo: 'r' });
-    expect(parseReaderRoute('/o/r/tree/main')).toEqual({
-      owner: 'o',
-      repo: 'r',
-      ref: 'main',
-    });
-  });
-
-  it('keeps the manuscript query when the review is present', () => {
-    expect(parseReaderRoute('/o/r', '?review=12&manuscript=alpha')).toEqual({
-      owner: 'o',
-      repo: 'r',
-      manuscript: 'alpha',
-      review: 12,
-    });
-  });
-});
-
-describe('parseReaderRoute since query', () => {
-  it('parses a 40-hex base sha into the route', () => {
+describe('parseReaderRoute removed since and review query', () => {
+  it('ignores ?since= and ?review= query parameters', () => {
     const sha = 'a'.repeat(40);
-    expect(parseReaderRoute('/o/r', `?since=${sha}`)).toEqual({
-      owner: 'o',
-      repo: 'r',
-      since: sha,
-    });
-    expect(parseReaderRoute('/o/r/tree/main', `?since=${sha}&manuscript=alpha`)).toEqual({
+    expect(parseReaderRoute('/o/r', `?since=${sha}`)).toEqual({ owner: 'o', repo: 'r' });
+    expect(parseReaderRoute('/o/r', '?review=7')).toEqual({ owner: 'o', repo: 'r' });
+    expect(parseReaderRoute('/o/r/tree/main', `?review=7&since=${sha}&manuscript=alpha`)).toEqual({
       owner: 'o',
       repo: 'r',
       ref: 'main',
       manuscript: 'alpha',
-      since: sha,
     });
   });
 
-  it('ignores a malformed since value', () => {
-    expect(parseReaderRoute('/o/r', '?since=abc')).toEqual({ owner: 'o', repo: 'r' });
-    expect(parseReaderRoute('/o/r', `?since=${'g'.repeat(40)}`)).toEqual({ owner: 'o', repo: 'r' });
-    expect(parseReaderRoute('/o/r', '?since=')).toEqual({ owner: 'o', repo: 'r' });
-  });
-});
-
-describe('readerSinceHref', () => {
-  it('builds a reader URL carrying the manuscript and since parameters', () => {
-    const sha = 'c'.repeat(40);
-    expect(readerSinceHref({ owner: 'o', repo: 'r', manuscript: 'alpha' }, sha)).toBe(
-      `/o/r?manuscript=alpha&since=${sha}`,
-    );
-  });
-
-  it('keeps and encodes the tree ref without a manuscript', () => {
-    const sha = 'd'.repeat(40);
-    expect(readerSinceHref({ owner: 'o', repo: 'r', ref: 'feature/x' }, sha)).toBe(
-      `/o/r/tree/feature%2Fx?since=${sha}`,
-    );
-  });
-
-  it('round-trips through parseReaderRoute', () => {
-    const sha = 'e'.repeat(40);
-    const href = readerSinceHref(
-      { owner: 'o', repo: 'r', ref: 'main', manuscript: 'beta one' },
-      sha,
-    );
-    const url = new URL(href, 'https://example.test');
-    expect(parseReaderRoute(url.pathname, url.search)).toEqual({
-      owner: 'o',
-      repo: 'r',
-      ref: 'main',
-      manuscript: 'beta one',
-      since: sha,
-    });
-  });
-});
-
-describe('readerReview', () => {
-  it('reads a proposal number from a search string', () => {
-    expect(readerReview('?review=7')).toBe(7);
-    expect(readerReview('review=42&intent=edit')).toBe(42);
-    expect(readerReview('?review=')).toBeUndefined();
-    expect(readerReview('?review=abc')).toBeUndefined();
-    expect(readerReview('?manuscript=alpha')).toBeUndefined();
-    expect(readerReview('')).toBeUndefined();
-  });
-});
-
-describe('readerSince', () => {
-  it('reads a 40-hex sha from a search string', () => {
-    const sha = 'b'.repeat(40);
-    expect(readerSince(`?since=${sha}`)).toBe(sha);
-    expect(readerSince(`since=${sha}&intent=edit`)).toBe(sha);
-    expect(readerSince('?since=xyz')).toBeUndefined();
-    expect(readerSince(`?since=${'A'.repeat(40)}`)).toBeUndefined();
-    expect(readerSince('?review=7')).toBeUndefined();
-    expect(readerSince('')).toBeUndefined();
+  it('no longer exports readerSince, readerReview or readerSinceHref', () => {
+    expect('readerSince' in route).toBe(false);
+    expect('readerReview' in route).toBe(false);
+    expect('readerSinceHref' in route).toBe(false);
   });
 });
 
