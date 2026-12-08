@@ -1,3 +1,4 @@
+import { applyDecision } from './decide';
 import { parseSessionFileName } from './session-file';
 import type {
   ReviewDecision,
@@ -22,7 +23,13 @@ export interface FoldSession {
 export type ThreadKind = 'comment' | 'suggestion';
 
 /** Folded state of a review thread. */
-export type ThreadState = 'open' | 'resolved' | 'accepted' | 'rejected';
+export type ThreadState =
+  | 'open'
+  | 'resolved'
+  | 'accepted'
+  | 'rejected'
+  | 'withdrawn'
+  | 'addressed';
 
 /** A response recorded on a thread. */
 export interface ThreadReply {
@@ -59,7 +66,7 @@ export interface Thread {
   at: string;
   /** Folded state after every authorized decision. */
   state: ThreadState;
-  /** Commit that applied an accepted suggestion. */
+  /** Commit that applied an accepted or addressed suggestion. */
   commit?: string;
   replies: ThreadReply[];
 }
@@ -168,46 +175,6 @@ function collectThreads(located: readonly Located[]): FoldContext {
     context.threads.set(entry.item.id, toThread(entry.item, entry));
   }
   return context;
-}
-
-/**
- * Apply one authorized decision to a thread.
- *
- * @param thread - Thread being folded.
- * @param decision - Decision to apply.
- * @param commit - Commit recorded with an acceptance.
- * @param allowed - Whether the responder may record the decision.
- * @returns `true` when the decision changed the thread state.
- */
-function applyDecision(
-  thread: Thread,
-  decision: ReviewDecision,
-  commit: string | undefined,
-  allowed: boolean,
-): boolean {
-  if (!allowed) return false;
-  if (thread.kind === 'comment') {
-    if (decision === 'resolved') {
-      thread.state = 'resolved';
-      return true;
-    }
-    if (decision === 'reopened') {
-      thread.state = 'open';
-      return true;
-    }
-    return false;
-  }
-  if (thread.state === 'accepted' || thread.state === 'rejected') return false;
-  if (decision === 'accepted') {
-    thread.state = 'accepted';
-    if (commit !== undefined) thread.commit = commit;
-    return true;
-  }
-  if (decision === 'rejected') {
-    thread.state = 'rejected';
-    return true;
-  }
-  return false;
 }
 
 function toReply(

@@ -65,6 +65,20 @@ const REJECTED: StateTreatment = {
   row: 'bg-white opacity-60 hover:bg-gray-50',
 };
 
+const WITHDRAWN: StateTreatment = {
+  stripe: `${leftBorder('4')} ${leftBorder('red-600')}`,
+  text: 'text-gray-400',
+  excerpt: 'text-gray-400',
+  row: 'bg-white opacity-60 hover:bg-gray-50',
+};
+
+const ADDRESSED: StateTreatment = {
+  stripe: `${leftBorder('4')} ${leftBorder('green-600')}`,
+  text: 'text-gray-400',
+  excerpt: 'text-gray-400',
+  row: 'bg-white opacity-60 hover:bg-gray-50',
+};
+
 const RESOLVED: StateTreatment = {
   stripe: `${leftBorder('4')} ${leftBorder('gray-400')}`,
   text: 'text-gray-400',
@@ -76,6 +90,8 @@ const TREATMENTS: Record<ThreadState, StateTreatment> = {
   open: OPEN,
   accepted: ACCEPTED,
   rejected: REJECTED,
+  withdrawn: WITHDRAWN,
+  addressed: ADDRESSED,
   resolved: RESOLVED,
 };
 

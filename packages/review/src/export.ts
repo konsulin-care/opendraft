@@ -22,6 +22,8 @@ const DECISION_LABELS: Record<ThreadState, string> = {
   resolved: 'Resolved',
   accepted: 'Accepted',
   rejected: 'Rejected',
+  withdrawn: 'Withdrawn',
+  addressed: 'Addressed',
 };
 
 /** Sort key placing one thread in the point order. */
