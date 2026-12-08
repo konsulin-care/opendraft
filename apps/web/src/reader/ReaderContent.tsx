@@ -7,6 +7,7 @@ import { createPullRequest, forkRepo } from '../github/bff-client';
 import { ManuscriptView } from '../components/ManuscriptView';
 import type { ReviewSaveDeps } from '../review/save-review';
 import { createTransientReviewDeps } from '../review/temp-clone';
+import { CompareSummary } from './CompareSummary';
 import { ManuscriptIndex } from './ManuscriptIndex';
 import { NonCompliantNotice } from './NonCompliantNotice';
 import type { ConvertResult } from './convert';
@@ -268,6 +269,7 @@ export function ReaderContent({
   return (
     <>
       {banner}
+      {route.compare === undefined ? null : <CompareSummary route={route} />}
       {body}
     </>
   );
