@@ -1,4 +1,6 @@
 import { applyDecision } from './decide';
+import { applyRevision, resolveRevisionTarget } from './revise';
+import type { ThreadRevision } from './revise';
 import { parseSessionFileName } from './session-file';
 import type {
   ReviewDecision,
@@ -33,6 +35,8 @@ export type ThreadState =
 
 /** A response recorded on a thread. */
 export interface ThreadReply {
+  /** Reply id, `<login>-<base36>`, when the response declared one. */
+  id?: string;
   author: string;
   /** Optional markdown reply. */
   comment?: string;
@@ -45,6 +49,8 @@ export interface ThreadReply {
   applied: boolean;
   /** `true` when only a missing push grant prevented the decision. */
   pending?: boolean;
+  /** `true` when the reply's author revised its comment. */
+  edited?: boolean;
 }
 
 /** A thread folded from all review sessions of a manuscript. */
@@ -68,6 +74,10 @@ export interface Thread {
   state: ThreadState;
   /** Commit that applied an accepted or addressed suggestion. */
   commit?: string;
+  /** `true` when the thread's author revised its text. */
+  edited?: boolean;
+  /** Superseded versions of the thread text, oldest first. */
+  revisions?: ThreadRevision[];
   replies: ThreadReply[];
 }
 
@@ -152,6 +162,7 @@ function toThread(item: ThreadItem, located: Located): Thread {
     base: item.base ?? located.base,
     at: item.at,
     state: 'open',
+    revisions: [],
     replies: [],
   };
   copyAnchor(thread, item);
@@ -189,6 +200,7 @@ function toReply(
     applied,
     pending,
   };
+  if ('id' in response) reply.id = response.id;
   if (response.comment !== undefined) reply.comment = response.comment;
   if (response.decision !== undefined) reply.decision = response.decision;
   if (response.commit !== undefined) reply.commit = response.commit;
@@ -200,11 +212,18 @@ function applyResponse(
   located: Located,
   context: FoldContext,
 ): void {
-  const thread = context.threads.get(response.re);
-  if (thread === undefined) {
+  const target = resolveRevisionTarget(context.threads, response.re);
+  if (target === undefined) {
     context.problems.push(
       `${located.path}: response to unknown thread "${response.re}"`,
     );
+    return;
+  }
+  const thread = target.thread;
+  if (
+    response.revise !== undefined &&
+    applyRevision(target, response.revise, response.at, located.author)
+  ) {
     return;
   }
   const allowed =
