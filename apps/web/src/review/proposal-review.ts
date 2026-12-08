@@ -4,11 +4,12 @@
  * Reviewing someone else's pull request needs the head sha the reviewer saw
  * (the session base) and the set of commit shas that make up the proposal (to
  * decide which threads belong to it). Both come from the BFF proposal
- * endpoints; the reader path is `/{owner}/{repo}/tree/{headSha}?review={number}`.
+ * endpoints; the reader path is `/{owner}/{repo}/pull/{number}`.
  */
 
 import { listProposals, proposalCommits } from '../github/bff-review';
 import type { LoadedRepo } from '../reader/load-repo';
+import { readerPullHref } from '../reader/route-refs';
 
 /** Repository location and fetch implementation needed to load a proposal. */
 export interface ProposalContextDeps {
@@ -99,11 +100,14 @@ export async function proposalDiffBase(
 /**
  * Build the reader path that opens a proposal for review.
  *
+ * The path mirrors GitHub's pull request route, so the reader resolves the
+ * proposal by number rather than by head sha.
+ *
  * @param owner - Repository owner login.
  * @param repo - Repository name.
- * @param headSha - Head commit sha of the proposal.
+ * @param headSha - Head commit sha of the proposal; no longer used in the path.
  * @param number - Pull request number of the proposal.
- * @returns `/{owner}/{repo}/tree/{headSha}?review={number}`.
+ * @returns `/{owner}/{repo}/pull/{number}`.
  */
 export function proposalReviewPath(
   owner: string,
@@ -111,6 +115,6 @@ export function proposalReviewPath(
   headSha: string,
   number: number,
 ): string {
-  const base = `/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-  return `${base}/tree/${encodeURIComponent(headSha)}?review=${number}`;
+  void headSha;
+  return readerPullHref(owner, repo, number);
 }

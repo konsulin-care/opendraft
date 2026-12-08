@@ -75,7 +75,7 @@ describe('ReaderDetailsPanel open proposals', () => {
     const review = screen.getByRole('link', { name: 'Review changes' });
     expect(review).toHaveAttribute(
       'href',
-      `/konsulin-care/citizen-science/tree/${HEAD}?review=7`,
+      '/konsulin-care/citizen-science/pull/7',
     );
   });
 

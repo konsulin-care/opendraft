@@ -53,11 +53,11 @@ describe('ProposalList', () => {
     const action = screen.getByTestId('proposal-review');
 
     expect(action).toHaveTextContent('Review changes');
-    expect(action.getAttribute('href')).toBe(`/o/r/tree/${HEAD}?review=7`);
+    expect(action.getAttribute('href')).toBe('/o/r/pull/7');
 
     fireEvent.click(action);
 
-    expect(onOpen).toHaveBeenCalledWith(`/o/r/tree/${HEAD}?review=7`);
+    expect(onOpen).toHaveBeenCalledWith('/o/r/pull/7');
   });
 
   it('shows an empty notice instead of an empty list', () => {

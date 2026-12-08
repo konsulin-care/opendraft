@@ -85,6 +85,6 @@ describe('loadProposalContext', () => {
 
 describe('proposalReviewPath', () => {
   it('builds the reader path of the proposal review', () => {
-    expect(proposalReviewPath('o', 'r', HEAD, 7)).toBe(`/o/r/tree/${HEAD}?review=7`);
+    expect(proposalReviewPath('o', 'r', HEAD, 7)).toBe('/o/r/pull/7');
   });
 });

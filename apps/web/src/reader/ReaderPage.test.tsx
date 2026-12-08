@@ -127,7 +127,7 @@ describe('ReaderPage open proposals', () => {
     await waitFor(() => { expect(listProposals).toHaveBeenCalledWith('konsulin-care', 'citizen-science'); });
     openPanel();
     expect(await screen.findByText('Open proposals (1)')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', `/konsulin-care/citizen-science/tree/${HEAD_SHA}?review=7`);
+    expect(screen.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', '/konsulin-care/citizen-science/pull/7');
   });
   it('shows no proposals section for an anonymous reader', async () => {
     render(<ReaderPage route={ROUTE} deps={makeDeps()} />);
@@ -149,20 +149,20 @@ describe('ReaderPage review proposal', () => {
       : { ...(await makeRepo([{ id: 'demo', path: 'manuscripts/demo' }])), sha: route.ref ?? 'sha1' });
     const mode = renderHook(() => useEditorMode());
     const deps = makeDeps({ loadRepo, loadProposalContext, loadDefaultBranchSessions });
-    render(<ReaderPage route={{ ...ROUTE, review: 7 }} deps={deps} />);
+    render(<ReaderPage route={{ ...ROUTE, pull: 7 }} deps={deps} />);
     const view = await screen.findByTestId('manuscript-view');
     expect(view).toHaveAttribute('data-review-base', HEAD_SHA);
     expect(loadDefaultBranchSessions).toHaveBeenCalledWith('konsulin-care', 'citizen-science');
     await waitFor(() => {
       expect(mode.result.current.diffBase?.get('blocks/intro.qmd')).toBe('# Introduction\nBase text.\n');
     });
-    expect(loadRepo).toHaveBeenCalledWith({ ...ROUTE, review: 7, ref: BASE_SHA }, expect.any(Function), { fresh: false });
+    expect(loadRepo).toHaveBeenCalledWith({ ...ROUTE, pull: 7, ref: BASE_SHA }, expect.any(Function), { fresh: false });
     const workspace = (captured.view as { workspace: { readFile: (path: string) => Promise<string | null> } }).workspace;
     expect(await workspace.readFile(SESSION_PATH)).toBe('thread: review\n');
   });
   it('shows an error instead of the manuscript when the proposal is no longer open', async () => {
     const loadProposalContext = vi.fn(async () => { throw new Error('Proposal 7 is not open'); });
-    render(<ReaderPage route={{ ...ROUTE, review: 7 }} deps={makeDeps({ loadProposalContext })} />);
+    render(<ReaderPage route={{ ...ROUTE, pull: 7 }} deps={makeDeps({ loadProposalContext })} />);
     expect(await screen.findByText('Proposal 7 is not open')).toBeInTheDocument(); expect(screen.queryByTestId('manuscript-view')).toBeNull();
   });
 });
