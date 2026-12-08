@@ -25,6 +25,8 @@ export interface RequestReviewDialogProps {
   onClose?: () => void;
   /** Current time, used to refuse a past due date; defaults to `new Date()`. */
   now?: () => Date;
+  /** Builds the copy-able message shown after a valid submit. */
+  handoff?: (request: ReviewRequest) => string;
 }
 
 const DIALOG = 'flex flex-col gap-3 rounded-lg border border-gray-300 bg-white p-4';
@@ -207,6 +209,40 @@ function DialogActions(props: { onClose?: () => void; onSubmit: () => void }): R
   );
 }
 
+interface HandoffPreviewProps {
+  message: string;
+  onClose?: () => void;
+}
+
+/** Copy the handoff message to the clipboard. */
+function copyMessage(message: string): void {
+  void navigator.clipboard?.writeText(message);
+}
+
+/** Render the copy-able handoff message and its actions. */
+function HandoffPreview({ message, onClose }: HandoffPreviewProps): ReactNode {
+  return (
+    <div className="flex flex-col gap-2">
+      <pre
+        data-testid="handoff-preview"
+        className="whitespace-pre-wrap rounded-md border border-gray-300 bg-gray-50 p-3 text-sm text-gray-900"
+      >
+        {message}
+      </pre>
+      <div className={ACTIONS}>
+        <button type="button" className={SECONDARY_BUTTON} onClick={() => copyMessage(message)}>
+          Copy
+        </button>
+        {onClose !== undefined && (
+          <button type="button" className={PRIMARY_BUTTON} onClick={onClose}>
+            Done
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Review request dialog of the round bar.
  *
@@ -217,11 +253,13 @@ export function RequestReviewDialog({
   onSubmit,
   onClose,
   now = () => new Date(),
+  handoff,
 }: RequestReviewDialogProps): ReactNode {
   const [reviewers, setReviewers] = useState('');
   const [due, setDue] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
 
   const submit = (): void => {
     const outcome = buildRequest(reviewers, due, message, now());
@@ -231,19 +269,29 @@ export function RequestReviewDialog({
     }
     setError(null);
     onSubmit(outcome.request);
+    if (handoff !== undefined) {
+      setPreview(handoff(outcome.request));
+      return;
+    }
     onClose?.();
   };
 
   return (
     <section data-testid="request-review-dialog" className={DIALOG}>
       <h2 className={TITLE}>Request review</h2>
-      <RequestReviewFields
-        reviewers={{ value: reviewers, onChange: setReviewers }}
-        due={{ value: due, onChange: setDue }}
-        message={{ value: message, onChange: setMessage }}
-        error={error}
-      />
-      <DialogActions onClose={onClose} onSubmit={submit} />
+      {preview === null ? (
+        <>
+          <RequestReviewFields
+            reviewers={{ value: reviewers, onChange: setReviewers }}
+            due={{ value: due, onChange: setDue }}
+            message={{ value: message, onChange: setMessage }}
+            error={error}
+          />
+          <DialogActions onClose={onClose} onSubmit={submit} />
+        </>
+      ) : (
+        <HandoffPreview message={preview} onClose={onClose} />
+      )}
     </section>
   );
 }
