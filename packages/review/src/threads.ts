@@ -221,12 +221,7 @@ function applyResponse(
   context: FoldContext,
 ): void {
   const target = resolveRevisionTarget(context.threads, response.re);
-  if (target === undefined) {
-    context.problems.push(
-      `${located.path}: response to unknown thread "${response.re}"`,
-    );
-    return;
-  }
+  if (target === undefined) return;
   const thread = target.thread;
   if (response.decision === 'retracted') {
     const retracted = applyRetraction(target, located.author);
@@ -255,14 +250,38 @@ function applyResponse(
   thread.replies.push(toReply(response, located, applied, pending));
 }
 
+/** Fold responses, deferring any response whose target is not processed yet. */
+function foldResponses(
+  responses: readonly Located[],
+  context: FoldContext,
+): void {
+  let queue: readonly Located[] = responses;
+  while (queue.length > 0) {
+    const deferred = queue.filter((entry) => {
+      const response = entry.item as ResponseItem;
+      if (resolveRevisionTarget(context.threads, response.re) !== undefined) {
+        applyResponse(response, entry, context);
+        return false;
+      }
+      return true;
+    });
+    if (deferred.length === queue.length) {
+      for (const entry of deferred) {
+        const response = entry.item as ResponseItem;
+        context.problems.push(
+          `${entry.path}: response to unknown thread "${response.re}"`,
+        );
+      }
+      return;
+    }
+    queue = deferred;
+  }
+}
+
 /**
  * Fold all review sessions of a manuscript into threads.
- *
  * Items are ordered by `at`, then session file path, then item index. Thread
- * authors come from the session file name; the effective base is the item
- * override or the session base. Thread state derives from authorized decisions
- * only: comment states toggle open/resolved, suggestion states are final, and
- * unauthorized decisions stay replies without changing state.
+ * state derives from authorized decisions only; responses wait for their target.
  *
  * @param sessions - Session files to fold.
  * @param canDecide - Predicate telling whether a responder may decide.
@@ -275,8 +294,6 @@ export function foldThreads(
   const located = locate(sessions);
   const context = collectThreads(located);
   context.canDecide = canDecide;
-  for (const entry of located) {
-    if (isResponse(entry.item)) applyResponse(entry.item, entry, context);
-  }
+  foldResponses(located.filter((entry) => isResponse(entry.item)), context);
   return { threads: [...context.threads.values()], problems: context.problems };
 }
