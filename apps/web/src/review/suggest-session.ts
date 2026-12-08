@@ -182,6 +182,7 @@ function restoreBaseDoc(state: SessionState): void {
   current.dispatch(
     current.state.tr
       .replaceWith(0, current.state.doc.content.size, base.content)
+      .setMeta(suggestKey, true)
       .setMeta('addToHistory', false),
   );
 }

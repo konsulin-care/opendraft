@@ -11,6 +11,7 @@ import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import { EditorView } from '@milkdown/kit/prose/view';
 
 import type { SuggestionRawRange } from './block-ranges';
+import { createSuggestPlugin } from './suggest-plugin';
 import { createSuggestSession } from './suggest-session';
 import type { SuggestSession } from './suggest-session';
 import { createSuggestTrackPlugin, getTrackedChanges } from './suggest-track';
@@ -81,7 +82,11 @@ function mountSession(ranges: SuggestionRawRange[] = []): Fixture {
   });
   const state = EditorState.create({
     doc,
-    plugins: [createSuggestTrackPlugin(doc), session.plugin],
+    plugins: [
+      createSuggestTrackPlugin(doc),
+      createSuggestPlugin({ isSuggesting: true, onBlocked: () => {} }),
+      session.plugin,
+    ],
   });
   const view = new EditorView({ mount: document.createElement('div') }, { state });
   session.start();
@@ -125,5 +130,14 @@ describe('suggest session reconcile', () => {
     expect(changes).toHaveLength(1);
     expect(changes[0]!.deletedText).toBe('text');
     expect(changes[0]!.insertedText).toBe('prose');
+  });
+
+  it('restores the tracked base text on end while Suggesting', () => {
+    const mounted = mountSession([LEADING, TRAILING]);
+    expect(mounted.view.state.doc.textContent).toBe('Revised prose.');
+
+    mounted.session.end();
+
+    expect(mounted.view.state.doc.textContent).toBe('Body text.');
   });
 });
