@@ -1,3 +1,6 @@
+import { parseCompareSpec, parsePullNumber } from './route-refs';
+import type { CompareSpec } from './route-refs';
+
 const OWNER_RE = /^[A-Za-z0-9-]{1,39}$/;
 const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
@@ -13,6 +16,10 @@ export interface ReaderRoute {
   review?: number;
   /** Base commit sha from `?since=<40-hex>`, when present. */
   since?: string;
+  /** Compare refs from `/{owner}/{repo}/compare/{base}...{head}`, when present. */
+  compare?: CompareSpec;
+  /** Pull request number from `/{owner}/{repo}/pull/{n}`, when present. */
+  pull?: number;
 }
 
 /**
@@ -174,12 +181,48 @@ export function readerSinceHref(route: ReaderRoute, sha: string): string {
   return `${base}?${query.toString()}`;
 }
 
+/** The shape fields contributed by the path suffix after `/{owner}/{repo}`. */
+interface RouteShape {
+  ref?: string;
+  compare?: CompareSpec;
+  pull?: number;
+}
+
+/**
+ * Parse the path suffix of a reader route into its shape fields.
+ *
+ * @param decoded - The decoded path segments, at least two long.
+ * @returns The ref/compare/pull shape, or null when the suffix is invalid.
+ */
+function parseRouteShape(decoded: string[]): RouteShape | null {
+  if (decoded.length === 2) {
+    return {};
+  }
+
+  const kind = decoded[2];
+  const rest = decoded.slice(3);
+
+  if (kind === 'tree' && rest.length > 0) {
+    return { ref: rest.join('/') };
+  }
+  if (kind === 'compare' && rest.length > 0) {
+    const compare = parseCompareSpec(rest.join('/'));
+    return compare === null ? null : { compare };
+  }
+  if (kind === 'pull' && rest.length === 1) {
+    const pull = parsePullNumber(rest[0]);
+    return pull === undefined ? null : { pull };
+  }
+  return null;
+}
+
 /**
  * Parse an SPA pathname into a reader route.
  *
- * Accepts `/{owner}/{repo}`, `/{owner}/{repo}/` and
- * `/{owner}/{repo}/tree/{ref...}` where the ref may contain slashes. Every
- * segment is individually URI-decoded. An optional search string supplies the
+ * Accepts `/{owner}/{repo}`, `/{owner}/{repo}/`,
+ * `/{owner}/{repo}/tree/{ref...}` where the ref may contain slashes,
+ * `/{owner}/{repo}/compare/{base}...{head}` and `/{owner}/{repo}/pull/{n}`.
+ * Every segment is individually URI-decoded. An optional search string supplies the
  * manuscript id (`?manuscript=<id>`), the proposal number (`?review=<n>`) and
  * the base commit sha (`?since=<40-hex>`).
  * Returns null for `/`, single-segment
@@ -202,17 +245,14 @@ export function parseReaderRoute(pathname: string, search?: string): ReaderRoute
     return null;
   }
 
+  const shape = parseRouteShape(decoded);
+  if (shape === null) {
+    return null;
+  }
+
   const manuscript = search === undefined ? undefined : readerManuscript(search);
   const review = search === undefined ? undefined : readerReview(search);
   const since = search === undefined ? undefined : readerSince(search);
 
-  if (decoded.length === 2) {
-    return withQuery({ owner, repo }, manuscript, review, since);
-  }
-
-  if (decoded.length > 3 && decoded[2] === 'tree') {
-    return withQuery({ owner, repo, ref: decoded.slice(3).join('/') }, manuscript, review, since);
-  }
-
-  return null;
+  return withQuery({ owner, repo, ...shape }, manuscript, review, since);
 }

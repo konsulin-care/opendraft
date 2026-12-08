@@ -187,6 +187,53 @@ describe('readerSince', () => {
   });
 });
 
+describe('parseReaderRoute compare and pull routes', () => {
+  it('parses compare base and head refs', () => {
+    expect(parseReaderRoute('/o/r/compare/v1.2.0...od-budi/review-x')).toEqual({
+      owner: 'o',
+      repo: 'r',
+      compare: { base: 'v1.2.0', head: 'od-budi/review-x' },
+    });
+    expect(parseReaderRoute('/o/r/compare/v1.2.0...HEAD')).toEqual({
+      owner: 'o',
+      repo: 'r',
+      compare: { base: 'v1.2.0', head: 'HEAD' },
+    });
+    expect(parseReaderRoute('/o/r/compare/v1.2.0')).toEqual({
+      owner: 'o',
+      repo: 'r',
+      compare: { base: 'v1.2.0' },
+    });
+  });
+
+  it('rejects invalid compare refs', () => {
+    expect(parseReaderRoute('/o/r/compare/1330cda')).toBeNull();
+    expect(parseReaderRoute('/o/r/compare/a..b')).toBeNull();
+    expect(parseReaderRoute('/o/r/compare/x~1')).toBeNull();
+  });
+
+  it('parses a pull request number', () => {
+    expect(parseReaderRoute('/o/r/pull/12')).toEqual({ owner: 'o', repo: 'r', pull: 12 });
+    expect(parseReaderRoute('/o/r/pull/0')).toBeNull();
+    expect(parseReaderRoute('/o/r/pull/abc')).toBeNull();
+  });
+
+  it('keeps the manuscript query on compare and pull routes', () => {
+    expect(parseReaderRoute('/o/r/compare/v1.2.0...main', '?manuscript=paper')).toEqual({
+      owner: 'o',
+      repo: 'r',
+      compare: { base: 'v1.2.0', head: 'main' },
+      manuscript: 'paper',
+    });
+    expect(parseReaderRoute('/o/r/pull/12', '?manuscript=paper')).toEqual({
+      owner: 'o',
+      repo: 'r',
+      pull: 12,
+      manuscript: 'paper',
+    });
+  });
+});
+
 describe('readerManuscript', () => {
   it('reads the manuscript id from a search string', () => {
     expect(readerManuscript('?manuscript=alpha&intent=edit')).toBe('alpha');
