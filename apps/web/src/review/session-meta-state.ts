@@ -39,12 +39,26 @@ export function mergeSessionMeta(current: SessionMeta, patch: SessionMeta): Sess
     if (patch.request === undefined) delete next.request;
     else next.request = patch.request;
   }
+  if ('from' in patch) {
+    if (patch.from === undefined) delete next.from;
+    else next.from = patch.from;
+  }
   return next;
+}
+
+/**
+ * Whether staged meta should be persisted under the draft key.
+ *
+ * @param meta - Staged session meta.
+ * @returns `true` when a verdict, request or from is staged.
+ */
+function isPersistableMeta(meta: SessionMeta): boolean {
+  return hasSessionMeta(meta) || meta.from !== undefined;
 }
 
 /** Staged session meta plus the actions that persist and clear it. */
 export interface StagedSessionMeta {
-  /** Verdict and request staged for the next save. */
+  /** Verdict, request and from staged for the next save. */
   meta: SessionMeta;
   /** Merge a partial meta into the staged meta and persist it under the draft key. */
   setSessionMeta(patch: SessionMeta): void;
@@ -77,7 +91,7 @@ export function useSessionMeta(
       current.current = next;
       setMeta(next);
       onChange();
-      pending.current = (hasSessionMeta(next)
+      pending.current = (isPersistableMeta(next)
         ? writeSessionMeta(storage, draftKey, next)
         : clearSessionMeta(storage, draftKey)
       ).catch(() => undefined);

@@ -67,11 +67,33 @@ describe('session meta storage', () => {
   });
 });
 
+describe('session meta from', () => {
+  it('restores a stored from value', async () => {
+    const storage = createMemoryDraftStorage();
+    await writeSessionMeta(storage, KEY, { from: 'sari' });
+
+    expect(await readSessionMeta(storage, KEY)).toEqual({ from: 'sari' });
+  });
+
+  it('ignores an empty stored from value', async () => {
+    const storage = createMemoryDraftStorage();
+    await storage.set(`${KEY}:meta`, JSON.stringify({ from: '' }));
+
+    expect(await readSessionMeta(storage, KEY)).toEqual({});
+  });
+});
+
 describe('withSessionMeta', () => {
   it('adds verdict and request to a session', () => {
     const session = emptySession();
 
     expect(withSessionMeta(session, META)).toEqual({ ...session, ...META });
+  });
+
+  it('adds from to a session', () => {
+    const session = emptySession();
+
+    expect(withSessionMeta(session, { from: 'sari' })).toEqual({ ...session, from: 'sari' });
   });
 
   it('keeps the session unchanged for empty meta', () => {

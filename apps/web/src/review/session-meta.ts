@@ -20,6 +20,8 @@ export interface SessionMeta {
   verdict?: ReviewVerdict;
   /** Request for reviews from named collaborators. */
   request?: ReviewRequest;
+  /** Person whose transcribed feedback this session records, when not the author. */
+  from?: string;
 }
 
 /**
@@ -85,6 +87,8 @@ export async function readSessionMeta(
     }
     const request = restoreRequest(parsed['request']);
     if (request !== undefined) meta.request = request;
+    const from = parsed['from'];
+    if (typeof from === 'string' && from.length > 0) meta.from = from;
     return meta;
   } catch {
     return {};
@@ -96,7 +100,7 @@ export async function readSessionMeta(
  *
  * @param storage - Storage holding the draft.
  * @param draftKey - Storage key returned by `reviewDraftStorageKey`.
- * @param meta - Verdict and request to remember.
+ * @param meta - Verdict, request and from to remember.
  * @returns Nothing.
  */
 export async function writeSessionMeta(
@@ -125,7 +129,7 @@ export async function clearSessionMeta(
  * Apply staged session meta to a session.
  *
  * @param session - Session built from the draft.
- * @param meta - Verdict and request to attach.
+ * @param meta - Verdict, request and from to attach.
  * @returns A copy of the session with only the present meta fields set.
  */
 export function withSessionMeta(
@@ -136,5 +140,6 @@ export function withSessionMeta(
     ...session,
     ...(meta.verdict !== undefined ? { verdict: meta.verdict } : {}),
     ...(meta.request !== undefined ? { request: meta.request } : {}),
+    ...(meta.from !== undefined ? { from: meta.from } : {}),
   };
 }

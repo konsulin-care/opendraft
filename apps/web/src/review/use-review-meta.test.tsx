@@ -151,6 +151,27 @@ describe('useReview session meta merge', () => {
   });
 });
 
+describe('useReview session meta from', () => {
+  it('reloads a staged from without changing unsavedCount', async () => {
+    const workspace = new MemoryWorkspace();
+    const storage = createMemoryDraftStorage();
+    const hook = await setup(workspace, { storage });
+
+    act(() => hook.result.current.setSessionMeta({ from: 'sari' }));
+    expect(hook.result.current.sessionMeta).toEqual({ from: 'sari' });
+    expect(hook.result.current.unsavedCount).toBe(0);
+
+    await waitFor(async () => {
+      expect(await readSessionMeta(storage, DRAFT_KEY)).toEqual({ from: 'sari' });
+    });
+
+    hook.unmount();
+    const reloaded = await setup(workspace, { storage });
+    expect(reloaded.result.current.sessionMeta).toEqual({ from: 'sari' });
+    expect(reloaded.result.current.unsavedCount).toBe(0);
+  });
+});
+
 describe('useReview rounds', () => {
   it('exposes rounds including the unsaved draft request', async () => {
     const hook = await setup(new MemoryWorkspace());
