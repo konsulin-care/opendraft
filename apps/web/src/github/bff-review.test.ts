@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { BffError } from './bff-http';
-import { createTag, listProposals, mergePull, proposalCommits } from './bff-review';
+import { announceRound, createTag, listProposals, mergePull, proposalCommits } from './bff-review';
 
 /** Build a minimal fetch Response double. */
 function response(body: unknown, status = 200): Response {
@@ -55,6 +55,43 @@ describe('mergePull', () => {
 
     await expect(
       mergePull('octocat', 'draft', 7, HEAD, fetchFn as unknown as typeof fetch),
+    ).rejects.toBeInstanceOf(BffError);
+  });
+});
+
+describe('announceRound', () => {
+  it('posts reviewers and body to the pull round endpoint', async () => {
+    const fetchFn = vi.fn(async () => response({}, 201));
+
+    await expect(
+      announceRound(
+        'octocat',
+        'draft',
+        7,
+        { reviewers: ['@ada', 'Supervisor Sam'], body: 'Round 2 brief' },
+        fetchFn as unknown as typeof fetch,
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(fetchFn).toHaveBeenCalledWith('/@api/repos/octocat/draft/pulls/7/round', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reviewers: ['@ada', 'Supervisor Sam'], body: 'Round 2 brief' }),
+    });
+  });
+
+  it('throws BffError on a non-2xx answer', async () => {
+    const fetchFn = vi.fn(async () => response({ error: 'unauthenticated' }, 401));
+
+    await expect(
+      announceRound(
+        'octocat',
+        'draft',
+        7,
+        { reviewers: ['@ada'], body: 'brief' },
+        fetchFn as unknown as typeof fetch,
+      ),
     ).rejects.toBeInstanceOf(BffError);
   });
 });

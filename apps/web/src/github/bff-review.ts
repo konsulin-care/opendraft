@@ -41,6 +41,14 @@ export type MergePullResult =
   | { kind: 'not-mergeable' }
   | { kind: 'head-moved' };
 
+/** Reviewers and brief announced for a review round. */
+export interface RoundInput {
+  /** Reviewer entries: `@login` GitHub users or plain display names. */
+  reviewers: string[];
+  /** Review brief placed in the pull request body. */
+  body: string;
+}
+
 /** Annotated tag to create on a merge commit. */
 export interface TagInput {
   /** Tag name, e.g. `v1.2.0`. */
@@ -121,6 +129,28 @@ export async function createTag(
     if (error instanceof BffError && error.status === 409) return { kind: 'exists' };
     throw error;
   }
+}
+
+/**
+ * Announce a review round on a pull request, posting its reviewers and brief.
+ * @param owner - Repository owner login.
+ * @param repo - Repository name.
+ * @param number - Pull request number.
+ * @param input - Reviewer entries and review brief of the round.
+ * @param fetchFn - Fetch implementation; injectable for tests.
+ * @returns Resolves once the BFF accepted the round.
+ * @throws {@link BffError} for any non-2xx BFF answer.
+ */
+// eslint-disable-next-line max-params -- public API keeps owner/repo/number/input/fetchFn positional
+export async function announceRound(
+  owner: string,
+  repo: string,
+  number: number,
+  input: RoundInput,
+  fetchFn: typeof fetch = fetch,
+): Promise<void> {
+  const path = `${repoPath(owner, repo)}/pulls/${number}/round`;
+  await post(path, { reviewers: input.reviewers, body: input.body }, fetchFn);
 }
 
 /**
