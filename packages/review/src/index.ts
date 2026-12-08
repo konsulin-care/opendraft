@@ -35,6 +35,8 @@ export {
 } from './session-io';
 export { foldRounds } from './rounds';
 export type { ReviewRound } from './rounds';
+export { roundReadiness } from './readiness';
+export type { RoundReadiness } from './readiness';
 export { foldThreads } from './threads';
 export type {
   FoldResult,
