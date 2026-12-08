@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseSession } from '@opendraft/review';
+import type { ReviewSession } from '@opendraft/review';
 import { MemoryWorkspace } from '@opendraft/workspace';
 
 import {
@@ -10,6 +11,8 @@ import {
 } from './draft-store';
 import { flushReviewDraft } from './flush-review-draft';
 import type { FlushReviewDraftOptions } from './flush-review-draft';
+import { readSessionMeta, writeSessionMeta } from './session-meta';
+import type { SessionMeta } from './session-meta';
 import type { DraftStorage } from './draft-store';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 
@@ -112,6 +115,24 @@ async function expectDraftCleared(storage: DraftStorage): Promise<void> {
   expect(restored.unsavedCount()).toBe(0);
 }
 
+/**
+ * Read and parse a written session file.
+ *
+ * @param workspace - Workspace holding the written file.
+ * @param path - Repository-relative path of the session file.
+ * @returns The parsed session, asserting that parsing succeeded.
+ */
+async function readSessionFile(
+  workspace: MemoryWorkspace,
+  path: string,
+): Promise<ReviewSession> {
+  const written = await workspace.readFile(path);
+  const parsed = parseSession(written as string);
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) throw new Error('session file did not parse');
+  return parsed.session;
+}
+
 describe('flushReviewDraft', () => {
   it('writes the draft as a session file and clears the draft', async () => {
     const workspace = new MemoryWorkspace();
@@ -140,6 +161,52 @@ describe('flushReviewDraft', () => {
       flushReviewDraft(flushOptions(workspace, storage)),
     ).rejects.toThrow(/budi-/);
 
+    expect(await workspace.listAll()).toEqual([]);
+  });
+});
+
+describe('flushReviewDraft session meta', () => {
+  it('writes verdict and request into the session and clears the meta', async () => {
+    const workspace = new MemoryWorkspace();
+    const storage = await seededStorage();
+    const meta: SessionMeta = {
+      verdict: 'changes-requested',
+      request: { reviewers: ['sari'], due: '2026-12-01', message: 'Please review' },
+    };
+    await writeSessionMeta(storage, KEY, meta);
+
+    const path = await flushReviewDraft(flushOptions(workspace, storage));
+    const session = await readSessionFile(workspace, path as string);
+
+    expect(session.verdict).toBe(meta.verdict);
+    expect(session.request).toEqual(meta.request);
+    expect(await readSessionMeta(storage, KEY)).toEqual({});
+  });
+
+  it('writes a session with no items when the meta carries a request', async () => {
+    const workspace = new MemoryWorkspace();
+    const storage = createMemoryDraftStorage();
+    const request = { reviewers: ['sari'], message: 'Please review' };
+    await writeSessionMeta(storage, KEY, { request });
+
+    const path = await flushReviewDraft(flushOptions(workspace, storage));
+
+    expect(path).toBe(`${DIR}/_review/20261127-101500-budi.yml`);
+    const session = await readSessionFile(workspace, path as string);
+
+    expect(session.items).toEqual([]);
+    expect(session.request).toEqual(request);
+    expect(await readSessionMeta(storage, KEY)).toEqual({});
+  });
+
+  it('writes nothing for an empty draft carrying only a verdict', async () => {
+    const workspace = new MemoryWorkspace();
+    const storage = createMemoryDraftStorage();
+    await writeSessionMeta(storage, KEY, { verdict: 'approve' });
+
+    const path = await flushReviewDraft(flushOptions(workspace, storage));
+
+    expect(path).toBeNull();
     expect(await workspace.listAll()).toEqual([]);
   });
 });

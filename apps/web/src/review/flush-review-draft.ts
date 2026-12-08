@@ -16,6 +16,7 @@ import type { WorkspaceAdapter } from '@opendraft/workspace';
 
 import { createReviewDraftStore } from './draft-store';
 import type { DraftStorage } from './draft-store';
+import { clearSessionMeta, readSessionMeta, withSessionMeta } from './session-meta';
 
 /** Inputs of {@link flushReviewDraft}. */
 export interface FlushReviewDraftOptions {
@@ -65,8 +66,9 @@ export async function flushReviewDraft(
     now: () => now,
   }).load();
 
-  const session = store.toSession();
-  if (session.items.length === 0) return null;
+  const meta = await readSessionMeta(options.storage, options.key);
+  const session = withSessionMeta(store.toSession(), meta);
+  if (session.items.length === 0 && session.request === undefined) return null;
 
   const path = sessionFilePath(options.manuscriptDir, now, options.login);
   const errors = checkSession(path, session);
@@ -75,6 +77,7 @@ export async function flushReviewDraft(
   }
 
   await options.workspace.writeFile(path, serializeSession(session));
+  await clearSessionMeta(options.storage, options.key);
   await store.clear();
   return path;
 }
