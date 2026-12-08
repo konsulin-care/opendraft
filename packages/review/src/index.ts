@@ -28,6 +28,7 @@ export { preCommitReview } from './precommit';
 export type { PreCommitChange, PreCommitResult } from './precommit';
 export type { SessionFileEntry } from './session-check';
 export {
+  REVIEW_DECISIONS,
   REVIEW_SCHEMA_ID,
   parseSession,
   serializeSession,
@@ -50,6 +51,7 @@ export type { ResponseExportInput } from './export';
 export type {
   ParseSessionResult,
   ResponseItem,
+  ResponseRevision,
   ReviewDecision,
   ReviewItem,
   ReviewSession,

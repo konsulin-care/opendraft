@@ -44,6 +44,13 @@ const session: ReviewSession = {
       commit: APPLIED,
       at: '2026-11-28T09:05:00Z',
     },
+    {
+      re: 'budi-7k2f',
+      id: 'budi-7k2h',
+      comment: 'Tightened the wording.',
+      revise: { comment: 'Rename this letter.', replace: 'A' },
+      at: '2026-11-28T09:10:00Z',
+    },
   ],
 };
 
@@ -60,6 +67,28 @@ describe('serializeSession', () => {
     if (parsed.ok) {
       expect(parsed.session).toEqual(session);
     }
+  });
+
+  it('writes response id and revise in canonical key order', () => {
+    const ordered = serializeSession({
+      schema: 'opendraft/review@1',
+      base: BASE,
+      items: [
+        {
+          at: '2026-11-28T09:10:00Z',
+          commit: APPLIED,
+          decision: 'addressed',
+          revise: { replace: 'z' },
+          comment: 'Done.',
+          id: 'budi-7k2h',
+          re: 'budi-7k2g',
+        },
+      ],
+    });
+    const keys = ['re:', 'id:', 'comment:', 'revise:', 'decision:', 'commit:', 'at:'];
+    const positions = keys.map((key) => ordered.search(new RegExp(`^(?: {2}- | {4})${key}`, 'm')));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   });
 });
 
@@ -96,5 +125,57 @@ describe('parseSession', () => {
   it('reports an empty document as schema-invalid', () => {
     const parsed = parseSession('');
     expect(parsed.ok).toBe(false);
+  });
+});
+
+const withRevision: ReviewSession = {
+  schema: 'opendraft/review@1',
+  base: BASE,
+  items: [
+    {
+      id: 'budi-7k2f',
+      file: 'blocks/_intro.qmd',
+      start: 2,
+      end: 3,
+      exact: 'B',
+      comment: 'Rename this letter.',
+      at: '2026-11-27T10:15:00Z',
+    },
+    {
+      re: 'budi-7k2f',
+      id: 'sari-8m3a',
+      comment: 'Updated wording.',
+      revise: { comment: 'Rename this letter, please.' },
+      decision: 'addressed',
+      commit: APPLIED,
+      at: '2026-11-28T09:00:00Z',
+    },
+    {
+      re: 'sari-8m3a',
+      id: 'sari-8m3b',
+      revise: { replace: 'C' },
+      at: '2026-11-28T09:05:00Z',
+    },
+  ],
+};
+
+describe('responses with id and revise', () => {
+  it('writes response keys in canonical order', () => {
+    const text = serializeSession(withRevision);
+    const body = text.slice(text.indexOf('  - re: budi-7k2f'));
+    const keys = ['re', 'id', 'comment', 'revise', 'decision', 'commit', 'at'];
+    const positions = keys.map((key) =>
+      key === 're' ? body.indexOf('re:') : body.indexOf(`    ${key}:`),
+    );
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
+  it('round-trips id and revise unchanged', () => {
+    const parsed = parseSession(serializeSession(withRevision));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.session).toEqual(withRevision);
+    }
   });
 });

@@ -4,8 +4,27 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 /** Fixed schema identifier written to every review session file. */
 export const REVIEW_SCHEMA_ID = 'opendraft/review@1';
 
+/** Every decision an item can apply to its thread, in schema order. */
+export const REVIEW_DECISIONS = [
+  'accepted',
+  'rejected',
+  'resolved',
+  'reopened',
+  'withdrawn',
+  'addressed',
+  'retracted',
+] as const;
+
 /** Decision an item can apply to its thread. */
-export type ReviewDecision = 'accepted' | 'rejected' | 'resolved' | 'reopened';
+export type ReviewDecision = (typeof REVIEW_DECISIONS)[number];
+
+/** Revision of the targeted item's text by its author. */
+export interface ResponseRevision {
+  /** Replacement markdown comment. */
+  comment?: string;
+  /** Replacement suggestion text. */
+  replace?: string;
+}
 
 /** A review thread: an optional comment and/or a suggested replacement. */
 export interface ThreadItem {
@@ -33,12 +52,14 @@ export interface ThreadItem {
   at: string;
 }
 
-/** A response to a thread: a reply and/or a decision. */
-export interface ResponseItem {
-  /** Thread id this item responds to. */
+/** Fields shared by every response variant. */
+interface ResponseFields {
+  /** Thread or reply id this item responds to. */
   re: string;
   /** Optional markdown reply. */
   comment?: string;
+  /** Optional revision of the targeted item's text. */
+  revise?: ResponseRevision;
   /** Optional decision applied to the thread. */
   decision?: ReviewDecision;
   /** Commit that applied an accepted suggestion. */
@@ -47,8 +68,21 @@ export interface ResponseItem {
   at: string;
 }
 
-/** A single entry in a review session. */
-export type ReviewItem = ThreadItem | ResponseItem;
+/**
+ * A response to a thread: a reply and/or a decision.
+ *
+ * The union models the optional reply id: responses without an id have no `id`
+ * property, so `'id' in item` narrows identified responses to a string id.
+ */
+export type ResponseItem = ResponseFields | (ResponseFields & { id: string });
+
+/**
+ * A single entry in a review session.
+ *
+ * Responses declare `base?: never` so `'id' in item`, the thread discriminator
+ * used across the codebase, still settles the shared `base` accessor.
+ */
+export type ReviewItem = ThreadItem | (ResponseItem & { base?: never });
 
 /** A review session file: one person's review of one manuscript. */
 export interface ReviewSession {
@@ -91,7 +125,7 @@ const THREAD_KEYS = [
 ] as const;
 
 /** Key order for serialized response items. */
-const RESPONSE_KEYS = ['re', 'comment', 'decision', 'commit', 'at'] as const;
+const RESPONSE_KEYS = ['re', 'id', 'comment', 'revise', 'decision', 'commit', 'at'] as const;
 
 /**
  * Copy the declared keys of a value in a fixed order, dropping `undefined`.

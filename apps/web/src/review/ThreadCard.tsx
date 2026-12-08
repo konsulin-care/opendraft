@@ -57,6 +57,9 @@ const LABELS: Record<ReviewDecision, string> = {
   rejected: 'Reject',
   resolved: 'Resolve',
   reopened: 'Reopen',
+  withdrawn: 'Withdraw',
+  addressed: 'Mark addressed',
+  retracted: 'Retract',
 };
 
 /**
