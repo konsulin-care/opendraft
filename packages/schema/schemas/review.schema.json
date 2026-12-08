@@ -100,7 +100,12 @@
               "re": {
                 "type": "string",
                 "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?-[0-9a-z]{4,12}$",
-                "description": "Thread id this item responds to."
+                "description": "Thread or reply id this item responds to."
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?-[0-9a-z]{4,12}$",
+                "description": "Optional reply id: <login>-<base36>."
               },
               "comment": {
                 "type": "string",
@@ -108,8 +113,26 @@
               },
               "decision": {
                 "type": "string",
-                "enum": ["accepted", "rejected", "resolved", "reopened"],
+                "enum": [
+                  "accepted",
+                  "rejected",
+                  "resolved",
+                  "reopened",
+                  "withdrawn",
+                  "addressed",
+                  "retracted"
+                ],
                 "description": "Optional decision applied to the thread."
+              },
+              "revise": {
+                "type": "object",
+                "description": "Optional revision of the targeted item's text.",
+                "properties": {
+                  "comment": { "type": "string" },
+                  "replace": { "type": "string" }
+                },
+                "additionalProperties": false,
+                "minProperties": 1
               },
               "commit": {
                 "type": "string",
@@ -124,7 +147,11 @@
             },
             "required": ["re", "at"],
             "additionalProperties": false,
-            "anyOf": [{ "required": ["comment"] }, { "required": ["decision"] }]
+            "anyOf": [
+              { "required": ["comment"] },
+              { "required": ["decision"] },
+              { "required": ["revise"] }
+            ]
           }
         ]
       }

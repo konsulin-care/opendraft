@@ -87,13 +87,60 @@ describe('validateReviewSession — invalid sessions', () => {
     expect(result.errors.map((e) => e.path)).toContain('items.3.decision');
   });
 
-  it('rejects an item carrying both id and re and reports its path', () => {
+  it('rejects a thread item carrying re and reports a path', () => {
     const session = validSession();
-    session.items[3] = { ...session.items[3], id: 'budi-7k2f' };
+    session.items[0] = { ...session.items[0], re: 'budi-8a1b' };
     const result = validateReviewSession(session);
     expect(result.valid).toBe(false);
     expect(result.errors.length).toBeGreaterThan(0);
     expect(result.errors.every((e) => e.path.length > 0)).toBe(true);
+  });
+});
+
+describe('validateReviewSession — extended decisions', () => {
+  it.each(['withdrawn', 'addressed', 'retracted'])('accepts a response with decision %s', (decision) => {
+    const session = validSession();
+    session.items[3] = { ...session.items[3], decision };
+    const result = validateReviewSession(session);
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+});
+
+describe('validateReviewSession — response id and revise', () => {
+  it('accepts a response with an id and a revise object', () => {
+    const session = validSession();
+    session.items[3] = {
+      re: 'budi-7k2f',
+      id: 'budi-7k2f-7a1b',
+      revise: { comment: 'Updated note', replace: 'Y' },
+      at: AT,
+    };
+    const result = validateReviewSession(session);
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('accepts a response carrying only revise', () => {
+    const session = validSession();
+    session.items[3] = { re: 'budi-7k2f', revise: { replace: 'Y' }, at: AT };
+    const result = validateReviewSession(session);
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('rejects an empty revise object', () => {
+    const session = validSession();
+    session.items[3] = { re: 'budi-7k2f', revise: {}, at: AT };
+    const result = validateReviewSession(session);
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects a revise object with unknown keys', () => {
+    const session = validSession();
+    session.items[3] = { re: 'budi-7k2f', revise: { replace: 'Y', nope: 'x' }, at: AT };
+    const result = validateReviewSession(session);
+    expect(result.valid).toBe(false);
   });
 });
 
