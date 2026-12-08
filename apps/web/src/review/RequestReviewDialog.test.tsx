@@ -28,7 +28,7 @@ describe('RequestReviewDialog submit', () => {
     const { onSubmit, onClose } = renderDialog();
 
     fireEvent.change(screen.getByLabelText('Reviewers'), {
-      target: { value: 'sari, budi-2  ada' },
+      target: { value: '@sari, Dr. Sari Wulandari' },
     });
     fireEvent.change(screen.getByLabelText('Due date'), {
       target: { value: '2026-12-01' },
@@ -39,7 +39,7 @@ describe('RequestReviewDialog submit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
 
     expect(onSubmit).toHaveBeenCalledWith({
-      reviewers: ['sari', 'budi-2', 'ada'],
+      reviewers: ['@sari', 'Dr. Sari Wulandari'],
       due: '2026-12-01',
       message: 'Please review this round',
     });
@@ -52,12 +52,14 @@ describe('RequestReviewDialog validation', () => {
     const { onSubmit } = renderDialog();
 
     fireEvent.change(screen.getByLabelText('Reviewers'), {
-      target: { value: 'sari, bad_login' },
+      target: { value: '@bad login' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
 
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('bad_login');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Invalid reviewer login: @bad login',
+    );
   });
 
   it('blocks submit and shows an error for a past due date', () => {

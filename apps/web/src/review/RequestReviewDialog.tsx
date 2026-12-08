@@ -1,9 +1,9 @@
 /**
  * Dialog asking named collaborators to review the manuscript.
  *
- * Reviewers are typed as a comma- or space-separated list of GitHub logins.
- * The dialog validates the logins and an optional due date that must not be in
- * the past, then hands the parsed request to its host.
+ * Reviewers are typed as a comma- or newline-separated list of `@login` tests
+ * or plain display names. The dialog validates the entries and an optional due
+ * date that must not be in the past, then hands the parsed request to its host.
  */
 
 import { useState } from 'react';
@@ -11,8 +11,11 @@ import type { ReactNode } from 'react';
 
 import type { ReviewRequest } from '@opendraft/review';
 
-/** GitHub login pattern accepted by the review schema. */
-const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+/** GitHub login pattern accepted by the review schema, including the `@`. */
+const LOGIN = /^@[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+/** Maximum length of a plain display-name reviewer entry. */
+const MAX_NAME = 100;
 
 /** Props for {@link RequestReviewDialog}. */
 export interface RequestReviewDialogProps {
@@ -36,27 +39,47 @@ const SECONDARY_BUTTON =
   'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100';
 
 /**
- * Split a reviewer list on commas and whitespace and drop duplicates.
+ * Split a reviewer list on commas and newlines, trim entries and drop
+ * case-insensitive duplicates while keeping the first spelling.
  *
  * @param text - Raw reviewer input.
- * @returns The distinct logins in input order.
+ * @returns The distinct reviewer entries in input order.
  */
 function parseReviewers(text: string): string[] {
   const seen = new Set<string>();
-  for (const entry of text.split(/[\s,]+/)) {
-    if (entry !== '') seen.add(entry);
+  const entries: string[] = [];
+  for (const raw of text.split(/[\n,]+/)) {
+    const entry = raw.trim();
+    if (entry === '') continue;
+    const key = entry.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push(entry);
   }
-  return [...seen];
+  return entries;
 }
 
 /**
- * Check whether a login matches the schema's GitHub login pattern.
+ * Check whether an `@login` entry matches the schema's GitHub login pattern.
  *
- * @param login - Candidate login.
+ * @param login - Candidate login including its leading `@`.
  * @returns True when the login is acceptable.
  */
 function isLogin(login: string): boolean {
   return LOGIN.test(login);
+}
+
+/**
+ * Validate one reviewer entry, an `@login` or a plain display name.
+ *
+ * @param entry - Trimmed reviewer entry.
+ * @returns The error text, or `null` when the entry is acceptable.
+ */
+function entryError(entry: string): string | null {
+  if (entry.startsWith('@')) {
+    return isLogin(entry) ? null : `Invalid reviewer login: ${entry}`;
+  }
+  return entry.length <= MAX_NAME ? null : `Reviewer name too long: ${entry}`;
 }
 
 /**
@@ -86,14 +109,16 @@ function buildRequest(
   message: string,
   now: Date,
 ): { request: ReviewRequest } | { error: string } {
-  const logins = parseReviewers(reviewers);
-  if (logins.length === 0) return { error: 'Add at least one reviewer login' };
-  const invalid = logins.find((login) => !isLogin(login));
-  if (invalid !== undefined) return { error: `Invalid reviewer login: ${invalid}` };
+  const entries = parseReviewers(reviewers);
+  if (entries.length === 0) return { error: 'Add at least one reviewer' };
+  for (const entry of entries) {
+    const error = entryError(entry);
+    if (error !== null) return { error };
+  }
   if (isPastDue(due, now)) return { error: 'Due date must not be in the past' };
   return {
     request: {
-      reviewers: logins,
+      reviewers: entries,
       ...(due === '' ? {} : { due }),
       ...(message === '' ? {} : { message }),
     },
@@ -130,7 +155,7 @@ function RequestReviewFields(props: FieldsProps): ReactNode {
           className={INPUT}
           value={reviewers.value}
           onChange={(event) => reviewers.onChange(event.target.value)}
-          placeholder="octocat, sari"
+          placeholder="@sari, Dr. Sari Wulandari"
         />
       </label>
       <label className={LABEL}>
