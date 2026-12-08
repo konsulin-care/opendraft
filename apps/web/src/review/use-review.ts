@@ -35,10 +35,11 @@ import {
   draftFold,
   hasSessionMeta,
   toFoldSessions,
+  useRevisionActions,
   useSaver,
   useSessionMeta,
 } from './use-review-save';
-import type { UseReviewSaveResult } from './use-review-save';
+import type { ReviewRevisionActions, UseReviewSaveResult } from './use-review-save';
 
 export type { UseReviewSaveResult } from './use-review-save';
 
@@ -57,7 +58,7 @@ export interface UseReviewOptions {
   now?: () => Date;
   random?: () => number;
 }
-export interface UseReviewResult {
+export interface UseReviewResult extends ReviewRevisionActions {
   threads: ViewThread[];
   view: ThreadView;
   loading: boolean;
@@ -230,6 +231,16 @@ function useActions(context: ActionsContext) {
     mutate(() => loaded.storeRef.current?.removeItem(id) ?? false);
   return { stageDecision, reply, addItem, updateItem, removeItem };
 }
+/** Track per-file revision counters bumped by immediate accepts. */
+function useRevisions() {
+  const [revisions, setRevisions] = useState<Record<string, number>>({});
+  const bumpRevision = useCallback(
+    (file: string) => setRevisions((c) => ({ ...c, [file]: (c[file] ?? 0) + 1 })),
+    [],
+  );
+  return { revisions, bumpRevision };
+}
+
 /**
  * Review state and actions for one manuscript.
  *
@@ -243,11 +254,7 @@ function useActions(context: ActionsContext) {
 export function useReview(options: UseReviewOptions): UseReviewResult {
   const { threadsRef, latestAt } = useLatestAt();
   const loaded = useLoadedReview(options, latestAt);
-  const [revisions, setRevisions] = useState<Record<string, number>>({});
-  const bumpRevision = useCallback(
-    (file: string) => setRevisions((current) => ({ ...current, [file]: (current[file] ?? 0) + 1 })),
-    [],
-  );
+  const { revisions, bumpRevision } = useRevisions();
   const threads = useMemo<ViewThread[]>(() => {
     const draft = draftFold(loaded.storeRef.current?.toSession() ?? null, options, loaded.meta, false);
     const fold = toFoldSessions(loaded.sessions);
@@ -265,6 +272,7 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
     return foldRounds(fold, options.now?.() ?? new Date());
   }, [loaded.sessions, loaded.version, loaded.meta, options]);
   const actions = useActions({ loaded, options, threads, bumpRevision });
+  const revisionActions = useRevisionActions(loaded.storeRef, loaded.bump);
   const view = useMemo(
     () => buildThreadView(threads, { me: options.login, blockOrder: [] }),
     [threads, options.login],
@@ -287,6 +295,6 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
   return {
     threads, view, loading: loaded.loading, saving: saver.saving, unsavedCount,
     sessionMeta: loaded.meta, rounds, setSessionMeta: loaded.setSessionMeta,
-    revisions, fileRevision, ...actions, save: saver.save,
+    revisions, fileRevision, ...actions, ...revisionActions, save: saver.save,
   };
 }

@@ -7,7 +7,7 @@
 import { useCallback, useRef, useState } from 'react';
 
 import { parseSession, serializeSession, sessionFilePath } from '@opendraft/review';
-import type { FoldSession, ReviewSession, Thread } from '@opendraft/review';
+import type { FoldSession, ResponseRevision, ReviewSession, Thread } from '@opendraft/review';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 
 import { anchorThreads, readManuscriptFiles } from './apply-accept';
@@ -120,6 +120,36 @@ export function useSessionMeta(
     await clearSessionMeta(storage, draftKey);
   }, [storage, draftKey]);
   return { meta, setSessionMeta, restoreMeta, flushMeta, clearMeta };
+}
+
+/** Revision and retraction actions of the review reader. */
+export interface ReviewRevisionActions {
+  revise(targetId: string, patch: ResponseRevision): void;
+  retract(targetId: string): void;
+}
+
+/**
+ * Build the store-backed revise and retract actions of the review hook.
+ * @param storeRef - Draft store handle owned by the loaded hook.
+ * @param bump - Bumps the render version so the folded view refreshes.
+ * @returns The revise and retract actions.
+ */
+export function useRevisionActions(
+  storeRef: { current: ReviewDraftStore | null },
+  bump: () => void,
+): ReviewRevisionActions {
+  const revise = useCallback((targetId: string, patch: ResponseRevision) => {
+    const store = storeRef.current;
+    const hasText = patch.comment !== undefined || patch.replace !== undefined;
+    if (store !== null && hasText) { store.revise(targetId, patch); bump(); }
+  }, [storeRef, bump]);
+  const retract = useCallback((targetId: string) => {
+    const store = storeRef.current;
+    if (store === null) return;
+    store.retract(targetId);
+    bump();
+  }, [storeRef, bump]);
+  return { revise, retract };
 }
 
 /** Outcome of a review save, including local unavailability and conflicts. */
