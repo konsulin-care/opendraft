@@ -1,7 +1,7 @@
 import type { Thread, ThreadKind, ThreadState } from '@opendraft/review';
 import { describe, expect, it } from 'vitest';
 
-import { buildThreadView } from './thread-view';
+import { buildThreadView, countCurrentOpen } from './thread-view';
 import type { ViewThread } from './thread-view';
 
 /** Base commit SHA shared by fixtures. */
@@ -160,6 +160,38 @@ describe('buildThreadView counts', () => {
     const view = buildThreadView(threads, { me: 'budi', blockOrder: BLOCK_ORDER });
 
     expect(view.counts).toEqual({ open: 37, total: 142 });
+  });
+});
+
+describe('countCurrentOpen', () => {
+  it('counts open comments and open suggestions alike', () => {
+    const threads = [
+      thread({ id: 'comment-1', kind: 'comment' }),
+      thread({ id: 'suggestion-1', kind: 'suggestion' }),
+    ];
+
+    expect(countCurrentOpen(threads)).toBe(2);
+  });
+
+  it('excludes resolved, accepted and rejected threads', () => {
+    const threads = [
+      thread({ id: 'open-1' }),
+      thread({ id: 'resolved-1', state: 'resolved' }),
+      thread({ id: 'accepted-1', kind: 'suggestion', state: 'accepted' }),
+      thread({ id: 'rejected-1', kind: 'suggestion', state: 'rejected' }),
+    ];
+
+    expect(countCurrentOpen(threads)).toBe(1);
+  });
+
+  it('excludes outdated threads and keeps the ones still anchored in place', () => {
+    const threads = [
+      thread({ id: 'stale', outdated: true }),
+      thread({ id: 'in-place', outdated: false }),
+      thread({ id: 'unflagged' }),
+    ];
+
+    expect(countCurrentOpen(threads)).toBe(2);
   });
 });
 

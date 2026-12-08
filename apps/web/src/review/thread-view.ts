@@ -230,6 +230,20 @@ function countThreads(threads: readonly ViewThread[]): ThreadViewCounts {
 }
 
 /**
+ * Count the threads still needing review attention.
+ *
+ * Open comments and open suggestions both count. Resolved, accepted and
+ * rejected threads are final, and an open thread whose anchor is outdated no
+ * longer points at the text it reviewed, so neither counts.
+ *
+ * @param threads - Folded threads, including their display-only anchor state.
+ * @returns Number of open, still-anchored threads.
+ */
+export function countCurrentOpen(threads: readonly ViewThread[]): number {
+  return threads.filter((thread) => thread.state === 'open' && thread.outdated !== true).length;
+}
+
+/**
  * Build the grouped, filtered review list.
  *
  * Counts always cover every thread, so progress stays stable while filters
