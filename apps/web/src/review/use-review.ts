@@ -5,11 +5,16 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { MutableRefObject } from 'react';
 
-import { authorityDecider, foldThreads, sessionFilePath } from '@opendraft/review';
+import {
+  authorityDecider,
+  foldRounds,
+  foldThreads,
+} from '@opendraft/review';
 import type {
-  FoldSession,
   ReviewDecision,
+  ReviewRound,
   Thread,
   ThreadItem,
 } from '@opendraft/review';
@@ -24,7 +29,15 @@ import { latestThreadAt } from './draft-store-codec';
 import { loadReviewSessions } from './load-sessions';
 import type { LoadedReviewSession } from './load-sessions';
 import type { ReviewSaveDeps } from './save-review';
-import { useSaver } from './use-review-save';
+import { readSessionMeta } from './session-meta';
+import type { SessionMeta } from './session-meta';
+import {
+  draftFold,
+  hasSessionMeta,
+  toFoldSessions,
+  useSaver,
+  useSessionMeta,
+} from './use-review-save';
 import type { UseReviewSaveResult } from './use-review-save';
 
 export type { UseReviewSaveResult } from './use-review-save';
@@ -50,6 +63,12 @@ export interface UseReviewResult {
   loading: boolean;
   saving: boolean;
   unsavedCount: number;
+  /** Verdict and request staged for the next save. */
+  sessionMeta: SessionMeta;
+  /** Rounds folded from loaded sessions and the staged draft request. */
+  rounds: ReviewRound[];
+  /** Stage a verdict or request for the next save. */
+  setSessionMeta(meta: SessionMeta): void;
   /** Per-file revision counters, bumped when an immediate accept rewrites a file. */
   revisions: Record<string, number>;
   /** Current revision counter of one manuscript-relative file; 0 when never rewritten. */
@@ -89,6 +108,27 @@ async function loadDraft(
   await store.load();
   return store;
 }
+function pickBase(latest: MutableRefObject<UseReviewOptions>, loaded: LoadedReviewSession[]) {
+  return latest.current.base ?? loaded[loaded.length - 1]?.session.base ?? '';
+}
+interface RestoreContext {
+  latest: MutableRefObject<UseReviewOptions>;
+  latestAt: (threadId: string) => string | undefined;
+  storage: DraftStorage;
+  workspace: WorkspaceAdapter;
+  manuscriptDir: string;
+}
+async function restoreDraft(context: RestoreContext) {
+  const loaded = await loadReviewSessions(context.workspace, context.manuscriptDir);
+  const base = pickBase(context.latest, loaded.sessions);
+  const options = context.latest.current;
+  const store = await loadDraft(options, loaded.sessions, base, context.latestAt);
+  const meta = await readSessionMeta(context.storage, reviewDraftStorageKey(
+    options.scope ?? options.manuscriptDir,
+    options.manuscriptDir,
+  ));
+  return { loaded, base, store, meta };
+}
 function useLatestAt() {
   const threadsRef = useRef<readonly Thread[]>([]);
   const latestAt = useCallback(
@@ -112,11 +152,12 @@ function useLoadedReview(
   const storeRef = useRef<ReviewDraftStore | null>(null);
   const baseRef = useRef(options.base ?? '');
   const bump = useCallback(() => setVersion((value) => value + 1), []);
-  const pickBase = (loaded: LoadedReviewSession[]) =>
-    latest.current.base ?? loaded[loaded.length - 1]?.session.base ?? '';
+  const draftKey = useMemo(() => reviewDraftStorageKey(scope, manuscriptDir), [scope, manuscriptDir]);
+  const staged = useSessionMeta(storage, draftKey, bump);
+  const { restoreMeta } = staged;
   const reload = useCallback(async () => {
     const loaded = await loadReviewSessions(workspace, manuscriptDir);
-    baseRef.current = pickBase(loaded.sessions);
+    baseRef.current = pickBase(latest, loaded.sessions);
     setSessions(loaded.sessions);
     return loaded.sessions;
   }, [workspace, manuscriptDir]);
@@ -124,22 +165,23 @@ function useLoadedReview(
     let cancelled = false;
     storeRef.current = null;
     setLoading(true);
-    void (async () => {
-      const loaded = await loadReviewSessions(workspace, manuscriptDir);
-      baseRef.current = pickBase(loaded.sessions);
-      const store = await loadDraft(latest.current, loaded.sessions, baseRef.current, latestAt);
+    void restoreDraft({ latest, latestAt, storage, workspace, manuscriptDir }).then((restored) => {
       if (cancelled) return;
-      storeRef.current = store;
-      setSessions(loaded.sessions);
+      storeRef.current = restored.store;
+      baseRef.current = restored.base;
+      restoreMeta(restored.meta);
+      setSessions(restored.loaded.sessions);
       setLoading(false);
       bump();
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [workspace, manuscriptDir, scope, login, storage, latestAt, bump]);
+    });
+    return () => { cancelled = true; };
+  }, [workspace, manuscriptDir, scope, login, storage, latestAt, bump, restoreMeta]);
 
-  return { sessions, loading, version, storeRef, baseRef, reload, bump };
+  return {
+    sessions, loading, version, storeRef, baseRef, reload, bump, meta: staged.meta,
+    setSessionMeta: staged.setSessionMeta, clearSessionMeta: staged.clearMeta,
+    flushSessionMeta: staged.flushMeta,
+  };
 }
 interface ActionsContext {
   loaded: ReturnType<typeof useLoadedReview>;
@@ -207,19 +249,21 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
     [],
   );
   const threads = useMemo<ViewThread[]>(() => {
-    const draft = loaded.storeRef.current?.toSession() ?? null;
-    const now = options.now?.() ?? new Date();
-    const path = sessionFilePath(options.manuscriptDir, now, options.login);
-    const fold: FoldSession[] = loaded.sessions.map((entry) => ({
-      path: entry.path,
-      session: entry.session,
-      origin: entry.origin,
-    }));
-    if (draft !== null && draft.items.length > 0) fold.push({ path, session: draft, origin: 'draft' });
+    const draft = draftFold(loaded.storeRef.current?.toSession() ?? null, options, loaded.meta, false);
+    const fold = toFoldSessions(loaded.sessions);
+    if (draft !== null && draft.session.items.length > 0) fold.push(draft);
     const decider = authorityDecider({ login: options.login, canPush: options.canPush });
     return foldThreads(fold, decider).threads;
-  }, [loaded.sessions, loaded.version, options]);
+  }, [loaded.sessions, loaded.version, loaded.meta, options]);
   threadsRef.current = threads;
+  const rounds = useMemo<ReviewRound[]>(() => {
+    const draft = draftFold(loaded.storeRef.current?.toSession() ?? null, options, loaded.meta, true);
+    const fold = toFoldSessions(loaded.sessions);
+    if (draft !== null && (draft.session.items.length > 0 || hasSessionMeta(loaded.meta))) {
+      fold.push(draft);
+    }
+    return foldRounds(fold, options.now?.() ?? new Date());
+  }, [loaded.sessions, loaded.version, loaded.meta, options]);
   const actions = useActions({ loaded, options, threads, bumpRevision });
   const view = useMemo(
     () => buildThreadView(threads, { me: options.login, blockOrder: [] }),
@@ -227,16 +271,22 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
   );
   const fileRevision = useCallback((file: string): number => revisions[file] ?? 0, [revisions]);
   const unsavedCount = useMemo(
-    () => loaded.storeRef.current?.unsavedCount() ?? 0,
-    [loaded.version],
+    () =>
+      (loaded.storeRef.current?.unsavedCount() ?? 0) +
+      (hasSessionMeta(loaded.meta) ? 1 : 0),
+    [loaded.version, loaded.meta],
   );
   const saver = useSaver({
     ...options,
     threads,
     loaded,
+    sessionMeta: loaded.meta,
+    clearSessionMeta: loaded.clearSessionMeta,
+    flushSessionMeta: loaded.flushSessionMeta,
   });
   return {
     threads, view, loading: loaded.loading, saving: saver.saving, unsavedCount,
+    sessionMeta: loaded.meta, rounds, setSessionMeta: loaded.setSessionMeta,
     revisions, fileRevision, ...actions, save: saver.save,
   };
 }

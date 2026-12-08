@@ -44,3 +44,15 @@ export function useReviewContext(): UseReviewResult {
   }
   return value;
 }
+
+/**
+ * Read the review state when a provider is present.
+ *
+ * Used by components that also render outside the reader, such as the round
+ * bar and composer previews.
+ *
+ * @returns The shared review state, or null outside a {@link ReviewProvider}.
+ */
+export function useOptionalReviewContext(): UseReviewResult | null {
+  return useContext(ReviewContext);
+}

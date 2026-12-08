@@ -4,19 +4,123 @@
  * size budget.
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
-import type { Thread } from '@opendraft/review';
+import { parseSession, serializeSession, sessionFilePath } from '@opendraft/review';
+import type { FoldSession, ReviewSession, Thread } from '@opendraft/review';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 
 import { anchorThreads, readManuscriptFiles } from './apply-accept';
-import type { ReviewDraftStore } from './draft-store';
+import type { DraftStorage, ReviewDraftStore } from './draft-store';
 import type { LoadedReviewSession } from './load-sessions';
 import { planReviewSave } from './save-plan';
 import type { PlanReviewSaveResult } from './save-plan';
 import { saveReview } from './save-review';
 import type { ReviewSaveDeps, SaveReviewResult } from './save-review';
 import { decideReviewRoute } from './save-route';
+import { clearSessionMeta, withSessionMeta, writeSessionMeta } from './session-meta';
+import type { SessionMeta } from './session-meta';
+import type { UseReviewOptions } from './use-review';
+
+/**
+ * Map loaded sessions to the fold input shape.
+ *
+ * @param sessions - Sessions loaded from the repository.
+ * @returns Fold sessions in load order.
+ */
+export function toFoldSessions(sessions: readonly LoadedReviewSession[]): FoldSession[] {
+  return sessions.map((entry) => ({
+    path: entry.path,
+    session: entry.session,
+    origin: entry.origin,
+  }));
+}
+
+/**
+ * Build the fold session for the local draft, optionally with staged meta.
+ *
+ * @param session - Draft session, or null when no draft is loaded.
+ * @param options - Hook options carrying the viewer and manuscript.
+ * @param meta - Staged session meta to apply.
+ * @param withMeta - Whether to merge the staged meta into the session.
+ * @returns The draft fold session, or null without a draft.
+ */
+export function draftFold(
+  session: ReviewSession | null,
+  options: UseReviewOptions,
+  meta: SessionMeta,
+  withMeta: boolean,
+): FoldSession | null {
+  if (session === null) return null;
+  const now = options.now?.() ?? new Date();
+  const path = sessionFilePath(options.manuscriptDir, now, options.login);
+  const next = withMeta ? withSessionMeta(session, meta) : session;
+  return { path, session: next, origin: 'draft' };
+}
+
+/**
+ * Whether staged meta carries a verdict or request worth delivering.
+ *
+ * @param meta - Staged session meta.
+ * @returns `true` when at least one field is set.
+ */
+export function hasSessionMeta(meta: SessionMeta): boolean {
+  return meta.verdict !== undefined || meta.request !== undefined;
+}
+
+/** Staged session meta plus the actions that persist and clear it. */
+export interface StagedSessionMeta {
+  /** Verdict and request staged for the next save. */
+  meta: SessionMeta;
+  /** Replace the staged meta and persist it under the draft key. */
+  setSessionMeta(meta: SessionMeta): void;
+  /** Restore meta read from storage without writing it back. */
+  restoreMeta(meta: SessionMeta): void;
+  /** Await the latest meta write. */
+  flushMeta(): Promise<void>;
+  /** Clear the staged meta after a successful save. */
+  clearMeta(): Promise<void>;
+}
+
+/**
+ * Keep session meta in React state and draft storage until the next save.
+ *
+ * @param storage - Storage holding the draft and its meta sibling key.
+ * @param draftKey - Draft storage key; meta lives under `<draftKey>:meta`.
+ * @param onChange - Called after every staged change so the view refreshes.
+ * @returns The staged meta and its actions.
+ */
+export function useSessionMeta(
+  storage: DraftStorage,
+  draftKey: string,
+  onChange: () => void,
+): StagedSessionMeta {
+  const [meta, setMeta] = useState<SessionMeta>({});
+  const pending = useRef<Promise<void>>(Promise.resolve());
+  const persist = useCallback(
+    (next: SessionMeta) => {
+      setMeta(next);
+      onChange();
+      pending.current = (hasSessionMeta(next)
+        ? writeSessionMeta(storage, draftKey, next)
+        : clearSessionMeta(storage, draftKey)
+      ).catch(() => undefined);
+    },
+    [storage, draftKey, onChange],
+  );
+  const setSessionMeta = useCallback(
+    (next: SessionMeta) => persist(hasSessionMeta(next) ? next : {}),
+    [persist],
+  );
+  const restoreMeta = useCallback((next: SessionMeta) => setMeta(next), []);
+  const flushMeta = useCallback(() => pending.current, []);
+  const clearMeta = useCallback(async () => {
+    await pending.current;
+    setMeta({});
+    await clearSessionMeta(storage, draftKey);
+  }, [storage, draftKey]);
+  return { meta, setSessionMeta, restoreMeta, flushMeta, clearMeta };
+}
 
 /** Outcome of a review save, including local unavailability and conflicts. */
 export type UseReviewSaveResult =
@@ -47,6 +151,12 @@ export interface SaverOptions {
   saveDeps?: ReviewSaveDeps;
   now?: () => Date;
   random?: () => number;
+  /** Verdict and request delivered with this save. */
+  sessionMeta?: SessionMeta;
+  /** Await any in-flight meta write before planning. */
+  flushSessionMeta?: () => Promise<void>;
+  /** Clear the staged meta after a successful save. */
+  clearSessionMeta?: () => Promise<void>;
 }
 
 /**
@@ -64,9 +174,11 @@ export async function buildSavePlan(context: {
   base: string;
   now: Date;
   random?: () => number;
+  /** Session-level verdict and request attached to the planned session. */
+  sessionMeta?: SessionMeta;
 }): Promise<PlanReviewSaveResult> {
   const files = await readManuscriptFiles(context.workspace, context.manuscriptDir);
-  return planReviewSave({
+  const plan = planReviewSave({
     draft: {
       items: context.store.items(),
       replies: context.store.replies(),
@@ -82,6 +194,18 @@ export async function buildSavePlan(context: {
     takenIds: new Set(context.threads.map((thread) => thread.id)),
     ...(context.random !== undefined ? { random: context.random } : {}),
   });
+  const meta = context.sessionMeta;
+  if (!plan.ok || meta === undefined || !hasSessionMeta(meta)) return plan;
+  const base = plan.sessionFor;
+  return {
+    ...plan,
+    sessionFor: (textCommitSha) => {
+      const planned = base(textCommitSha);
+      const parsed = parseSession(planned.content);
+      if (!parsed.ok) return planned;
+      return { ...planned, content: serializeSession(withSessionMeta(parsed.session, meta)) };
+    },
+  };
 }
 
 /**
@@ -102,6 +226,7 @@ export function useSaver(options: SaverOptions) {
     }
     setSaving(true);
     try {
+      await options.flushSessionMeta?.();
       const plan = await buildSavePlan({
         workspace: options.workspace,
         manuscriptDir: options.manuscriptDir,
@@ -111,6 +236,7 @@ export function useSaver(options: SaverOptions) {
         base: options.loaded.baseRef.current,
         now: options.now?.() ?? new Date(),
         ...(options.random !== undefined ? { random: options.random } : {}),
+        ...(options.sessionMeta !== undefined ? { sessionMeta: options.sessionMeta } : {}),
       });
       if (!plan.ok) return { ...plan, kind: 'conflict' };
       const route = decideReviewRoute({
@@ -129,6 +255,7 @@ export function useSaver(options: SaverOptions) {
       );
       if (result.ok) {
         await store.clear();
+        await options.clearSessionMeta?.();
         await options.loaded.reload();
         options.loaded.bump();
       }
