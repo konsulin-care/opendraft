@@ -40,6 +40,8 @@ export { foldRounds } from './rounds';
 export type { ReviewRound } from './rounds';
 export { roundReadiness } from './readiness';
 export type { RoundReadiness } from './readiness';
+export { reviewInbox } from './inbox';
+export type { InboxEntry, InboxKind, InboxManuscript } from './inbox';
 export { foldThreads } from './threads';
 export type {
   FoldResult,
