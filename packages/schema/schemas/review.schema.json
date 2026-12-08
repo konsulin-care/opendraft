@@ -19,6 +19,35 @@
       "type": "string",
       "description": "Optional markdown summary for this review session."
     },
+    "verdict": {
+      "type": "string",
+      "enum": ["approve", "changes-requested", "comment"],
+      "description": "Optional overall verdict for this review round."
+    },
+    "request": {
+      "type": "object",
+      "description": "Optional review request: named reviewers, due date and message.",
+      "properties": {
+        "reviewers": {
+          "type": "array",
+          "description": "GitHub logins of requested reviewers.",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+          }
+        },
+        "due": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Optional due date in YYYY-MM-DD form."
+        },
+        "message": {
+          "type": "string",
+          "description": "Optional message accompanying the request."
+        }
+      },
+      "additionalProperties": false
+    },
     "items": {
       "type": "array",
       "description": "Ordered review items: threads and responses.",

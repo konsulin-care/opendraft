@@ -54,7 +54,9 @@ export type {
   ResponseRevision,
   ReviewDecision,
   ReviewItem,
+  ReviewRequest,
   ReviewSession,
+  ReviewVerdict,
   SessionParseError,
   ThreadItem,
 } from './session-io';

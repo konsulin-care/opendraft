@@ -144,6 +144,55 @@ describe('validateReviewSession — response id and revise', () => {
   });
 });
 
+describe('validateReviewSession — verdict', () => {
+  it.each(['approve', 'changes-requested', 'comment'])('accepts verdict %s', (verdict) => {
+    const result = validateReviewSession({ ...validSession(), verdict });
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('rejects an unknown verdict and reports its path', () => {
+    const result = validateReviewSession({ ...validSession(), verdict: 'reject' });
+    expect(result.valid).toBe(false);
+    expect(result.errors.map((e) => e.path)).toContain('verdict');
+  });
+});
+
+describe('validateReviewSession — request', () => {
+  it('accepts reviewers, a due date and a message', () => {
+    const result = validateReviewSession({
+      ...validSession(),
+      request: { reviewers: ['budi', 'sari-2'], due: '2026-12-01', message: 'Please review' },
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('rejects a malformed reviewer login', () => {
+    const result = validateReviewSession({
+      ...validSession(),
+      request: { reviewers: ['bad login'] },
+    });
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects a malformed due date', () => {
+    const result = validateReviewSession({
+      ...validSession(),
+      request: { due: '2026/12/01' },
+    });
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects request unknown keys', () => {
+    const result = validateReviewSession({
+      ...validSession(),
+      request: { message: 'hi', nope: 'x' },
+    });
+    expect(result.valid).toBe(false);
+  });
+});
+
 describe('validateReviewSession — prefix/suffix length in code points', () => {
   it('rejects a prefix of 33 code points', () => {
     const session = validSession();

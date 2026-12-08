@@ -84,6 +84,19 @@ export type ResponseItem = ResponseFields | (ResponseFields & { id: string });
  */
 export type ReviewItem = ThreadItem | (ResponseItem & { base?: never });
 
+/** Overall verdict an author attaches to a review session. */
+export type ReviewVerdict = 'approve' | 'changes-requested' | 'comment';
+
+/** Request for reviews from named collaborators. */
+export interface ReviewRequest {
+  /** GitHub logins of requested reviewers. */
+  reviewers?: string[];
+  /** Optional due date in `YYYY-MM-DD` form. */
+  due?: string;
+  /** Optional message accompanying the request. */
+  message?: string;
+}
+
 /** A review session file: one person's review of one manuscript. */
 export interface ReviewSession {
   /** Fixed review schema identifier. */
@@ -92,6 +105,10 @@ export interface ReviewSession {
   base: string;
   /** Optional markdown summary of the whole session. */
   summary?: string;
+  /** Optional overall verdict for this review round. */
+  verdict?: ReviewVerdict;
+  /** Optional review request with reviewers, due date and message. */
+  request?: ReviewRequest;
   /** Ordered review items: threads and responses. */
   items: ReviewItem[];
 }
@@ -182,6 +199,8 @@ export function serializeSession(session: ReviewSession): string {
     schema: session.schema,
     base: session.base,
     ...(session.summary !== undefined ? { summary: session.summary } : {}),
+    ...(session.verdict !== undefined ? { verdict: session.verdict } : {}),
+    ...(session.request !== undefined ? { request: session.request } : {}),
     items: session.items.map(orderedItem),
   };
   return stringifyYaml(document, { lineWidth: 0 });
