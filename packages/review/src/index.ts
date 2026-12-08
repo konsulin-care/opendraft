@@ -17,6 +17,8 @@ export type { FileAnchorResult } from './anchor-files';
 export { checkAppendOnly } from './append-only';
 export { authorityDecider, canDecide } from './policy';
 export type { PolicyActor, PolicyThread } from './policy';
+export { bulkTargets } from './bulk';
+export type { BulkDecider, BulkFilters, BulkResult } from './bulk';
 export { applyAccepted } from './apply';
 export type {
   AcceptedSuggestion,
