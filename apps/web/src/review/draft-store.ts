@@ -3,8 +3,19 @@
  * Draft items may be edited or removed while local; a sent session is append-only.
  */
 
-import { newItemId, REVIEW_SCHEMA_ID } from '@opendraft/review';
-import type { ReviewDecision, ReviewItem, ReviewSession, ThreadItem } from '@opendraft/review';
+import { newItemId } from '@opendraft/review';
+import type { ReviewDecision, ReviewSession, ThreadItem } from '@opendraft/review';
+import {
+  buildSession,
+  clampAt,
+  emptyState,
+  formatAt,
+  restoreState,
+  toPersisted,
+} from './draft-store-codec';
+import type { DraftDecision, DraftReply, DraftState } from './draft-store-codec';
+
+export type { DraftDecision, DraftReply } from './draft-store-codec';
 
 /** Minimal asynchronous key-value storage used by the draft. */
 export interface DraftStorage {
@@ -23,6 +34,8 @@ export interface ReviewDraftOptions {
   random?: () => number;
   /** Ids already used in the manuscript; new ids avoid them. */
   taken?: ReadonlySet<string>;
+  /** Latest timestamp already recorded on a thread, used to keep new entries causal. */
+  latestAt?: (threadId: string) => string | undefined;
 }
 
 /** Anchor and comment fields accepted when creating a draft thread. */
@@ -37,20 +50,6 @@ export interface DraftItemInput {
   /** Presence of `replace` marks the item as a suggestion. */
   replace?: string;
   base?: string;
-}
-
-/** A reply queued in the draft, addressed to an existing thread. */
-export interface DraftReply {
-  re: string;
-  comment: string;
-  at: string;
-}
-
-/** A staged decision on an existing thread. */
-export interface DraftDecision {
-  threadId: string;
-  decision: ReviewDecision;
-  at: string;
 }
 
 /**
@@ -78,50 +77,11 @@ export interface ReviewDraftStore {
   clear(): Promise<void>;
 }
 
-interface DraftState {
-  items: ThreadItem[];
-  replies: DraftReply[];
-  decisions: DraftDecision[];
-}
-
 interface DraftWriter {
   persist(state: DraftState): void;
   flush(): Promise<void>;
   clear(): Promise<void>;
 }
-
-const DRAFT_VERSION = 1;
-const emptyState = (): DraftState => ({ items: [], replies: [], decisions: [] });
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const hasStrings = (entry: unknown, keys: readonly string[]): boolean =>
-  isRecord(entry) && keys.every((key) => typeof entry[key] === 'string');
-const pick = <T>(value: unknown, keys: readonly string[]): T[] =>
-  Array.isArray(value) ? value.filter((entry) => hasStrings(entry, keys)) : [];
-const formatAt = (date: Date): string => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
-const toPersisted = (state: DraftState): DraftState & { version: number } => ({
-  version: DRAFT_VERSION,
-  items: state.items,
-  replies: state.replies,
-  decisions: state.decisions,
-});
-
-/** Deserialize persisted JSON, tolerating corrupted or older payloads. */
-const restoreState = (raw: string | null): DraftState => {
-  try {
-    const parsed: unknown = raw === null ? null : JSON.parse(raw);
-    if (!isRecord(parsed) || parsed['version'] !== DRAFT_VERSION) {
-      return emptyState();
-    }
-    return {
-      items: pick<ThreadItem>(parsed['items'], ['id', 'at']),
-      replies: pick<DraftReply>(parsed['replies'], ['re', 'comment', 'at']),
-      decisions: pick<DraftDecision>(parsed['decisions'], ['threadId', 'decision', 'at']),
-    };
-  } catch {
-    return emptyState();
-  }
-};
 
 /** Create a writer that serializes writes and never rejects. */
 const createWriter = (storage: DraftStorage, key: string): DraftWriter => {
@@ -137,15 +97,6 @@ const createWriter = (storage: DraftStorage, key: string): DraftWriter => {
       return written;
     },
   };
-};
-
-/** Serialize all draft responses followed by the draft thread items. */
-const buildSession = (state: DraftState, base: string): ReviewSession => {
-  const replies: ReviewItem[] = state.replies.map(({ re, comment, at }) => ({ re, comment, at }));
-  const decisions: ReviewItem[] = state.decisions.map((entry) => ({
-    re: entry.threadId, decision: entry.decision, at: entry.at,
-  }));
-  return { schema: REVIEW_SCHEMA_ID, base, items: [...state.items, ...replies, ...decisions] };
 };
 
 /** Mutable draft store; see {@link ReviewDraftStore}. */
@@ -209,14 +160,14 @@ class DraftStore implements ReviewDraftStore {
     return true;
   }
   reply(threadId: string, comment: string): DraftReply {
-    const entry: DraftReply = { re: threadId, comment, at: formatAt(this.now()) };
+    const entry: DraftReply = { re: threadId, comment, at: this.atFor(threadId) };
     this.commit({ ...this.state, replies: [...this.state.replies, entry] });
     return entry;
   }
   stageDecision(threadId: string, decision: ReviewDecision | null): void {
     const rest = this.state.decisions.filter((entry) => entry.threadId !== threadId);
     const decisions =
-      decision === null ? rest : [...rest, { threadId, decision, at: formatAt(this.now()) }];
+      decision === null ? rest : [...rest, { threadId, decision, at: this.atFor(threadId) }];
     this.commit({ ...this.state, decisions });
   }
   decisionFor(threadId: string): ReviewDecision | undefined {
@@ -239,6 +190,9 @@ class DraftStore implements ReviewDraftStore {
     this.state = emptyState();
     this.history = [];
     await this.writer.clear();
+  }
+  private atFor(threadId: string): string {
+    return clampAt(this.now(), this.options.latestAt?.(threadId));
   }
   private rememberItems(): void {
     this.history.push([...this.state.items]);

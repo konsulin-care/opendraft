@@ -20,6 +20,7 @@ import { buildThreadView } from './thread-view';
 import type { ThreadView, ViewThread } from './thread-view';
 import { createReviewDraftStore, reviewDraftStorageKey } from './draft-store';
 import type { DraftItemInput, DraftReply, DraftStorage, ReviewDraftStore } from './draft-store';
+import { latestThreadAt } from './draft-store-codec';
 import { loadReviewSessions } from './load-sessions';
 import type { LoadedReviewSession } from './load-sessions';
 import type { ReviewSaveDeps } from './save-review';
@@ -74,19 +75,33 @@ async function loadDraft(
   options: UseReviewOptions,
   sessions: readonly LoadedReviewSession[],
   base: string,
+  latestAt: (threadId: string) => string | undefined,
 ): Promise<ReviewDraftStore> {
   const key = reviewDraftStorageKey(options.scope ?? options.manuscriptDir, options.manuscriptDir);
   const store = createReviewDraftStore(options.storage, key, {
     login: options.login,
     base,
     taken: takenIdsOf(sessions),
+    latestAt,
     ...(options.now !== undefined ? { now: options.now } : {}),
     ...(options.random !== undefined ? { random: options.random } : {}),
   });
   await store.load();
   return store;
 }
-function useLoadedReview(options: UseReviewOptions) {
+function useLatestAt() {
+  const threadsRef = useRef<readonly Thread[]>([]);
+  const latestAt = useCallback(
+    (threadId: string) =>
+      latestThreadAt(threadsRef.current.find((entry) => entry.id === threadId)),
+    [],
+  );
+  return { threadsRef, latestAt };
+}
+function useLoadedReview(
+  options: UseReviewOptions,
+  latestAt: (threadId: string) => string | undefined,
+) {
   const latest = useRef(options);
   latest.current = options;
   const { workspace, manuscriptDir, login, storage } = options;
@@ -112,7 +127,7 @@ function useLoadedReview(options: UseReviewOptions) {
     void (async () => {
       const loaded = await loadReviewSessions(workspace, manuscriptDir);
       baseRef.current = pickBase(loaded.sessions);
-      const store = await loadDraft(latest.current, loaded.sessions, baseRef.current);
+      const store = await loadDraft(latest.current, loaded.sessions, baseRef.current, latestAt);
       if (cancelled) return;
       storeRef.current = store;
       setSessions(loaded.sessions);
@@ -122,7 +137,7 @@ function useLoadedReview(options: UseReviewOptions) {
     return () => {
       cancelled = true;
     };
-  }, [workspace, manuscriptDir, scope, login, storage, bump]);
+  }, [workspace, manuscriptDir, scope, login, storage, latestAt, bump]);
 
   return { sessions, loading, version, storeRef, baseRef, reload, bump };
 }
@@ -184,7 +199,8 @@ function useActions(context: ActionsContext) {
  * @returns Folded threads, the grouped view, staged actions and `save()`.
  */
 export function useReview(options: UseReviewOptions): UseReviewResult {
-  const loaded = useLoadedReview(options);
+  const { threadsRef, latestAt } = useLatestAt();
+  const loaded = useLoadedReview(options, latestAt);
   const [revisions, setRevisions] = useState<Record<string, number>>({});
   const bumpRevision = useCallback(
     (file: string) => setRevisions((current) => ({ ...current, [file]: (current[file] ?? 0) + 1 })),
@@ -203,6 +219,7 @@ export function useReview(options: UseReviewOptions): UseReviewResult {
     const decider = authorityDecider({ login: options.login, canPush: options.canPush });
     return foldThreads(fold, decider).threads;
   }, [loaded.sessions, loaded.version, options]);
+  threadsRef.current = threads;
   const actions = useActions({ loaded, options, threads, bumpRevision });
   const view = useMemo(
     () => buildThreadView(threads, { me: options.login, blockOrder: [] }),
