@@ -65,3 +65,32 @@ describe('loadRouteRepo', () => {
     expect(deps.loadDefaultBranchSessions).not.toHaveBeenCalled();
   });
 });
+
+describe('loadRouteRepo since route', () => {
+  it('builds the diff base from the snapshot at the since sha for a plain route', async () => {
+    const since = 'a'.repeat(40);
+    const baseWorkspace = new MemoryWorkspace();
+    await baseWorkspace.writeFile('manuscripts/demo/blocks/intro.md', 'base text');
+    const baseRepo: LoadedRepo = {
+      sha: since,
+      workspace: baseWorkspace,
+      isOpenDraft: true,
+      manuscripts: [{ id: 'demo', path: 'manuscripts/demo' }],
+    };
+    const deps = makeDeps({
+      loadRepo: vi.fn(async (route: ReaderRoute) =>
+        route.ref === since ? baseRepo : makeRepo('head-sha'),
+      ),
+    });
+    const route: ReaderRoute = { ...PLAIN_ROUTE, since };
+
+    const prepared = await loadRouteRepo(route, deps, REQUEST, () => undefined);
+
+    expect(prepared.diffBase?.get('blocks/intro.md')).toBe('base text');
+    expect(deps.loadRepo).toHaveBeenCalledWith(
+      { ...route, ref: since },
+      expect.any(Function),
+      { fresh: false },
+    );
+  });
+});

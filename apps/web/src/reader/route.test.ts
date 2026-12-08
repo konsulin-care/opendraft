@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseReaderRoute, readerManuscript, readerReview } from './route';
+import { parseReaderRoute, readerManuscript, readerReview, readerSince } from './route';
 
 describe('parseReaderRoute', () => {
   it('parses a bare owner/repo path with no ref', () => {
@@ -102,6 +102,30 @@ describe('parseReaderRoute review query', () => {
   });
 });
 
+describe('parseReaderRoute since query', () => {
+  it('parses a 40-hex base sha into the route', () => {
+    const sha = 'a'.repeat(40);
+    expect(parseReaderRoute('/o/r', `?since=${sha}`)).toEqual({
+      owner: 'o',
+      repo: 'r',
+      since: sha,
+    });
+    expect(parseReaderRoute('/o/r/tree/main', `?since=${sha}&manuscript=alpha`)).toEqual({
+      owner: 'o',
+      repo: 'r',
+      ref: 'main',
+      manuscript: 'alpha',
+      since: sha,
+    });
+  });
+
+  it('ignores a malformed since value', () => {
+    expect(parseReaderRoute('/o/r', '?since=abc')).toEqual({ owner: 'o', repo: 'r' });
+    expect(parseReaderRoute('/o/r', `?since=${'g'.repeat(40)}`)).toEqual({ owner: 'o', repo: 'r' });
+    expect(parseReaderRoute('/o/r', '?since=')).toEqual({ owner: 'o', repo: 'r' });
+  });
+});
+
 describe('readerReview', () => {
   it('reads a proposal number from a search string', () => {
     expect(readerReview('?review=7')).toBe(7);
@@ -110,6 +134,18 @@ describe('readerReview', () => {
     expect(readerReview('?review=abc')).toBeUndefined();
     expect(readerReview('?manuscript=alpha')).toBeUndefined();
     expect(readerReview('')).toBeUndefined();
+  });
+});
+
+describe('readerSince', () => {
+  it('reads a 40-hex sha from a search string', () => {
+    const sha = 'b'.repeat(40);
+    expect(readerSince(`?since=${sha}`)).toBe(sha);
+    expect(readerSince(`since=${sha}&intent=edit`)).toBe(sha);
+    expect(readerSince('?since=xyz')).toBeUndefined();
+    expect(readerSince(`?since=${'A'.repeat(40)}`)).toBeUndefined();
+    expect(readerSince('?review=7')).toBeUndefined();
+    expect(readerSince('')).toBeUndefined();
   });
 });
 

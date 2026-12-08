@@ -1,5 +1,6 @@
 const OWNER_RE = /^[A-Za-z0-9-]{1,39}$/;
 const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
+const SHA_RE = /^[0-9a-f]{40}$/;
 
 /** A parsed reader URL: the repository, an optional git ref and manuscript. */
 export interface ReaderRoute {
@@ -10,6 +11,8 @@ export interface ReaderRoute {
   manuscript?: string;
   /** Proposal number from `?review=<number>`, when present. */
   review?: number;
+  /** Base commit sha from `?since=<40-hex>`, when present. */
+  since?: string;
 }
 
 /**
@@ -44,6 +47,21 @@ export function readerReview(search: string): number | undefined {
   }
   const review = Number(value);
   return Number.isSafeInteger(review) ? review : undefined;
+}
+
+/**
+ * Read the optional base commit sha from a query string.
+ *
+ * Accepts a search string with or without the leading `?`. Values that are not
+ * a 40-character lowercase hex sha resolve to undefined.
+ *
+ * @param search - URL query string such as `?since=<sha>`.
+ * @returns The base commit sha, or undefined when absent or malformed.
+ */
+export function readerSince(search: string): string | undefined {
+  const raw = search.startsWith('?') ? search.slice(1) : search;
+  const value = new URLSearchParams(raw).get('since');
+  return value !== null && SHA_RE.test(value) ? value : undefined;
 }
 
 /** Decode one path segment, returning null when the encoding is malformed. */
@@ -120,15 +138,17 @@ function isReaderOwner(owner: string): boolean {
   return !owner.startsWith('@') && !owner.includes('.') && isValidOwner(owner);
 }
 
-/** Add the manuscript id and proposal number carried by the query string. */
+/** Add the manuscript id, proposal number and base sha carried by the query string. */
 function withQuery(
   route: ReaderRoute,
   manuscript: string | undefined,
   review: number | undefined,
+  since: string | undefined,
 ): ReaderRoute {
   const next: ReaderRoute = { ...route };
   if (manuscript !== undefined) next.manuscript = manuscript;
   if (review !== undefined) next.review = review;
+  if (since !== undefined) next.since = since;
   return next;
 }
 
@@ -138,13 +158,14 @@ function withQuery(
  * Accepts `/{owner}/{repo}`, `/{owner}/{repo}/` and
  * `/{owner}/{repo}/tree/{ref...}` where the ref may contain slashes. Every
  * segment is individually URI-decoded. An optional search string supplies the
- * manuscript id (`?manuscript=<id>`) and the proposal number (`?review=<n>`).
+ * manuscript id (`?manuscript=<id>`), the proposal number (`?review=<n>`) and
+ * the base commit sha (`?since=<40-hex>`).
  * Returns null for `/`, single-segment
  * paths, reserved or file-like first segments (starting with `@` or
  * containing a dot) and any other shape.
  *
  * @param pathname - The URL pathname to parse.
- * @param search - Optional URL query string with `?manuscript=<id>` or `?review=<n>`.
+ * @param search - Optional URL query string with `?manuscript=<id>`, `?review=<n>` or `?since=<sha>`.
  * @returns The parsed route, or null when the path is not a reader route.
  */
 export function parseReaderRoute(pathname: string, search?: string): ReaderRoute | null {
@@ -161,13 +182,14 @@ export function parseReaderRoute(pathname: string, search?: string): ReaderRoute
 
   const manuscript = search === undefined ? undefined : readerManuscript(search);
   const review = search === undefined ? undefined : readerReview(search);
+  const since = search === undefined ? undefined : readerSince(search);
 
   if (decoded.length === 2) {
-    return withQuery({ owner, repo }, manuscript, review);
+    return withQuery({ owner, repo }, manuscript, review, since);
   }
 
   if (decoded.length > 3 && decoded[2] === 'tree') {
-    return withQuery({ owner, repo, ref: decoded.slice(3).join('/') }, manuscript, review);
+    return withQuery({ owner, repo, ref: decoded.slice(3).join('/') }, manuscript, review, since);
   }
 
   return null;

@@ -46,21 +46,13 @@ export interface ReaderState {
 /** Dependencies the reader state hook needs from the page. */
 interface ReaderStateDeps {
   /** Load a route while reporting phases, optionally bypassing the cache pointer. */
-  loadRepo: (
-    route: ReaderRoute,
-    onPhase: OnLoadPhase,
-    options: { fresh?: boolean },
-  ) => Promise<LoadedRepo>;
+  loadRepo: (route: ReaderRoute, onPhase: OnLoadPhase, options: { fresh?: boolean }) => Promise<LoadedRepo>;
   /** Read the session state from the BFF. */
   getSessionState: () => Promise<SessionState>;
   /** Clear the session and local private data. */
   logout: () => Promise<void>;
   /** Load the head and commit shas of a review proposal. */
-  loadProposalContext: (
-    owner: string,
-    repo: string,
-    number: number,
-  ) => Promise<ProposalContext>;
+  loadProposalContext: (owner: string, repo: string, number: number) => Promise<ProposalContext>;
   /** Load the review session files that live on the default branch. */
   loadDefaultBranchSessions: (
     owner: string,
@@ -148,8 +140,20 @@ export async function loadRouteRepo(
   onPhase: OnLoadPhase,
 ): Promise<PreparedRepo> {
   if (route.review === undefined) {
-    const repo = await deps.loadRepo(route, onPhase, { fresh: request.fresh });
-    return { repo, reviewBase: '', diffBase: null, trusted: null };
+    if (route.since === undefined) {
+      const repo = await deps.loadRepo(route, onPhase, { fresh: request.fresh });
+      return { repo, reviewBase: '', diffBase: null, trusted: null };
+    }
+    const [repo, baseRepo] = await Promise.all([
+      deps.loadRepo(route, onPhase, { fresh: request.fresh }),
+      deps.loadRepo({ ...route, ref: route.since }, onPhase, { fresh: request.fresh }),
+    ]);
+    return {
+      repo,
+      reviewBase: '',
+      diffBase: await proposalDiffBase(baseRepo, route.manuscript),
+      trusted: null,
+    };
   }
 
   const context = await deps.loadProposalContext(route.owner, route.repo, route.review);
@@ -214,7 +218,7 @@ function useLoadSnapshot(
     return () => {
       cancelled = true;
     };
-  }, [route.owner, route.repo, route.ref, deps, request]);
+  }, [route.owner, route.repo, route.ref, route.since, deps, request]);
   return { snapshot, setSnapshot };
 }
 
