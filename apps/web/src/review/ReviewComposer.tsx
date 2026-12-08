@@ -7,11 +7,18 @@
  * requires a non-blank comment.
  */
 
-import { useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
 import type { CapturedAnchor } from '@opendraft/review';
 
 import type { DraftItemInput } from './draft-store';
+import {
+  completeMention,
+  insertMention,
+  mentionParticipants,
+  mentionQuery,
+} from './mention-complete';
+import { useOptionalReviewContext } from './review-context';
 
 /** Anchor the composer attaches to the new thread; all parts optional. */
 export interface ComposerAnchor extends Partial<CapturedAnchor> {
@@ -29,6 +36,8 @@ export interface ReviewComposerProps {
   onAdd: (input: DraftItemInput) => void;
   /** Called when the composer is dismissed, when provided. */
   onCancel?: () => void;
+  /** Login of the viewer, excluded from mention suggestions. */
+  me?: string;
 }
 
 /** Form-level context needed by the presentational subcomponents. */
@@ -36,8 +45,11 @@ interface ComposerFormProps {
   anchor?: ComposerAnchor;
   comment: string;
   disabled: boolean;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  suggestions: readonly string[];
   onCancel?: () => void;
-  onChangeComment: (value: string) => void;
+  onChangeComment: (value: string, caret: number) => void;
+  onPickMention: (login: string) => void;
   onSubmit: () => void;
 }
 
@@ -55,6 +67,9 @@ const PRIMARY_BUTTON =
   'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50';
 const SECONDARY_BUTTON =
   'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100';
+const SUGGESTIONS = 'flex flex-wrap gap-1';
+const SUGGESTION =
+  'rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100';
 
 /** Build the draft item input of the current composer content. */
 function buildInput(anchor: ComposerAnchor | undefined, comment: string): DraftItemInput {
@@ -103,11 +118,17 @@ function ComposerQuote({ anchor }: { anchor?: ComposerAnchor }) {
   );
 }
 
-/** Comment textarea of the composer. */
+/** Comment textarea of the composer with its mention suggestions. */
 function ComposerFields({
   comment,
+  inputRef,
+  suggestions,
   onChangeComment,
-}: Pick<ComposerFormProps, 'comment' | 'onChangeComment'>) {
+  onPickMention,
+}: Pick<
+  ComposerFormProps,
+  'comment' | 'inputRef' | 'suggestions' | 'onChangeComment' | 'onPickMention'
+>) {
   return (
     <>
       <label className={LABEL} htmlFor="review-comment">
@@ -115,12 +136,36 @@ function ComposerFields({
       </label>
       <textarea
         id="review-comment"
+        ref={inputRef}
         data-testid="composer-comment"
         className={COMMENT_INPUT}
         placeholder="Leave a comment"
         value={comment}
-        onChange={(event) => onChangeComment(event.target.value)}
+        onChange={(event) =>
+          onChangeComment(event.target.value, event.target.selectionStart ?? event.target.value.length)
+        }
       />
+      {suggestions.length > 0 ? (
+        <div
+          data-testid="mention-suggestions"
+          role="listbox"
+          aria-label="Mention suggestions"
+          className={SUGGESTIONS}
+        >
+          {suggestions.map((login) => (
+            <button
+              key={login}
+              type="button"
+              role="option"
+              aria-selected={false}
+              className={SUGGESTION}
+              onClick={() => onPickMention(login)}
+            >
+              @{login}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -164,7 +209,13 @@ function ComposerForm(props: ComposerFormProps) {
       onKeyDown={handleKey}
     >
       <ComposerQuote anchor={anchor} />
-      <ComposerFields comment={comment} onChangeComment={props.onChangeComment} />
+      <ComposerFields
+        comment={comment}
+        inputRef={props.inputRef}
+        suggestions={props.suggestions}
+        onChangeComment={props.onChangeComment}
+        onPickMention={props.onPickMention}
+      />
       <ComposerActions disabled={disabled} onCancel={props.onCancel} />
     </form>
   );
@@ -176,11 +227,39 @@ function ComposerForm(props: ComposerFormProps) {
  * @param props - See {@link ReviewComposerProps}.
  * @returns The quote preview, comment input and Add/Cancel actions.
  */
-export function ReviewComposer({ anchor, onAdd, onCancel }: ReviewComposerProps) {
+export function ReviewComposer({ anchor, onAdd, onCancel, me = '' }: ReviewComposerProps) {
+  const review = useOptionalReviewContext();
   const [comment, setComment] = useState('');
-  const empty = comment.trim() === '';
+  const [caret, setCaret] = useState(0);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingCaret = useRef<number | null>(null);
+  const participants = useMemo(
+    () => mentionParticipants(review?.threads ?? [], review?.rounds ?? []),
+    [review?.threads, review?.rounds],
+  );
+  const query = mentionQuery(comment, caret);
+  const suggestions = query === null ? [] : completeMention(participants, query, me);
+
+  useEffect(() => {
+    const node = inputRef.current;
+    const at = pendingCaret.current;
+    if (node === null || at === null) return;
+    pendingCaret.current = null;
+    node.focus();
+    node.setSelectionRange(at, at);
+  }, [comment]);
+
+  const changeComment = (value: string, nextCaret: number): void => {
+    setComment(value);
+    setCaret(nextCaret);
+  };
+  const pickMention = (login: string): void => {
+    const next = insertMention(comment, caret, login, query?.length ?? 0);
+    pendingCaret.current = next.caret;
+    changeComment(next.text, next.caret);
+  };
   const submit = (): void => {
-    if (empty) return;
+    if (comment.trim() === '') return;
     onAdd(buildInput(anchor, comment.trim()));
     setComment('');
   };
@@ -188,9 +267,12 @@ export function ReviewComposer({ anchor, onAdd, onCancel }: ReviewComposerProps)
     <ComposerForm
       anchor={anchor}
       comment={comment}
-      disabled={empty}
+      disabled={comment.trim() === ''}
+      inputRef={inputRef}
+      suggestions={suggestions}
       onCancel={onCancel}
-      onChangeComment={setComment}
+      onChangeComment={changeComment}
+      onPickMention={pickMention}
       onSubmit={submit}
     />
   );

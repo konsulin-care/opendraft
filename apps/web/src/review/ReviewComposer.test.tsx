@@ -6,13 +6,16 @@
  * quote preview with its Show more/Show less toggle.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import { serializeSession } from '@opendraft/review';
+import { MemoryWorkspace } from '@opendraft/workspace';
 
 import { createMemoryDraftStorage, createReviewDraftStore, reviewDraftStorageKey } from './draft-store';
 import type { ReviewDraftStore } from './draft-store';
 import { ReviewComposer } from './ReviewComposer';
 import type { ComposerAnchor } from './ReviewComposer';
+import { ReviewProvider, useOptionalReviewContext } from './review-context';
 
 /** Base commit SHA shared by fixtures. */
 const BASE = 'a'.repeat(40);
@@ -40,6 +43,55 @@ async function renderComposer(anchor?: ComposerAnchor) {
   const onAdd = vi.fn((input: Parameters<ReviewDraftStore['addItem']>[0]) => store.addItem(input));
   render(<ReviewComposer anchor={anchor} onAdd={onAdd} />);
   return { store, onAdd };
+}
+
+/** Manuscript directory of the provider-backed composer cases. */
+const DIR = 'manuscripts/composer';
+
+/** Session carrying a thread author and the reviewers of the latest round. */
+const SESSION_PATH = `${DIR}/_review/20261127-100000-sari.yml`;
+const SESSION = serializeSession({
+  schema: 'opendraft/review@1',
+  base: BASE,
+  request: { reviewers: ['cara', 'dani'] },
+  items: [
+    {
+      id: 'sari-7k2f',
+      file: 'blocks/_intro.qmd',
+      start: 0,
+      end: 4,
+      exact: 'Body',
+      comment: 'Please check this.',
+      at: '2026-11-27T10:00:00Z',
+    },
+  ],
+});
+
+/** Loading flag of the provider, used to await the loaded participants. */
+function LoadingProbe() {
+  const review = useOptionalReviewContext();
+  return <span data-testid="review-loading">{String(review?.loading ?? true)}</span>;
+}
+
+/** Render the composer inside a provider holding one review session. */
+async function renderWithParticipants(): Promise<HTMLElement> {
+  const workspace = new MemoryWorkspace();
+  await workspace.writeFile(SESSION_PATH, SESSION);
+  render(
+    <ReviewProvider
+      workspace={workspace}
+      manuscriptDir={DIR}
+      login="budi"
+      canPush={false}
+      storage={createMemoryDraftStorage()}
+      base={BASE}
+    >
+      <LoadingProbe />
+      <ReviewComposer onAdd={() => undefined} me="budi" />
+    </ReviewProvider>,
+  );
+  await waitFor(() => expect(screen.getByTestId('review-loading')).toHaveTextContent('false'));
+  return screen.getByTestId('composer-comment');
 }
 
 describe('ReviewComposer comments', () => {
@@ -172,5 +224,30 @@ describe('ReviewComposer quote clamping', () => {
     await renderComposer(ANCHOR);
 
     expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ReviewComposer mentions', () => {
+  it('suggests participants while typing @ and inserts the picked login', async () => {
+    const field = await renderWithParticipants();
+
+    expect(screen.queryByTestId('mention-suggestions')).not.toBeInTheDocument();
+
+    fireEvent.change(field, { target: { value: 'Ping @' } });
+    expect(await screen.findByTestId('mention-suggestions')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '@sari' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '@cara' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('option', { name: '@sari' }));
+    expect(field).toHaveValue('Ping @sari ');
+    expect(screen.queryByTestId('mention-suggestions')).not.toBeInTheDocument();
+  });
+
+  it('suggests nothing without a review provider', async () => {
+    await renderComposer(ANCHOR);
+
+    fireEvent.change(screen.getByTestId('composer-comment'), { target: { value: 'Ping @' } });
+
+    expect(screen.queryByTestId('mention-suggestions')).not.toBeInTheDocument();
   });
 });
