@@ -29,6 +29,7 @@ interface ThreadSpec {
   state?: Thread['state'];
   outdated?: boolean;
   replies?: Thread['replies'];
+  from?: string;
 }
 
 /** Build a view thread with defaults for the fields a test does not care about. */
@@ -46,6 +47,7 @@ function thread(spec: ThreadSpec = {}): ViewThread {
   if (spec.comment !== undefined) result.comment = spec.comment;
   if (spec.replace !== undefined) result.replace = spec.replace;
   if (spec.outdated !== undefined) result.outdated = spec.outdated;
+  if (spec.from !== undefined) result.from = spec.from;
   return result;
 }
 
@@ -149,6 +151,29 @@ describe('ThreadCard identity and state', () => {
     expect(card).toHaveAttribute('data-state', 'open');
     expect(card.className).toMatch(/border-l-amber-500/);
     expect(card.className).not.toMatch(/opacity-60/);
+  });
+});
+
+describe('ThreadCard transcription attribution', () => {
+  it('attributes a transcribed thread to its source and names the transcriber', () => {
+    render(
+      <ThreadCard
+        thread={thread({ author: 'budi', from: 'Dr. Sari', comment: 'Please rephrase.' })}
+        viewer="budi"
+        canPush
+      />,
+    );
+
+    expect(screen.getByTestId('thread-author')).toHaveTextContent(
+      'Dr. Sari (transcribed by budi)',
+    );
+  });
+
+  it('keeps the plain author label when the thread has no source', () => {
+    render(<ThreadCard thread={thread({ author: 'budi' })} viewer="budi" canPush />);
+
+    expect(screen.getByTestId('thread-author')).toHaveTextContent('budi');
+    expect(screen.getByTestId('thread-author')).not.toHaveTextContent('transcribed by');
   });
 });
 

@@ -165,7 +165,9 @@ export function ThreadCard({ thread, viewer, canPush, reviewer = null, onDecide 
       <header className="flex items-center gap-2">
         <AuthorAvatar author={thread.author} session={reviewer} size={24} />
         <span data-testid="thread-author" className={`${AUTHOR} ${style.text}`}>
-          {authorLabel(thread.author, reviewer)}
+          {thread.from !== undefined
+            ? `${thread.from} (transcribed by ${authorLabel(thread.author, reviewer)})`
+            : authorLabel(thread.author, reviewer)}
         </span>
       </header>
 
