@@ -12,6 +12,7 @@ import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { parse } from 'yaml';
 import { authorDisplayName } from '../components/metadata-panel/byline-model';
 import type { MetadataAuthor } from '../components/metadata-panel/use-manuscript-metadata';
+import { ReviewInbox } from '../review/ReviewInbox';
 import type { ManuscriptEntry } from './load-repo';
 import type { ReaderRoute } from './route';
 
@@ -26,6 +27,8 @@ export interface ManuscriptIndexProps {
   manuscripts: readonly ManuscriptEntry[];
   /** Current reader route; supplies the path and `/tree/<ref>` suffix. */
   route: ReaderRoute;
+  /** GitHub login of the signed-in viewer; no inbox renders without one. */
+  login?: string;
 }
 
 /** One card summary derived from a manuscript's metadata files. */
@@ -177,7 +180,7 @@ function ManuscriptCard({
  * @param props - See {@link ManuscriptIndexProps}.
  * @returns The responsive grid of manuscript cards.
  */
-export function ManuscriptIndex({ workspace, manuscripts, route }: ManuscriptIndexProps) {
+export function ManuscriptIndex({ workspace, manuscripts, route, login }: ManuscriptIndexProps) {
   const [summaries, setSummaries] = useState<ManuscriptSummary[] | null>(null);
 
   useEffect(() => {
@@ -197,6 +200,16 @@ export function ManuscriptIndex({ workspace, manuscripts, route }: ManuscriptInd
 
   return (
     <div data-testid="manuscript-index">
+      {login !== undefined && login !== '' ? (
+        <div className="mb-4">
+          <ReviewInbox
+            workspace={workspace}
+            manuscripts={manuscripts}
+            login={login}
+            route={route}
+          />
+        </div>
+      ) : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {summaries?.map((summary) => (
           <ManuscriptCard
