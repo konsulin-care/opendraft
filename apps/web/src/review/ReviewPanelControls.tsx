@@ -19,7 +19,15 @@ export interface ReviewPanelControlsProps {
   onQueryChange: (query: string) => void;
 }
 
-const FILTERS: readonly ThreadFilter[] = ['open', 'suggestions', 'comments', 'mine', 'outdated', 'resolved'];
+const FILTERS: readonly ThreadFilter[] = [
+  'open',
+  'suggestions',
+  'comments',
+  'mine',
+  'mentions',
+  'outdated',
+  'resolved',
+];
 const CHIP =
   'rounded-full border border-gray-300 bg-white px-2 py-0.5 text-xs font-medium text-gray-700 hover:bg-gray-100';
 const CHIP_ACTIVE = 'rounded-full border border-black bg-black px-2 py-0.5 text-xs font-medium text-white';

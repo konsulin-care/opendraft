@@ -50,6 +50,11 @@ const PRIMARY_BUTTON =
   'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50';
 const SECONDARY_BUTTON =
   'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50';
+const MENTION =
+  'rounded-sm bg-blue-50 px-0.5 font-medium text-blue-700';
+
+/** Matches an `@login` token that is not part of an email or a longer word. */
+const MENTION_PATTERN = /(?<![\w@])(@[A-Za-z0-9][A-Za-z0-9-]{0,38})(?![A-Za-z0-9_-])/g;
 
 /** Button labels of the decisions a card can offer. */
 const LABELS: Record<ReviewDecision, string> = {
@@ -132,6 +137,31 @@ function ActionBar({
 }
 
 /**
+ * Render text with `@login` tokens highlighted as mention spans.
+ *
+ * Text without mentions renders as a single unchanged string.
+ *
+ * @param text - Comment or reply text to render.
+ * @returns The text split into plain and highlighted parts.
+ */
+function MentionText({ text }: { text: string }) {
+  const parts = text.split(MENTION_PATTERN);
+  return (
+    <>
+      {parts.map((part, index) =>
+        index % 2 === 1 ? (
+          <span key={index} data-testid="mention" className={MENTION}>
+            {part}
+          </span>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
+/**
  * Render one reply with its author and recorded decision.
  *
  * @param reply - Reply to render.
@@ -143,7 +173,9 @@ function ReplyRow({ reply, index }: { reply: ThreadReply; index: number }) {
     <li key={`${reply.at}-${reply.author}-${index}`} className={REPLY}>
       <span className={REPLY_AUTHOR}>{reply.author}</span>
       {reply.comment !== undefined ? (
-        <span className={COMMENT}>{reply.comment}</span>
+        <span className={COMMENT}>
+          <MentionText text={reply.comment} />
+        </span>
       ) : null}
       {reply.decision !== undefined ? (
         <span className={REPLY_AUTHOR}>{reply.decision}</span>
@@ -230,7 +262,11 @@ export function ThreadCard({ thread, viewer, canPush, reviewer = null, onDecide 
 
       <AnchorText thread={thread} />
 
-      {thread.comment !== undefined ? <p className={COMMENT}>{thread.comment}</p> : null}
+      {thread.comment !== undefined ? (
+        <p className={COMMENT}>
+          <MentionText text={thread.comment} />
+        </p>
+      ) : null}
 
       <ReplyList replies={thread.replies} />
 

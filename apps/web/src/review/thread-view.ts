@@ -7,6 +7,7 @@
  * position in the text, and manuscript-level ("general") threads come last.
  */
 
+import { threadMentions } from '@opendraft/review';
 import type { Thread, ThreadKind, ThreadState } from '@opendraft/review';
 
 /** Filters offered by the review list; `open` is the default. */
@@ -16,6 +17,7 @@ export type ThreadFilter =
   | 'comments'
   | 'mine'
   | 'reviewer'
+  | 'mentions'
   | 'outdated'
   | 'resolved';
 
@@ -109,6 +111,8 @@ function matchesKind(
       return thread.author === options.me;
     case 'reviewer':
       return options.reviewer !== undefined && thread.author === options.reviewer;
+    case 'mentions':
+      return threadMentions(thread, options.me);
     case 'outdated':
       return thread.outdated === true;
     default:
