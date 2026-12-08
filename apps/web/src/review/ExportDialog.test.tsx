@@ -3,7 +3,7 @@
  * ExportDialog tests: the default session selection, the markdown download and
  * the remembered export time that narrows the next default selection.
  */
-import type { Thread } from '@opendraft/review';
+import type { ReviewSession, Thread } from '@opendraft/review';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -35,12 +35,23 @@ function memoryStorage(initial: Record<string, string> = {}): ExportStorage & {
   };
 }
 
-/** Build a session entry with a summary and no items. */
-function session(path: string, timestamp: string, summary: string): ExportSessionEntry {
+/** Build a session entry with a summary and optional verdict or request. */
+function session(
+  path: string,
+  timestamp: string,
+  summary: string,
+  extras: Partial<ReviewSession> = {},
+): ExportSessionEntry {
   return {
     path,
     timestamp,
-    session: { schema: 'opendraft/review@1', base: BASE, summary, items: [] },
+    session: {
+      schema: 'opendraft/review@1',
+      base: BASE,
+      summary,
+      items: [],
+      ...extras,
+    },
   };
 }
 
@@ -49,6 +60,22 @@ const SESSIONS: ExportSessionEntry[] = [
   session('manuscripts/intro/_review/20260101-100000-budi.yml', '20260101-100000', 'First pass'),
   session('manuscripts/intro/_review/20260102-100000-sari.yml', '20260102-100000', 'Second pass'),
   session('manuscripts/intro/_review/20260103-100000-budi.yml', '20260103-100000', 'Third pass'),
+];
+
+/** Two rounds, each opened by a request session. */
+const ROUND_SESSIONS: ExportSessionEntry[] = [
+  session('manuscripts/intro/_review/20260101-100000-budi.yml', '20260101-100000', 'Round one request', {
+    request: { reviewers: ['sari'] },
+  }),
+  session('manuscripts/intro/_review/20260102-100000-sari.yml', '20260102-100000', 'Round one reply', {
+    verdict: 'comment',
+  }),
+  session('manuscripts/intro/_review/20260103-100000-budi.yml', '20260103-100000', 'Round two request', {
+    request: { reviewers: ['sari'] },
+  }),
+  session('manuscripts/intro/_review/20260104-100000-sari.yml', '20260104-100000', 'Round two reply', {
+    verdict: 'approve',
+  }),
 ];
 
 /** One open comment thread per reviewer. */
@@ -132,6 +159,25 @@ describe('ExportDialog default selection', () => {
     expect(rows[0]).toHaveTextContent('budi');
     expect(rows[0]).toHaveTextContent('2026-01-01');
     expect(rows[0]).toHaveTextContent('First pass');
+  });
+});
+
+describe('ExportDialog rounds', () => {
+  it('preselects the latest round instead of the last-export selection', () => {
+    const storage = memoryStorage({ [KEY]: '2026-01-05T00:00:00Z' });
+    renderDialog({ sessions: ROUND_SESSIONS, storage });
+
+    expect(checkedPaths()).toEqual([ROUND_SESSIONS[2]!.path, ROUND_SESSIONS[3]!.path]);
+  });
+
+  it('switches the preselection when another round is chosen', () => {
+    renderDialog({ sessions: ROUND_SESSIONS });
+
+    fireEvent.change(screen.getByTestId('export-round-select'), {
+      target: { value: ROUND_SESSIONS[0]!.path },
+    });
+
+    expect(checkedPaths()).toEqual([ROUND_SESSIONS[0]!.path, ROUND_SESSIONS[1]!.path]);
   });
 });
 

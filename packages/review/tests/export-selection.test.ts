@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { applySelection, defaultExportSelection } from '../src/export-selection';
+
+import {
+  applySelection,
+  defaultExportSelection,
+  roundExportSelection,
+} from '../src/export-selection';
+import { foldRounds } from '../src/rounds';
+import type { FoldSession } from '../src/threads';
 
 const sessions = [
   { path: 'manuscripts/a/_review/20260101-100000-budi.yml', timestamp: '20260101-100000' },
@@ -38,6 +45,44 @@ describe('defaultExportSelection', () => {
 
   it('returns an empty list when nothing is new', () => {
     expect(defaultExportSelection(sessions, new Date('2026-02-01T00:00:00Z'))).toEqual([]);
+  });
+});
+
+describe('roundExportSelection', () => {
+  it('returns the paths of the sessions in the given round', () => {
+    const fold: FoldSession[] = sessions.map((entry, index) => ({
+      path: entry.path,
+      session: {
+        schema: 'opendraft/review@1',
+        base: 'a'.repeat(40),
+        ...(index === 0 || index === 2 ? { request: { reviewers: ['sari'] } } : {}),
+        items: [],
+      },
+    }));
+    const rounds = foldRounds(fold, new Date('2026-01-10T00:00:00Z'));
+
+    expect(roundExportSelection(sessions, rounds[0]!)).toEqual([
+      sessions[0]!.path,
+      sessions[1]!.path,
+    ]);
+    expect(roundExportSelection(sessions, rounds[1]!)).toEqual([sessions[2]!.path]);
+  });
+
+  it('ignores candidates that are not part of the round', () => {
+    const fold: FoldSession[] = [
+      {
+        path: sessions[1]!.path,
+        session: {
+          schema: 'opendraft/review@1',
+          base: 'a'.repeat(40),
+          request: { reviewers: ['sari'] },
+          items: [],
+        },
+      },
+    ];
+    const rounds = foldRounds(fold, new Date('2026-01-10T00:00:00Z'));
+
+    expect(roundExportSelection(sessions, rounds[0]!)).toEqual([sessions[1]!.path]);
   });
 });
 

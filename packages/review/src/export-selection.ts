@@ -1,3 +1,5 @@
+import type { ReviewRound } from './rounds';
+
 /** A review session considered for the response export. */
 export interface ExportSession {
   /** Repository path of the session file. */
@@ -57,6 +59,23 @@ export function defaultExportSelection(
       const at = toEpochMs(session.timestamp);
       return Number.isFinite(at) && at > cutoff;
     })
+    .map((session) => session.path);
+}
+
+/**
+ * Select the sessions belonging to one review round.
+ *
+ * @param sessions - Candidate sessions, in any order.
+ * @param round - Round whose session paths are selected.
+ * @returns Paths of the candidate sessions in the round, in input order.
+ */
+export function roundExportSelection(
+  sessions: readonly ExportSession[],
+  round: ReviewRound,
+): string[] {
+  const inRound = new Set(round.sessions);
+  return sessions
+    .filter((session) => inRound.has(session.path))
     .map((session) => session.path);
 }
 

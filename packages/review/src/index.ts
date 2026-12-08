@@ -48,7 +48,11 @@ export type {
   ThreadReply,
   ThreadState,
 } from './threads';
-export { applySelection, defaultExportSelection } from './export-selection';
+export {
+  applySelection,
+  defaultExportSelection,
+  roundExportSelection,
+} from './export-selection';
 export type { ExportSession } from './export-selection';
 export { renderResponse } from './export';
 export type { ResponseExportInput } from './export';

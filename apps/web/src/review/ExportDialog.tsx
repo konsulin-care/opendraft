@@ -10,8 +10,12 @@
  */
 
 import { useMemo, useState } from 'react';
-import { defaultExportSelection } from '@opendraft/review';
-import type { Thread } from '@opendraft/review';
+import {
+  defaultExportSelection,
+  foldRounds,
+  roundExportSelection,
+} from '@opendraft/review';
+import type { ReviewRound, Thread } from '@opendraft/review';
 
 import {
   browserStorage,
@@ -65,22 +69,18 @@ const ROW = 'flex items-start gap-2 text-sm text-gray-700';
 const META = 'text-xs text-gray-500';
 const SUMMARY = 'text-sm text-gray-600 whitespace-pre-line';
 const ACTIONS = 'flex items-center justify-end gap-2';
+const ROUND_SELECT = 'flex items-center gap-2 text-sm text-gray-700';
 const PRIMARY_BUTTON =
   'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50';
 const SECONDARY_BUTTON =
   'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100';
 
-/** Props for one session row. */
 interface SessionRowProps {
-  /** Session offered by the row. */
   entry: ExportSessionEntry;
-  /** Whether the row is selected. */
   checked: boolean;
-  /** Toggle the row. */
   onToggle: (path: string) => void;
 }
 
-/** Checkbox row with reviewer, date and summary of one session. */
 function SessionRow({ entry, checked, onToggle }: SessionRowProps) {
   return (
     <label data-testid="export-session" className={ROW}>
@@ -104,17 +104,12 @@ function SessionRow({ entry, checked, onToggle }: SessionRowProps) {
   );
 }
 
-/** Props for {@link SessionList}. */
 interface SessionListProps {
-  /** Sessions offered by the dialog. */
   sessions: readonly ExportSessionEntry[];
-  /** Paths of the selected sessions. */
   selected: readonly string[];
-  /** Toggle one session path. */
   onToggle: (path: string) => void;
 }
 
-/** Checkbox list of the manuscript's review sessions. */
 function SessionList({ sessions, selected, onToggle }: SessionListProps) {
   if (sessions.length === 0) {
     return <p className="text-sm text-gray-500">No review sessions yet.</p>;
@@ -134,20 +129,37 @@ function SessionList({ sessions, selected, onToggle }: SessionListProps) {
   );
 }
 
-/** Selection state of the export dialog. */
-interface ExportSelectionState {
-  /** Paths of the selected sessions. */
-  selected: readonly string[];
-  /** Toggle one session path. */
-  toggle: (path: string) => void;
+interface RoundSelectProps {
+  rounds: readonly ReviewRound[];
+  value: string;
+  onChange: (path: string) => void;
 }
 
-/**
- * Track the session paths selected for export.
- *
- * @param initial - Initially selected session paths.
- * @returns The current selection and a toggle function.
- */
+function RoundSelect({ rounds, value, onChange }: RoundSelectProps) {
+  return (
+    <label className={ROUND_SELECT}>
+      Round
+      <select
+        data-testid="export-round-select"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {rounds.map((round) => (
+          <option key={round.path} value={round.path}>
+            Round {round.index} ({formatSessionDate(round.start)})
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+interface ExportSelectionState {
+  selected: readonly string[];
+  toggle: (path: string) => void;
+  replace: (paths: readonly string[]) => void;
+}
+
 function useExportSelection(initial: readonly string[]): ExportSelectionState {
   const [selected, setSelected] = useState<readonly string[]>(initial);
   const toggle = (path: string): void => {
@@ -157,20 +169,58 @@ function useExportSelection(initial: readonly string[]): ExportSelectionState {
         : [...current, path],
     );
   };
-  return { selected, toggle };
+  const replace = (paths: readonly string[]): void => setSelected(paths);
+  return { selected, toggle, replace };
 }
 
-/** Props for {@link DialogActions}. */
+interface RoundSelectionState {
+  rounds: readonly ReviewRound[];
+  latestRound: ReviewRound | undefined;
+  roundPath: string;
+  selected: readonly string[];
+  toggle: (path: string) => void;
+  chooseRound: (path: string) => void;
+}
+
+function useRoundSelection(
+  sessions: readonly ExportSessionEntry[],
+  store: ExportStorage,
+  key: string,
+  now: () => Date,
+): RoundSelectionState {
+  const rounds = useMemo(
+    () =>
+      foldRounds(
+        sessions.map((entry) => ({ path: entry.path, session: entry.session })),
+        now(),
+      ),
+    [sessions, now],
+  );
+  const latestRound = rounds[rounds.length - 1];
+  const fallbackSelection = useMemo(
+    () => defaultExportSelection(sessions, readLastExport(store, key)),
+    [sessions, store, key],
+  );
+  const { selected, toggle, replace } = useExportSelection(
+    latestRound === undefined
+      ? fallbackSelection
+      : roundExportSelection(sessions, latestRound),
+  );
+  const [roundPath, setRoundPath] = useState(latestRound?.path ?? '');
+  const chooseRound = (path: string): void => {
+    setRoundPath(path);
+    const round = rounds.find((candidate) => candidate.path === path);
+    replace(round === undefined ? fallbackSelection : roundExportSelection(sessions, round));
+  };
+  return { rounds, latestRound, roundPath, selected, toggle, chooseRound };
+}
+
 interface DialogActionsProps {
-  /** Start the export. */
   onExport: () => void;
-  /** Close the dialog, when the host allows closing. */
   onClose?: (() => void) | undefined;
-  /** Whether no session is selected. */
   exportDisabled: boolean;
 }
 
-/** Cancel and export buttons of the dialog. */
 function DialogActions({ onExport, onClose, exportDisabled }: DialogActionsProps) {
   return (
     <div className={ACTIONS}>
@@ -212,10 +262,12 @@ export function ExportDialog({
 }: ExportDialogProps) {
   const store = useMemo(() => storage ?? browserStorage(), [storage]);
   const key = useMemo(() => exportStorageKey(repo, manuscript), [repo, manuscript]);
-  const { selected, toggle } = useExportSelection(
-    defaultExportSelection(sessions, readLastExport(store, key)),
+  const { rounds, latestRound, roundPath, selected, toggle, chooseRound } = useRoundSelection(
+    sessions,
+    store,
+    key,
+    now,
   );
-
   const handleExport = (): void => {
     const at = now();
     const text = buildResponseText({
@@ -229,10 +281,12 @@ export function ExportDialog({
     writeLastExport(store, key, at);
     onClose?.();
   };
-
   return (
     <section data-testid="export-dialog" className={DIALOG}>
       <h2 className={TITLE}>Export response to reviewers</h2>
+      {latestRound !== undefined && (
+        <RoundSelect rounds={rounds} value={roundPath} onChange={chooseRound} />
+      )}
       <SessionList sessions={sessions} selected={selected} onToggle={toggle} />
       <DialogActions
         onExport={handleExport}
