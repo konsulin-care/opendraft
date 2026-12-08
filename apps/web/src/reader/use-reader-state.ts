@@ -9,6 +9,7 @@ import type { ProjectDiscovery } from '@opendraft/manuscript';
 import { discoverProject } from '@opendraft/manuscript';
 import type { BffSession, SessionState } from '../github/bff-client';
 import { clearDiffBase, setDiffBase } from '../review/editor-mode';
+import { setTrustedSessions } from '../review/load-sessions';
 import type { DefaultBranchSessions } from '../review/main-sessions';
 import type { ProposalContext } from '../review/proposal-review';
 import { proposalDiffBase } from '../review/proposal-review';
@@ -118,6 +119,11 @@ interface PreparedRepo {
   reviewBase: string;
   /** Base block texts for the proposal diff, or null without a review. */
   diffBase: Map<string, string> | null;
+  /**
+   * Default-branch session files trusted for a review route, or `null` when a
+   * plain route trusts every session it loads.
+   */
+  trusted: ReadonlyMap<string, string> | null;
 }
 
 /**
@@ -132,9 +138,10 @@ interface PreparedRepo {
  * @param deps - Injected proposal, session and repository dependencies.
  * @param request - Whether the load is fresh.
  * @param onPhase - Callback receiving each loading phase.
- * @returns The repository, review base sha and diff base (empty/null for a plain route).
+ * @returns The repository, review base sha, diff base and trusted sessions
+ *   (empty/null/empty-map for a plain route).
  */
-async function loadRouteRepo(
+export async function loadRouteRepo(
   route: ReaderRoute,
   deps: ReaderStateDeps,
   request: LoadRequest,
@@ -142,7 +149,7 @@ async function loadRouteRepo(
 ): Promise<PreparedRepo> {
   if (route.review === undefined) {
     const repo = await deps.loadRepo(route, onPhase, { fresh: request.fresh });
-    return { repo, reviewBase: '', diffBase: null };
+    return { repo, reviewBase: '', diffBase: null, trusted: null };
   }
 
   const context = await deps.loadProposalContext(route.owner, route.repo, route.review);
@@ -155,6 +162,7 @@ async function loadRouteRepo(
     repo: { ...repo, workspace: overlaySessions(repo.workspace, sessions) },
     reviewBase: context.headSha,
     diffBase: await proposalDiffBase(baseRepo, route.manuscript),
+    trusted: sessions.files,
   };
 }
 
@@ -176,6 +184,7 @@ async function loadRepository(context: LoadContext): Promise<void> {
     } else {
       setDiffBase(prepared.diffBase);
     }
+    setTrustedSessions(prepared.trusted);
     update({
       session: nextState.session,
       loginEnabled: nextState.loginEnabled,
