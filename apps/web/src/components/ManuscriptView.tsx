@@ -287,7 +287,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
           login={reviewLogin}
           reviewer={reviewReviewer}
           canPush={reviewCanPush}
-          saveBarEnabled={props.reviewSaveBar ?? true}
+          saveBarEnabled={(props.reviewSaveBar ?? true) && !readOnly}
           projectKey={props.projectKey}
         />
         <CommentStrip />

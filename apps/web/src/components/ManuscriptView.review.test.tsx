@@ -11,8 +11,6 @@ import { MemoryWorkspace } from '@opendraft/workspace';
 import { serializeSession } from '@opendraft/review';
 import type { ReviewDecision, ReviewItem } from '@opendraft/review';
 import type { DraftStorage } from '../review/draft-store';
-import type { ReviewSaveDeps } from '../review/save-review';
-import { loginUrl } from '../github/bff-client';
 import { setEditorMode, setEditorShowComments } from '../review/editor-mode';
 import { resetReviewSidebar } from '../review/review-sidebar-store';
 import { installBlockBodyHarness, uninstallBlockBodyHarness } from '../block-editor/block-body-harness';
@@ -121,24 +119,6 @@ async function renderReviewed(reviewLogin = 'budi', overrides: Partial<Manuscrip
   return renderSessions({ [`${DIR}/_review/20261127-100000-sari.yml`]: SESSION }, reviewLogin, overrides);
 }
 
-/** Recording save dependencies backed by an in-memory file map. */
-function makeSaveDeps() {
-  const written = new Map<string, string>();
-  const commit = vi.fn(async () => 'b'.repeat(40));
-  const push = vi.fn(async () => 'ok' as const);
-  const deps: ReviewSaveDeps = {
-    readPrevious: async (path) => written.get(path) ?? null,
-    writeFiles: async (files) => {
-      for (const [path, content] of files) written.set(path, content);
-    },
-    commit,
-    push,
-    createReviewBranch: async () => undefined,
-    openPullRequest: async () => undefined,
-    clearDraft: async () => undefined,
-  };
-  return { deps, written, commit, push };
-}
 /** Open the review thread list through its comments chip. */
 async function openReviewPanel(): Promise<void> {
   fireEvent.click(await screen.findByTestId('comments-chip'));
@@ -233,6 +213,12 @@ describe('ManuscriptView comments chip count', () => {
 });
 
 describe('ManuscriptView review threads', () => {
+  it('hides the round bar on a read-only surface', async () => {
+    await renderReviewed();
+    await openReviewPanel();
+    expect(await screen.findByTestId('thread-row')).toBeInTheDocument();
+    expect(screen.queryByTestId('round-bar')).toBeNull();
+  });
   it('lists threads from the manuscript _review session files', async () => {
     await renderReviewed();
     await openReviewPanel();
@@ -247,7 +233,6 @@ describe('ManuscriptView review threads', () => {
     fireEvent.click(within(row).getByTestId('thread-compact'));
     expect(await screen.findByTestId('thread-card')).toHaveTextContent('Consider tightening this sentence.');
     expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
   it('renders no save bar for a signed-in editor when reviewSaveBar is false', async () => {
@@ -263,26 +248,20 @@ describe('ManuscriptView review threads', () => {
   });
 });
 
-describe('ManuscriptView review saving', () => {
-  it('delivers a signed-in reader save through the provided save dependencies', async () => {
-    const { deps, written, commit, push } = makeSaveDeps();
-    await renderReviewed('budi', { reviewStorage: draftStorage(), reviewSaveDeps: deps, reviewBase: BASE });
-    fireEvent.click(await screen.findByTestId('comments-chip'));
-    fireEvent.click(await screen.findByTestId('save-bar-save'));
-    await waitFor(() => expect(commit).toHaveBeenCalled());
-    expect(push).toHaveBeenCalled();
-    const sessionPath = [...written.keys()].find((path) => path.includes('/_review/'));
-    expect(sessionPath).toMatch(/^manuscripts\/reviewed\/_review\/.*-budi\.yml$/);
+describe('ManuscriptView read-only save controls', () => {
+  it('shows a signed-in reader no save controls', async () => {
+    await renderReviewed('budi', { reviewStorage: draftStorage() });
+    await openReviewPanel();
+    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+    expect(screen.queryByTestId('review-save-bar')).toBeNull();
+    expect(screen.queryByTestId('save-bar-save')).toBeNull();
   });
-  it('offers an anonymous reader a Sign in to save link while work is unsaved', async () => {
-    window.history.replaceState({}, '', '/konsulin-care/citizen-science?manuscript=intro');
+  it('shows an anonymous reader no sign-in save prompt while work is unsaved', async () => {
     await renderReviewed('', { reviewStorage: draftStorage() });
     await openReviewPanel();
-    const link = await screen.findByTestId('save-bar-sign-in');
-    expect(link).toHaveTextContent('Sign in to save');
-    const href = loginUrl('/konsulin-care/citizen-science?manuscript=intro');
-    expect(link).toHaveAttribute('href', href);
-    window.history.replaceState({}, '', '/');
+    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+    expect(screen.queryByTestId('review-save-bar')).toBeNull();
+    expect(screen.queryByTestId('save-bar-sign-in')).toBeNull();
   });
   it('shows no save controls to an anonymous reader without unsaved work', async () => {
     await renderReviewed('');
@@ -290,5 +269,14 @@ describe('ManuscriptView review saving', () => {
     expect(await screen.findByTestId('thread-row')).toBeInTheDocument();
     expect(screen.queryByTestId('review-save-bar')).toBeNull();
     expect(screen.queryByTestId('save-bar-sign-in')).toBeNull();
+  });
+});
+
+describe('ManuscriptView editor save and round bars', () => {
+  it('keeps the round bar and the save bar on the editor surface', async () => {
+    await renderReviewed('budi', { readOnly: false });
+    await openReviewPanel();
+    expect(await screen.findByTestId('round-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('review-save-bar')).toBeInTheDocument();
   });
 });

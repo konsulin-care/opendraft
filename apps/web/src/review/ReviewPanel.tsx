@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import type { ReviewDecision } from '@opendraft/review';
 
 import { useBlockCollapseByFile } from '../block-editor/use-collapse-state';
+import { useOptionalReviewContext } from './review-context';
 import { ReviewPanelControls } from './ReviewPanelControls';
 import { RoundBar } from './RoundBar';
 import { ThreadCard } from './ThreadCard';
@@ -279,9 +280,10 @@ export function ReviewPanel(props: ReviewPanelProps) {
     threads, me, canPush, blockOrder, projectKey, initialFilter, focusedThreadId, onDecide,
     viewportHeight,
   });
+  const review = useOptionalReviewContext();
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-2" aria-label="Review threads">
-      <RoundBar />
+      {review?.readOnly !== true && <RoundBar />}
       <ReviewPanelControls filter={model.filter} onFilterChange={model.setFilter}
         query={model.query} onQueryChange={model.setQuery} />
       <p data-testid="review-progress" className={PROGRESS}>
