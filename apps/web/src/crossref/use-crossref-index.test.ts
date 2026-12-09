@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import { useCrossrefIndex } from './use-crossref-index';
@@ -80,6 +80,45 @@ describe('useCrossrefIndex updates', () => {
 
     const ids = result.current.getCrossrefs().map((label) => label.id);
     expect(ids).toEqual(['sec-renamed', 'sec-results', 'fig-plot']);
+  });
+});
+
+describe('useCrossrefIndex failures', () => {
+  it('reports a failing block listing through console.warn', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const ws = new MemoryWorkspace();
+      vi.spyOn(ws, 'readFile').mockRejectedValue(new Error('closed database'));
+
+      renderHook(() => useCrossrefIndex(ws, DIR, SHORTS));
+
+      await waitFor(() => expect(warn).toHaveBeenCalled());
+      expect(String(warn.mock.calls[0]?.join(' '))).toContain('closed database');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps the labels indexed before a failed reload', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      let ws = await makeWorkspace();
+      const { result, rerender } = renderHook(() => useCrossrefIndex(ws, DIR, SHORTS));
+      await waitFor(() => expect(result.current.getCrossrefs()).toHaveLength(3));
+
+      ws = new MemoryWorkspace();
+      vi.spyOn(ws, 'readFile').mockRejectedValue(new Error('closed database'));
+      rerender();
+
+      await waitFor(() => expect(warn).toHaveBeenCalled());
+      expect(labelIds(result.current.getCrossrefs())).toEqual([
+        'sec-opening',
+        'sec-results',
+        'fig-plot',
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
