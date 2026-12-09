@@ -154,6 +154,49 @@ describe('retitleHeading', () => {
   });
 });
 
+describe('multi-class headings', () => {
+  it('keeps every class through splitHeading and joinHeading', () => {
+    const text = '# Methods {#sec-methods .deo-methods .unnumbered .wide}\n\nBody text.';
+    const parts = splitHeading(text);
+    expect(parts.classes).toEqual(['deo-methods', 'unnumbered', 'wide']);
+    expect(parts.type).toBe('methods');
+    const rejoined = joinHeading(
+      {
+        title: parts.title!,
+        anchor: parts.anchor!,
+        type: parts.type,
+        classes: parts.classes,
+      },
+      parts.body,
+    );
+    expect(rejoined).toBe(text);
+  });
+
+  it('re-emits the role class followed by the remaining classes in order', () => {
+    const text = '# Methods {#sec-methods .unnumbered .deo-methods .wide}\n\nBody text.';
+    const parts = splitHeading(text);
+    const rejoined = joinHeading(
+      {
+        title: parts.title!,
+        anchor: parts.anchor!,
+        type: parts.type,
+        classes: parts.classes,
+      },
+      parts.body,
+    );
+    expect(rejoined).toBe(
+      '# Methods {#sec-methods .deo-methods .unnumbered .wide}\n\nBody text.',
+    );
+  });
+
+  it('retitleHeading rewrites only the title of a multi-class heading and keeps its classes', () => {
+    const text = '# Methods {#sec-methods .deo-methods .unnumbered}\n\nBody.';
+    expect(retitleHeading(text, 'Approach')).toBe(
+      '# Approach {#sec-methods .deo-methods .unnumbered}\n\nBody.',
+    );
+  });
+});
+
 describe('apps/web block-editor heading shim', () => {
   it('re-exports the package functions with identical results', () => {
     const text = '# Methods {#sec-methods .deo-methods}\n\nIntro paragraph.';
