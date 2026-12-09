@@ -9,6 +9,13 @@ import type { SuggestionState } from './status';
 
 const LOCAL: ProjectSource = { kind: 'local' };
 
+const SAVE = { id: 'save', label: 'Save to GitHub' };
+const RENAME = { id: 'rename', label: 'Rename draft' };
+const VIEW = { id: 'view', label: 'View on GitHub' };
+const COPY = { id: 'copy-review-link', label: 'Copy review link' };
+const COPY_DISABLED = { ...COPY, disabled: true };
+const CHANGES = { id: 'show-changes', label: 'Show my changes' };
+
 /** Build a GitHub project source for the draft view tests. */
 function github(pushed = true, forkBase?: string): ProjectSource {
   return {
@@ -44,12 +51,12 @@ describe('draftView actions', () => {
   it('submits an unsent draft', () => {
     expect(view('local-only')).toMatchObject({
       primary: 'Submit',
-      menu: ['Save to GitHub', 'Rename draft'],
+      menu: [SAVE, RENAME, COPY],
       kind: 'submit',
     });
     expect(view('draft')).toMatchObject({
       primary: 'Submit',
-      menu: ['Save to GitHub', 'Rename draft'],
+      menu: [SAVE, RENAME, COPY],
       kind: 'submit',
     });
   });
@@ -61,13 +68,13 @@ describe('draftView actions', () => {
       pendingSaves: 0,
     })).toMatchObject({
       primary: 'Submit',
-      menu: ['Save to GitHub', 'Rename draft', 'Show my changes'],
+      menu: [SAVE, RENAME, COPY, CHANGES],
       kind: 'submit',
     });
   });
 
   it('keeps the menu without a fork base', () => {
-    expect(view('draft').menu).toEqual(['Save to GitHub', 'Rename draft']);
+    expect(view('draft').menu).toEqual([SAVE, RENAME, COPY]);
   });
 
 });
@@ -76,12 +83,12 @@ describe('draftView remote actions', () => {
   it('sends an update for an open or revision-needed draft', () => {
     expect(view('open')).toMatchObject({
       primary: 'Send update',
-      menu: ['Save to GitHub', 'View on GitHub'],
+      menu: [SAVE, VIEW, COPY],
       kind: 'update',
     });
     expect(view('revision-needed')).toMatchObject({
       primary: 'Send update',
-      menu: ['Save to GitHub', 'View on GitHub'],
+      menu: [SAVE, VIEW, COPY],
       kind: 'update',
     });
   });
@@ -90,7 +97,7 @@ describe('draftView remote actions', () => {
     for (const state of ['merged', 'branch-deleted', 'closed'] as const) {
       expect(view(state)).toMatchObject({
         primary: 'Start a new draft',
-        menu: ['View on GitHub'],
+        menu: [VIEW, COPY_DISABLED],
         kind: 'new',
       });
     }
@@ -99,9 +106,46 @@ describe('draftView remote actions', () => {
   it('offers an update when the remote branch moved', () => {
     expect(view('remote-moved')).toMatchObject({
       primary: 'Send update',
-      menu: ['Save to GitHub', 'View on GitHub'],
+      menu: [SAVE, VIEW, COPY],
       kind: 'update',
     });
+  });
+});
+
+describe('draftView copy review link', () => {
+  it('lists Copy review link in the menu of a GitHub source', () => {
+    for (const state of [
+      'local-only',
+      'draft',
+      'open',
+      'revision-needed',
+      'remote-moved',
+      'merged',
+      'closed',
+      'branch-deleted',
+    ] as const) {
+      expect(view(state).menu.map((entry) => entry.label)).toContain('Copy review link');
+    }
+  });
+
+  it('disables Copy review link once the round is over', () => {
+    for (const state of ['merged', 'closed', 'branch-deleted'] as const) {
+      const entry = view(state).menu.find((item) => item.label === 'Copy review link');
+      expect(entry?.disabled).toBe(true);
+    }
+  });
+
+  it('enables Copy review link while a revision still lies ahead', () => {
+    for (const state of [
+      'local-only',
+      'draft',
+      'open',
+      'revision-needed',
+      'remote-moved',
+    ] as const) {
+      const entry = view(state).menu.find((item) => item.label === 'Copy review link');
+      expect(entry?.disabled).not.toBe(true);
+    }
   });
 });
 

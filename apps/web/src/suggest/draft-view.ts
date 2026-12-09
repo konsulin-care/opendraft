@@ -24,12 +24,22 @@ export interface DraftViewInput {
 /** Kind of the main draft action, used to pick its icon. */
 export type DraftActionKind = 'submit' | 'update' | 'new' | 'publish';
 
+/** One entry of the split-button menu. */
+export interface DraftMenuItem {
+  /** Stable identifier of the action. */
+  id: string;
+  /** Label shown in the menu. */
+  label: string;
+  /** True when the entry cannot be chosen in the current remote state. */
+  disabled?: boolean;
+}
+
 /** Presentation of the draft header split button and status chip. */
 export interface DraftView {
   /** Label of the main action button. */
   primary: string;
   /** Entries of the split-button menu. */
-  menu: string[];
+  menu: DraftMenuItem[];
   /** Status chip shown next to the draft name. */
   chip: string;
   /** Kind of the main action, used to pick its icon. */
@@ -41,26 +51,38 @@ interface DraftActions {
   /** Label of the main action button. */
   primary: string;
   /** Entries of the split-button menu. */
-  menu: string[];
+  menu: DraftMenuItem[];
   /** Kind of the main action. */
   kind: DraftActionKind;
 }
 
+/**
+ * Build one split-button menu entry.
+ *
+ * @param id - Stable identifier of the action.
+ * @param label - Label shown in the menu.
+ * @param disabled - True when the entry cannot be chosen.
+ * @returns The menu entry, carrying a disabled flag only when disabled.
+ */
+function item(id: string, label: string, disabled = false): DraftMenuItem {
+  return disabled ? { id, label, disabled: true } : { id, label };
+}
+
 const SUBMIT: DraftActions = {
   primary: 'Submit',
-  menu: ['Save to GitHub', 'Rename draft'],
+  menu: [item('save', 'Save to GitHub'), item('rename', 'Rename draft')],
   kind: 'submit',
 };
 
 const SEND_UPDATE: DraftActions = {
   primary: 'Send update',
-  menu: ['Save to GitHub', 'View on GitHub'],
+  menu: [item('save', 'Save to GitHub'), item('view', 'View on GitHub')],
   kind: 'update',
 };
 
 const START_NEW: DraftActions = {
   primary: 'Start a new draft',
-  menu: ['View on GitHub'],
+  menu: [item('view', 'View on GitHub')],
   kind: 'new',
 };
 
@@ -120,11 +142,25 @@ function withPendingReview(chip: string, pendingReview: number): string {
 }
 
 /**
+ * Derive whether copying a review link can still hand off a revision.
+ *
+ * Merged, closed and branch-deleted drafts have nothing left ahead of the
+ * default branch, so the entry stays visible but disabled.
+ *
+ * @param state - Remote state of the draft.
+ * @returns True when the review link can be copied.
+ */
+function canCopyReview(state: SuggestionState): boolean {
+  return state !== 'merged' && state !== 'closed' && state !== 'branch-deleted';
+}
+
+/**
  * Build the header view of a local or GitHub-backed draft.
  *
  * Local projects publish to GitHub and have no menu. GitHub projects send an
  * unsent draft for review, send updates while it is open, and start a new
- * draft once it is accepted or closed. A draft with a `forkBase` adds
+ * draft once it is accepted or closed. Every GitHub menu offers "Copy review
+ * link", disabled once the round is over. A draft with a `forkBase` adds
  * "Show my changes" so the change preview can be toggled. The chip always
  * describes the remote state and adds pending saves and review items when the
  * workspace has unsent changes.
@@ -144,7 +180,11 @@ export function draftView({
   }
 
   const { primary, menu, kind } = actionsFor(state);
-  const changes = source.forkBase === undefined ? menu : [...menu, 'Show my changes'];
+  const copyReview = item('copy-review-link', 'Copy review link', !canCopyReview(state));
+  const withCopy = [...menu, copyReview];
+  const changes = source.forkBase === undefined
+    ? withCopy
+    : [...withCopy, item('show-changes', 'Show my changes')];
   return { primary, menu: changes, chip, kind };
 }
 
