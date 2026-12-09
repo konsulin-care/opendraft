@@ -4,6 +4,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import type { ProjectSourceGitHub } from '@opendraft/workspace';
 import { workspaceManager } from '@opendraft/workspace';
 import { useProjects, projectRegistry, ACTIVE_PROJECT_KEY } from './useProjects';
+import type { UseProjectsResult } from './useProjects';
 
 vi.mock('../github/bff-client', () => ({
   getSessionState: vi.fn(async () => ({ session: null, loginEnabled: true })),
@@ -109,6 +110,114 @@ describe('useProjects boot', () => {
     expect(result.current.projects.map((project) => project.id)).not.toContain(privateProject.id);
     expect(await projectRegistry.get(privateProject.id)).toBeUndefined();
     expect(result.current.active?.name).toBe('Untitled project');
+  });
+});
+
+/** Resolver of one stubbed workspace connection. */
+type WorkspaceResolver = (ws: Awaited<ReturnType<typeof workspaceManager.get>>) => void;
+
+/**
+ * Boot the hook and create a second project, so a switch has two targets.
+ *
+ * @returns The rendered hook plus the ids of the first and the active second project.
+ */
+async function bootTwoProjects() {
+  const rendered = await bootProjects();
+  const firstId = rendered.result.current.active!.id;
+  await act(async () => {
+    await rendered.result.current.create('Second', 'second');
+  });
+  return { result: rendered.result, firstId, secondId: rendered.result.current.active!.id };
+}
+
+/**
+ * Stub `workspaceManager.get` for one project id with a promise the test resolves.
+ *
+ * @param id - Project id whose connection stays pending until the test resolves it.
+ * @returns The pending promise, the unstubbed get, a resolver and a restore hook.
+ */
+function stubPendingGet(id: string) {
+  const realGet = workspaceManager.get.bind(workspaceManager);
+  let resolvePending: WorkspaceResolver = () => undefined;
+  const pending = new Promise<Awaited<ReturnType<typeof workspaceManager.get>>>((resolve) => {
+    resolvePending = resolve;
+  });
+  const spy = vi
+    .spyOn(workspaceManager, 'get')
+    .mockImplementation((called: string) => (called === id ? pending : realGet(called)));
+  return {
+    pending,
+    realGet,
+    resolve: (ws: Awaited<ReturnType<typeof workspaceManager.get>>): void => resolvePending(ws),
+    restore: (): void => spy.mockRestore(),
+  };
+}
+
+/**
+ * Switch the active project and wait for the switch's state updates to flush.
+ *
+ * @param result - Rendered hook result of {@link useProjects}.
+ * @param id - Project id to make active.
+ */
+async function switchProject(
+  result: { current: UseProjectsResult },
+  id: string,
+): Promise<void> {
+  await act(async () => {
+    await result.current.switchTo(id);
+  });
+}
+
+/**
+ * Resolve a stubbed workspace connection and wait for it to settle.
+ *
+ * @param stub - Stub created by {@link stubPendingGet}.
+ * @param id - Project id the stub was installed for.
+ */
+async function resolveStub(stub: ReturnType<typeof stubPendingGet>, id: string): Promise<void> {
+  await act(async () => {
+    stub.resolve(await stub.realGet(id));
+    await stub.pending;
+  });
+}
+
+describe('useProjects workspace exposure', () => {
+  it('exposes no workspace while a switch is in flight', async () => {
+    const { result, firstId } = await bootTwoProjects();
+    const stub = stubPendingGet(firstId);
+    try {
+      await switchProject(result, firstId);
+      expect(result.current.workspace).toBeNull();
+
+      await resolveStub(stub, firstId);
+      await waitFor(() => expect(result.current.workspace).not.toBeNull());
+      expect(await result.current.workspace!.readFile('manuscripts/untitled-project/article.qmd'))
+        .not.toBeNull();
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('releases a workspace that resolves after the active project changed', async () => {
+    const { result, firstId, secondId } = await bootTwoProjects();
+    const stub = stubPendingGet(firstId);
+    const releaseSpy = vi.spyOn(workspaceManager, 'release');
+    try {
+      await switchProject(result, firstId);
+      expect(result.current.workspace).toBeNull();
+
+      await switchProject(result, secondId);
+      await waitFor(() => expect(result.current.workspace).not.toBeNull());
+
+      await resolveStub(stub, firstId);
+      expect(result.current.workspace).not.toBeNull();
+      expect(await result.current.workspace!.readFile('manuscripts/second/article.qmd'))
+        .not.toBeNull();
+      expect(releaseSpy.mock.calls.filter(([id]) => id === firstId)).toHaveLength(1);
+    } finally {
+      stub.restore();
+      releaseSpy.mockRestore();
+    }
   });
 });
 

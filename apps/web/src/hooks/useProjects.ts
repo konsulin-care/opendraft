@@ -177,7 +177,8 @@ function useBootEffect(
 
 /**
  * Hold a workspace connection for the active project; release it when the
- * active project changes or on unmount.
+ * active project changes or on unmount, and clear the exposed workspace on
+ * every switch so no consumer keeps a released adapter.
  *
  * @param activeId - Id of the active project, or null before boot completes.
  * @param onError - Receives connection errors.
@@ -186,15 +187,13 @@ function useBootEffect(
 function useActiveWorkspace(activeId: string | null, onError: (err: Error) => void): WorkspaceAdapter | null {
   const [workspace, setWorkspace] = useState<WorkspaceAdapter | null>(null);
   useEffect(() => {
+    setWorkspace(null);
     if (!activeId) return undefined;
     let cancelled = false;
     (async () => {
       try {
         const ws = await workspaceManager.get(activeId);
-        if (cancelled) {
-          workspaceManager.release(activeId);
-          return;
-        }
+        if (cancelled) return;
         setWorkspace(isDebugEnabled('workspace') ? withLogging(ws) : ws);
       } catch (err) {
         if (!cancelled) onError(err as Error);
