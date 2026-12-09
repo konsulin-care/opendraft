@@ -4,7 +4,7 @@
  * bumps its review revision, so the mounted block editor rebuilds from the
  * rewritten text without scheduling an autosave back to the workspace.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
@@ -63,6 +63,28 @@ const SESSION = serializeSession({
 
 beforeEach(installBlockBodyHarness);
 afterEach(uninstallBlockBodyHarness);
+
+/** How many upcoming Crepe destroys throw synchronously instead. */
+const destroyState = vi.hoisted(() => ({ throwOnDestroy: 0 }));
+
+vi.mock('../components/crepe-config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/crepe-config')>();
+  return {
+    ...actual,
+    createCrepeConfig: (options: Parameters<typeof actual.createCrepeConfig>[0]) => {
+      const crepe = actual.createCrepeConfig(options);
+      const destroy = crepe.destroy.bind(crepe);
+      crepe.destroy = () => {
+        if (destroyState.throwOnDestroy > 0) {
+          destroyState.throwOnDestroy -= 1;
+          throw new Error('Context "editorState" not found');
+        }
+        return destroy();
+      };
+      return crepe;
+    },
+  };
+});
 
 /** Mounted fixture handles returned by {@link mountReviewBody}. */
 interface MountedBody {
@@ -174,5 +196,37 @@ describe('BlockBody review reload', () => {
       await new Promise((resolve) => setTimeout(resolve, SAVE_WINDOW_MS + 200));
     });
     expect(mounted.writes()).toBe(afterReload);
+  }, 20000);
+});
+
+describe('BlockBody teardown failures', () => {
+  it('logs a crepe destroy that throws synchronously', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const mounted = await mountReviewBody();
+      await waitFor(() => expect(surface()).not.toBeNull(), { timeout: 10000 });
+
+      destroyState.throwOnDestroy = 1;
+      await acceptSuggestion(mounted);
+
+      await waitFor(() => expect(warn).toHaveBeenCalled(), { timeout: 10000 });
+    } finally {
+      destroyState.throwOnDestroy = 0;
+      warn.mockRestore();
+    }
+  }, 20000);
+
+  it('builds the next editor after a failed teardown', async () => {
+    const mounted = await mountReviewBody();
+    await waitFor(() => expect(surface()).not.toBeNull(), { timeout: 10000 });
+
+    destroyState.throwOnDestroy = 1;
+    await acceptSuggestion(mounted);
+
+    await waitFor(() => {
+      expect(surface()).not.toBeNull();
+      expect(surface()).toHaveTextContent(REPLACE);
+    }, { timeout: 10000 });
+    destroyState.throwOnDestroy = 0;
   }, 20000);
 });

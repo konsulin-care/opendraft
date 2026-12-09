@@ -142,11 +142,10 @@ function buildBlockEditor(
 
 /** Destroy an editor after its already-scheduled plugin timers ran. */
 function deferDestroy(crepe: CrepeInstance): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      void crepe.destroy().then(() => resolve(), () => resolve());
-    }, 0);
-  });
+  const settle = async (): Promise<void> => {
+    try { await crepe.destroy(); } catch (err: unknown) { console.warn('block editor teardown failed:', err); }
+  };
+  return new Promise((resolve) => { setTimeout(() => { void settle().then(resolve); }, 0); });
 }
 
 /**
@@ -184,7 +183,7 @@ function useCrepeEditor(options: CrepeEditorOptions): boolean {
       editorRef.current = instance.editor;
       setReady(true);
     };
-    void create();
+    void create().catch((err: unknown) => console.warn('block editor create failed:', err));
     return () => {
       cancelled = true;
       editorRef.current = null;
@@ -192,7 +191,8 @@ function useCrepeEditor(options: CrepeEditorOptions): boolean {
       if (crepe === null) return;
       const instance = crepe;
       if (crepeRef.current === instance) crepeRef.current = null;
-      teardownRef.current = (created ?? Promise.resolve()).then(() => deferDestroy(instance));
+      const started = created ?? Promise.resolve();
+      teardownRef.current = started.then(() => deferDestroy(instance), () => deferDestroy(instance));
     };
   }, [mounted, fileText, ws, short, bibPath, diff]);
   useEffect(() => {
