@@ -13,6 +13,7 @@ import { createReviewDraftStore, reviewDraftStorageKey } from '../review/draft-s
 import type { DraftStorage } from '../review/draft-store';
 import type { BffSession, Owner } from '../github/bff-client';
 import type { SaveConflictChoice, SaveGitHubResult } from '../suggest/save';
+import type { PublishRoundResult } from '../suggest/publish-round';
 import type { SendSuggestionResult } from '../suggest/submit';
 import type { DraftSectionDeps, UseDraftSectionInput } from './use-draft-section';
 import { useDraftSection } from './use-draft-section';
@@ -24,26 +25,14 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 const SESSION: BffSession = { login: 'octocat', id: 42, name: 'Octo Cat', expiresAt: '2030-01-01T00:00:00Z' };
-const OWNERS: Owner[] = [
-  { login: 'octocat', type: 'User', avatarUrl: 'https://example.test/a.png', allRepos: true },
-];
+const OWNERS: Owner[] = [{ login: 'octocat', type: 'User', avatarUrl: 'https://example.test/a.png', allRepos: true }];
 const DRAFT: ProjectRecord = {
-  id: 'project-1',
-  name: 'Draft',
+  id: 'project-1', name: 'Draft', createdAt: 1, lastOpenedAt: 1,
   source: {
-    kind: 'github',
-    owner: 'octocat',
-    repo: 'draft',
-    branch: 'od-octocat/untitled-draft',
+    kind: 'github', owner: 'octocat', repo: 'draft', branch: 'od-octocat/untitled-draft',
     upstream: { owner: 'konsulin-care', repo: 'draft', defaultBranch: 'main' },
-    private: false,
-    pushed: false,
-    syncedSha: 'sync-sha',
-    digest: {},
-    pullNumber: null,
+    private: false, pushed: false, syncedSha: 'sync-sha', digest: {}, pullNumber: null,
   },
-  createdAt: 1,
-  lastOpenedAt: 1,
 };
 const LOCAL: ProjectRecord = { id: 'project-2', name: 'Local paper', source: { kind: 'local' }, createdAt: 1, lastOpenedAt: 1 };
 /** Build draft dependencies with inert defaults and spy hooks. */
@@ -96,7 +85,6 @@ describe('useDraftSection action and status', () => {
     expect(screen.getByRole('button', { name: 'Publish to GitHub' })).toBeInTheDocument();
   });
 });
-
 describe('useDraftSection local preflight', () => {
   it('calls the preflight module with the workspace when no runner is injected', async () => {
     const deps = makeDeps({ ...localDeps(), runPreflight: undefined });
@@ -119,14 +107,9 @@ describe('useDraftSection local preflight', () => {
     expect(mockedPreflight).not.toHaveBeenCalled();
   });
 });
-
 describe('useDraftSection status', () => {
   it('carries the draft error in the status when an action fails', async () => {
-    const deps = makeDeps({
-      save: vi.fn(async () => {
-        throw new Error('Could not save');
-      }),
-    });
+    const deps = makeDeps({ save: vi.fn(async () => { throw new Error('Could not save'); }) });
     render(<Section {...makeInput(DRAFT, deps)} />);
     await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft'));
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
@@ -134,9 +117,7 @@ describe('useDraftSection status', () => {
     await waitFor(() => expect(screen.getByTestId('draft-notice')).toHaveTextContent('Could not save'));
   });
   it('carries the regular notice in the status when there is no draft error', async () => {
-    const deps = makeDeps({
-      save: vi.fn(async (): Promise<SaveGitHubResult> => ({ kind: 'saved' as const, sha: 'next-sha' })),
-    });
+    const deps = makeDeps({ save: vi.fn(async (): Promise<SaveGitHubResult> => ({ kind: 'saved' as const, sha: 'next-sha' })) });
     render(<Section {...makeInput(DRAFT, deps)} />);
     await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft'));
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
@@ -144,7 +125,6 @@ describe('useDraftSection status', () => {
     await waitFor(() => expect(screen.getByTestId('draft-notice')).toHaveTextContent('Saved to GitHub'));
   });
 });
-
 describe('useDraftSection dialogs', () => {
   it('opens the send dialog from the primary action of a draft', async () => {
     render(<Section {...makeInput(DRAFT, makeDeps())} />);
@@ -178,7 +158,43 @@ describe('useDraftSection dialogs', () => {
     await waitFor(() => expect(choices).toEqual({ 'manuscripts/paper/index.qmd': 'theirs' }));
   });
 });
-
+describe('useDraftSection review link', () => {
+  const SHA = '1234567890abcdef1234567890abcdef12345678';
+  it('publishes the active manuscript round and opens the review link dialog', async () => {
+    let settle: (result: PublishRoundResult) => void = () => undefined;
+    const runPublishRound = vi.fn(() => new Promise<PublishRoundResult>((resolve) => { settle = resolve; }));
+    const deps = makeDeps({ runPublishRound });
+    render(<Section {...makeInput(DRAFT, deps)} manuscriptDir="paper" reviewRoundCount={1} />);
+    await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft'));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy review link' }));
+    expect(runPublishRound).toHaveBeenCalledWith({ projectId: 'project-1', manuscriptId: 'paper', roundIndex: 2 });
+    expect(screen.getByRole('dialog', { name: 'Copy review link' })).toBeInTheDocument();
+    expect(screen.getByTestId('review-link-pending')).toBeInTheDocument();
+    settle({ kind: 'round', sha: SHA, tag: 'v1.2.1', tags: [{ name: 'v1.2.1', sha: SHA }], unchanged: false });
+    await waitFor(() => expect(screen.getByTestId('review-link-title')).toHaveTextContent('Round 2 revision'));
+  });
+  it('closes the dialog and reports the copied link in the header notice', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const runPublishRound = vi.fn(async (): Promise<PublishRoundResult> => ({
+      kind: 'round', sha: SHA, tag: 'v1.2.0', tags: [{ name: 'v1.2.0', sha: SHA }], unchanged: false,
+    }));
+    const deps = makeDeps({ runPublishRound });
+    render(<Section {...makeInput(DRAFT, deps)} manuscriptDir="paper" reviewRoundCount={0} />);
+    await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft'));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy review link' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Copy review link' });
+    const copy = within(dialog).getByRole('button', { name: 'Copy link' });
+    await waitFor(() => expect(copy).toBeEnabled());
+    fireEvent.click(copy);
+    const url = `${window.location.origin}/octocat/draft/compare/HEAD...${SHA}?manuscript=paper`;
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Copy review link' })).not.toBeInTheDocument());
+    expect(writeText).toHaveBeenCalledWith(url);
+    expect(screen.getByTestId('draft-notice')).toHaveTextContent(`Copied review link: ${url}`);
+  });
+});
 describe('useDraftSection send dialog', () => {
   it('submits the change text as the send title', async () => {
     const deps = makeDeps();
@@ -198,22 +214,14 @@ describe('useDraftSection send dialog', () => {
 
 /** Browser storage matching the review draft storage of GitHub projects. */
 const browserStorage: DraftStorage = {
-  async get(key) {
-    return window.localStorage.getItem(key);
-  },
-  async set(key, value) {
-    window.localStorage.setItem(key, value);
-  },
-  async delete(key) {
-    window.localStorage.removeItem(key);
-  },
+  async get(key) { return window.localStorage.getItem(key); },
+  async set(key, value) { window.localStorage.setItem(key, value); },
+  async delete(key) { window.localStorage.removeItem(key); },
 };
 /** Seed one review draft per manuscript. */
 async function seedDraft(dir: string): Promise<void> {
   const store = createReviewDraftStore(browserStorage, reviewDraftStorageKey('project-1', dir), {
-    login: 'octocat',
-    base: 'sync-sha',
-    now: () => new Date('2026-11-27T10:15:00Z'),
+    login: 'octocat', base: 'sync-sha', now: () => new Date('2026-11-27T10:15:00Z'),
   });
   store.addItem({ file: 'blocks/_intro.qmd', start: 0, end: 1, exact: 'A', comment: `Note for ${dir}` });
   await store.flush();
@@ -230,20 +238,16 @@ async function seededWorkspace(dirs: string[]): Promise<MemoryWorkspace> {
 /** Assert that every manuscript received a flushed session file. */
 async function expectSessions(workspace: MemoryWorkspace, dirs: string[]): Promise<void> {
   const files = await workspace.listAll();
-  for (const dir of dirs) {
-    expect(files.some((path) => path.startsWith(`${dir}/_review/`) && path.endsWith('.yml'))).toBe(true);
-  }
+  for (const dir of dirs) expect(files.some((path) => path.startsWith(`${dir}/_review/`) && path.endsWith('.yml'))).toBe(true);
 }
 /** Click Save to GitHub from the draft action menu. */
 function saveToGitHub(): void {
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Save to GitHub' }));
 }
-
 describe('useDraftSection review flush on save', () => {
   it('flushes every manuscript before Save to GitHub runs', async () => {
-    const workspace = await seededWorkspace(FLUSH_DIRS);
-    const deps = makeDeps({
+    const workspace = await seededWorkspace(FLUSH_DIRS); const deps = makeDeps({
       save: vi.fn(async () => {
         await expectSessions(workspace, FLUSH_DIRS);
         return { kind: 'saved' as const, sha: 'next-sha' };
@@ -256,11 +260,9 @@ describe('useDraftSection review flush on save', () => {
     await expectSessions(workspace, FLUSH_DIRS);
   });
 });
-
 describe('useDraftSection review flush on send', () => {
   it('flushes every manuscript before Submit sends the draft', async () => {
-    const workspace = await seededWorkspace(FLUSH_DIRS);
-    const deps = makeDeps({
+    const workspace = await seededWorkspace(FLUSH_DIRS); const deps = makeDeps({
       send: vi.fn(async () => {
         await expectSessions(workspace, FLUSH_DIRS);
         return { kind: 'created' as const, number: 7, url: 'https://example.test/pull/7' };
@@ -272,14 +274,12 @@ describe('useDraftSection review flush on send', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Submit' });
     fireEvent.change(screen.getByLabelText('What did you change?'), { target: { value: 'Fix the abstract' } });
     const submit = within(dialog).getByRole('button', { name: 'Submit' });
-    await waitFor(() => expect(submit).toBeEnabled());
-    fireEvent.click(submit);
+    await waitFor(() => expect(submit).toBeEnabled()); fireEvent.click(submit);
     await waitFor(() => expect(deps.send).toHaveBeenCalled());
     await expectSessions(workspace, FLUSH_DIRS);
   });
   it('flushes every manuscript before Send update saves the draft', async () => {
-    const workspace = await seededWorkspace(FLUSH_DIRS);
-    const deps = makeDeps({
+    const workspace = await seededWorkspace(FLUSH_DIRS); const deps = makeDeps({
       load: vi.fn(async () => ({ status: { state: 'open' as const }, pendingSaves: 0 })),
       update: vi.fn(async () => {
         await expectSessions(workspace, FLUSH_DIRS);
@@ -291,8 +291,7 @@ describe('useDraftSection review flush on send', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     const dialog = await screen.findByRole('dialog', { name: 'Send update' });
     const send = within(dialog).getByRole('button', { name: 'Send update' });
-    await waitFor(() => expect(send).toBeEnabled());
-    fireEvent.click(send);
+    await waitFor(() => expect(send).toBeEnabled()); fireEvent.click(send);
     await waitFor(() => expect(deps.update).toHaveBeenCalled());
     await expectSessions(workspace, FLUSH_DIRS);
   });

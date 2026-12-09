@@ -227,22 +227,21 @@ export function App() {
   } = useProjects();
   const { activePath, openFile } = useActiveFile(workspace, active?.id ?? null);
   const paths = useWorkspacePaths(workspace, active);
-  const { session, loginEnabled, logout } = useSession();
-  const owners = useOwners(session);
+  const { session, loginEnabled, logout } = useSession(); const owners = useOwners(session);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
-  const [pendingReview, setPendingReview] = useState(0);
-  const [reviewRoundCount, setReviewRoundCount] = useState(0);
-  const { isDir, contentPath } = resolveContentPath(activePath, paths);
-  const file = useActiveFileContent(workspace, contentPath);
-  const drawer = useDrawerState();
-  const review = useReviewSidebar();
+  const [pendingReview, setPendingReview] = useState(0); const [reviewRoundCount, setReviewRoundCount] = useState(0);
+  const { isDir, contentPath } = resolveContentPath(activePath, paths); const file = useActiveFileContent(workspace, contentPath);
+  const drawer = useDrawerState(); const review = useReviewSidebar();
   useSwipeNavigation(drawer, review);
-  const draft = useDraftSection({ project: active, workspace, session, owners, pendingReview, ...{ reviewRoundCount }, deps: createDraftSectionDeps(session) });
+  const dirName = activePath === null ? null : manuscriptDirName(activePath);
+  const draft = useDraftSection({
+    project: active, workspace, session, owners, pendingReview, reviewRoundCount,
+    manuscriptDir: dirName, deps: createDraftSectionDeps(session),
+  });
 
   if (loading) return <div>Loading workspace...</div>;
   if (error) return <div>Error: {error.message}</div>;
   if (!workspace || !activePath) return <div>Empty workspace</div>;
-  const dirName = manuscriptDirName(activePath);
 
   return (
     <div className="flex h-dvh flex-col">
