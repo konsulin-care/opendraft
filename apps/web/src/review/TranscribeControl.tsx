@@ -30,7 +30,7 @@ const INPUT = 'rounded-md border border-gray-300 bg-white px-2 py-1 text-sm text
 const BUTTON =
   'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100';
 const ACTIVE = 'text-xs font-medium text-gray-700';
-const ERROR = 'text-xs font-medium text-rose-700';
+const ERROR = 'text-xs font-medium text-red-700';
 
 /** Props for the internal name field. */
 interface NameFieldProps {
