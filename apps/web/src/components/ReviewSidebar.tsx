@@ -19,7 +19,7 @@ import type { ReviewerSession } from '../review/author-avatar';
 import { ReviewComposer } from '../review/ReviewComposer';
 import type { ComposerAnchor } from '../review/ReviewComposer';
 import { ReviewPanel } from '../review/ReviewPanel';
-import { useReviewContext } from '../review/review-context';
+import { useOptionalReviewContext, useReviewContext } from '../review/review-context';
 import { openReviewSidebar, useReviewSidebar } from '../review/review-sidebar-store';
 import type { PendingComment } from '../review/review-sidebar-store';
 import { useBlockOrder } from '../review/use-block-order';
@@ -49,18 +49,7 @@ interface PanelProps {
   onSelect: (threadId: string, file?: string) => void;
 }
 
-/**
- * Give every review panel in the sidebar the manuscript block order and focus.
- *
- * The sidebar receives its panel as children, so the include order resolved
- * from the workspace and the focused-thread wiring are injected into the panel
- * element rather than being passed by the caller. Fragments are descended,
- * other elements are kept.
- *
- * @param node - Sidebar children.
- * @param props - Panel props to inject.
- * @returns The children with the panel props set.
- */
+/** Inject block order and focus props into every review panel child. */
 function injectPanelProps(node: ReactNode, props: PanelProps): ReactNode {
   return Children.map(node, (child) => {
     if (!isValidElement(child)) return child;
@@ -122,6 +111,25 @@ function useFocusedThread(): {
   return { focusedThreadId, focusThread: setFocusedThreadId };
 }
 
+/**
+ * Select a thread, expanding its collapsed file and revealing its highlight.
+ *
+ * @param collapse - Block collapse store of the project.
+ * @param focusThread - Setter marking the thread as current.
+ * @param threadId - Thread to select.
+ * @param file - File that holds the thread's anchor, when known.
+ */
+function selectThread(
+  collapse: ReturnType<typeof useBlockCollapseByFile>,
+  focusThread: (threadId: string | null) => void,
+  threadId: string,
+  file?: string,
+): void {
+  if (file !== undefined && collapse.isCollapsedFile(file)) collapse.expandFile(file);
+  focusThread(threadId);
+  scrollHighlightIntoView(threadId);
+}
+
 const FALLBACK_NOTE =
   'rounded-md border border-amber-500 bg-amber-100 px-2 py-1 text-xs text-amber-800';
 const CHIP =
@@ -133,15 +141,7 @@ const SIDEBAR_TITLE = 'text-base font-semibold text-gray-900';
 const CLOSE =
   'shrink-0 rounded p-1 text-gray-500 hover:text-gray-900';
 
-/**
- * Build the composer anchor of a pending comment.
- *
- * The pending file is always attached, so a fallback without a captured
- * anchor becomes a block-level comment.
- *
- * @param pending - Comment waiting for its text.
- * @returns Anchor fields accepted by the composer.
- */
+/** Build the composer anchor of a pending comment from its file and optional anchor. */
 function composerAnchor(pending: PendingComment): ComposerAnchor {
   return { file: pending.file, ...(pending.anchor ?? {}) };
 }
@@ -262,12 +262,10 @@ export function ReviewSidebar({
   const blockOrder = useBlockOrder(workspace, dir);
   const collapse = useBlockCollapseByFile(projectKey ?? '');
   const { open, pending, setReviewSidebarOpen, closeReviewSidebar } = useReviewSidebar();
+  const readOnly = useOptionalReviewContext()?.readOnly === true;
   const { focusedThreadId, focusThread } = useFocusedThread();
-  const selectThread = (threadId: string, file?: string): void => {
-    if (file !== undefined && collapse.isCollapsedFile(file)) collapse.expandFile(file);
-    focusThread(threadId);
-    scrollHighlightIntoView(threadId);
-  };
+  const onSelect = (threadId: string, file?: string): void =>
+    selectThread(collapse, focusThread, threadId, file);
 
   return (
     <>
@@ -287,10 +285,12 @@ export function ReviewSidebar({
           }}
         >
           <SidebarHeader onClose={closeReviewSidebar} />
-          {pending !== null ? <PendingComposer key={pendingKey(pending)} pending={pending} /> : null}
+          {pending !== null && !readOnly ? (
+            <PendingComposer key={pendingKey(pending)} pending={pending} />
+          ) : null}
           <div className="flex min-h-0 flex-1 flex-col">
             {injectPanelProps(children, {
-              blockOrder, focusedThreadId, projectKey, reviewer, onSelect: selectThread,
+              blockOrder, focusedThreadId, projectKey, reviewer, onSelect,
             })}
           </div>
         </aside>

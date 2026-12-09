@@ -7,7 +7,10 @@ import type { Thread } from '@opendraft/review';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import { MemoryWorkspace } from '@opendraft/workspace';
 
+import { createMemoryDraftStorage } from './draft-store';
+import { ReviewProvider } from './review-context';
 import { ThreadCard } from './ThreadCard';
 import type { ReviewerSession } from './author-avatar';
 import type { ViewThread } from './thread-view';
@@ -216,6 +219,32 @@ describe('ThreadCard decisions', () => {
 
     expect(screen.getByRole('button', { name: 'Resolve' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ThreadCard read-only context', () => {
+  it('renders no Accept, Reject or Resolve controls inside a read-only review context', () => {
+    render(
+      <ReviewProvider
+        workspace={new MemoryWorkspace()}
+        manuscriptDir="manuscripts/thread-card"
+        login="sari"
+        canPush
+        storage={createMemoryDraftStorage()}
+        readOnly
+      >
+        <ThreadCard
+          thread={thread({ author: 'budi', kind: 'suggestion', exact: 'old', replace: 'new' })}
+          viewer="sari"
+          canPush
+        />
+        <ThreadCard thread={thread({ author: 'budi', comment: 'Fix this.' })} viewer="budi" canPush={false} />
+      </ReviewProvider>,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resolve' })).not.toBeInTheDocument();
   });
 });
 

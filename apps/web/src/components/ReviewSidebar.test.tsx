@@ -19,7 +19,6 @@ import type { PendingComment } from '../review/review-sidebar-store';
 import type { ViewThread } from '../review/thread-view';
 import { ManuscriptView } from './ManuscriptView';
 import { ReviewSidebar } from './ReviewSidebar';
-
 const DIR = 'manuscripts/sidebar';
 const PROJECT = 'project-sidebar';
 const ARTICLE = '---\nmetadata-files:\n- _author.yml\n---\n\n::: {#refs}\n:::\n';
@@ -49,7 +48,6 @@ function scrollContainerOf(node: Element | null): HTMLElement | null {
   while (current !== null && current.style.overflow !== 'auto') current = current.parentElement;
   return current;
 }
-
 const PENDING: PendingComment = {
   file: 'blocks/_intro.qmd', anchor: { exact: 'Body', start: 4, end: 8, prefix: 'The ', suffix: '.' },
   fallback: false, range: { from: 1, to: 5 },
@@ -57,7 +55,7 @@ const PENDING: PendingComment = {
 const LoadingProbe = () => (
   <span data-testid="review-loading">{String(useReviewContext().loading)}</span>
 );
-async function renderSidebar(storage: DraftStorage): Promise<void> {
+async function renderSidebar(storage: DraftStorage, readOnly = false): Promise<void> {
   const workspace = new MemoryWorkspace();
   const panel = (
     <ReviewSidebar count={0} workspace={workspace} dir={DIR}>
@@ -65,7 +63,7 @@ async function renderSidebar(storage: DraftStorage): Promise<void> {
     </ReviewSidebar>
   );
   render(
-    <ReviewProvider workspace={workspace} manuscriptDir={DIR} scope={PROJECT} login="budi" canPush={false} storage={storage}>
+    <ReviewProvider workspace={workspace} manuscriptDir={DIR} scope={PROJECT} login="budi" canPush={false} storage={storage} readOnly={readOnly}>
       <LoadingProbe />
       {panel}
     </ReviewProvider>,
@@ -152,7 +150,6 @@ describe('ReviewSidebar thread grouping', () => {
   it('lists thread groups in block include order rather than path order', async () => {
     const workspace = await orderWorkspace();
     act(() => openReviewSidebar());
-
     render(
       <ReviewSidebar count={2} workspace={workspace} dir={ORDER_DIR}>
         <ReviewPanel threads={[orderThread('alpha', 'blocks/_alpha.qmd'), orderThread('zeta', 'blocks/_zeta.qmd')]}
@@ -163,7 +160,6 @@ describe('ReviewSidebar thread grouping', () => {
     await waitFor(() => expect(groupLabels()).toEqual(['zeta', 'alpha']));
   });
 });
-
 describe('ReviewSidebar overlay', () => {
   it('opens an absolute sidebar overlay outside the reading column', async () => {
     await renderView();
@@ -171,7 +167,6 @@ describe('ReviewSidebar overlay', () => {
     expect(chip).toHaveTextContent('Comments (0)');
     expect(screen.queryByTestId('review-sidebar')).toBeNull();
     fireEvent.click(chip);
-
     const sidebar = await screen.findByTestId('review-sidebar');
     const readingColumn = document.querySelector('.reading-column');
     expect(readingColumn).not.toBeNull();
@@ -191,7 +186,6 @@ describe('ReviewSidebar overlay', () => {
     expect(await screen.findByTestId('comments-chip')).toBeInTheDocument();
     act(() => openReviewSidebar());
     expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
-
     fireEvent.click(screen.getByRole('button', { name: 'Close comments' }));
     expect(screen.queryByTestId('review-sidebar')).toBeNull();
 
@@ -208,7 +202,6 @@ describe('ReviewSidebar narrow overlay', () => {
     expect(wrapper).toHaveStyle({ position: 'fixed', right: '1rem', bottom: '1rem' });
     expect(chip).toBeInTheDocument();
     fireEvent.click(chip);
-
     const sidebar = await screen.findByTestId('review-sidebar');
     expect(sidebar).toHaveStyle({ position: 'absolute', width: '100%' });
     expect(screen.queryByTestId('bottom-sheet')).toBeNull();
@@ -232,7 +225,6 @@ describe('ReviewSidebar pending comment', () => {  it('opens the sidebar with a 
     const list = screen.getByTestId('review-list');
     expect(composer.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
-
   it('adds the comment with the pending file and anchor and clears the pending comment', async () => {
     const storage = createMemoryDraftStorage();
     await renderSidebar(storage);
@@ -248,7 +240,6 @@ describe('ReviewSidebar pending comment', () => {  it('opens the sidebar with a 
       ]),
     );
   });
-
   it('clears the pending comment on Cancel without adding', async () => {
     const storage = createMemoryDraftStorage();
     await renderSidebar(storage);
@@ -256,6 +247,15 @@ describe('ReviewSidebar pending comment', () => {  it('opens the sidebar with a 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(pendingComment()).toBeNull();
     expect(await storedItems(storage)).toEqual([]);
+  });
+
+  it('renders no pending-comment composer inside a read-only review context', async () => {
+    await renderSidebar(createMemoryDraftStorage(), true);
+    act(() => requestComment(PENDING));
+
+    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+    expect(pendingComment()).toEqual(PENDING);
+    expect(screen.queryByTestId('review-composer')).not.toBeInTheDocument();
   });
 
   it('notes a fallback pending comment as whole-section', async () => {

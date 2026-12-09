@@ -12,6 +12,7 @@ import type { ReviewDecision, ThreadReply } from '@opendraft/review';
 
 import { AuthorAvatar, authorLabel } from './author-avatar';
 import type { ReviewerSession } from './author-avatar';
+import { useOptionalReviewContext } from './review-context';
 import { threadStateStyle } from './thread-state-style';
 import { ThreadCardActions } from './ThreadCardActions';
 import type { ViewThread } from './thread-view';
@@ -154,6 +155,7 @@ function AnchorText({ thread }: { thread: ViewThread }) {
  */
 export function ThreadCard({ thread, viewer, canPush, reviewer = null, onDecide }: ThreadCardProps) {
   const style = threadStateStyle(thread.state);
+  const readOnly = useOptionalReviewContext()?.readOnly === true;
 
   return (
     <article
@@ -183,12 +185,14 @@ export function ThreadCard({ thread, viewer, canPush, reviewer = null, onDecide 
 
       <ReplyList replies={thread.replies} />
 
-      <ThreadCardActions
-        thread={thread}
-        viewer={viewer}
-        canPush={canPush}
-        onDecide={onDecide}
-      />
+      {readOnly ? null : (
+        <ThreadCardActions
+          thread={thread}
+          viewer={viewer}
+          canPush={canPush}
+          onDecide={onDecide}
+        />
+      )}
     </article>
   );
 }
