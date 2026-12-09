@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
  * ReadinessPanel tests: the latest round's facts, its revision and overdue
- * badges, and the viewer's own verdict picker.
+ * badges, and the absence of the removed verdict picker.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
 import type { ReviewRound, Thread } from '@opendraft/review';
@@ -45,7 +45,7 @@ function thread(id: string, at: string): Thread {
 }
 
 describe('ReadinessPanel round facts', () => {
-  it('shows the round number, requester, awaiting reviewers and open-point count', () => {
+  it('shows the round number, opener and open-point count', () => {
     render(
       <ReadinessPanel
         round={round()}
@@ -58,9 +58,18 @@ describe('ReadinessPanel round facts', () => {
     );
 
     expect(screen.getByText('Round 2')).toBeInTheDocument();
-    expect(screen.getByText(/Requested by sari/)).toBeInTheDocument();
-    expect(screen.getByText(/Awaiting: cara/)).toBeInTheDocument();
+    expect(screen.getByText(/Opened by sari/)).toBeInTheDocument();
     expect(screen.getByText('2 open points')).toBeInTheDocument();
+  });
+
+  it('renders no Approve, Changes requested or Comment verdict buttons', () => {
+    render(<ReadinessPanel round={round()} threads={[]} />);
+
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Changes requested' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Comment' })).not.toBeInTheDocument();
   });
 });
 
@@ -128,16 +137,5 @@ describe('ReadinessPanel badges', () => {
 
     expect(screen.getByText('Revision needed')).toBeInTheDocument();
     expect(screen.getByText('Overdue')).toBeInTheDocument();
-  });
-});
-
-describe('ReadinessPanel verdict picker', () => {
-  it('calls onVerdict with the chosen verdict', () => {
-    const onVerdict = vi.fn();
-    render(<ReadinessPanel round={round()} threads={[]} onVerdict={onVerdict} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Changes requested' }));
-
-    expect(onVerdict).toHaveBeenCalledWith('changes-requested');
   });
 });
