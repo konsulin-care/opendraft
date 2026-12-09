@@ -45,6 +45,8 @@ export interface EditorAreaProps {
   session?: BffSession | null;
   /** Called with the unsaved review count whenever staged work changes. */
   onReviewUnsavedChange?: (count: number) => void;
+  /** Called with the folded review round count whenever review state changes. */
+  onReviewRoundCountChange?: (count: number) => void;
 }
 
 /** Local draft storage backed by `window.localStorage`. */
@@ -107,7 +109,7 @@ function editorBody(
   {
     workspace, activePath, isDir, file, projectId,
     onSaveStatusChange, formattingToolbar, openFile, source,
-    onReviewUnsavedChange,
+    onReviewUnsavedChange, onReviewRoundCountChange,
   }: EditorAreaProps,
   identity: ReviewIdentity,
   reviewer: ReviewerSession | null,
@@ -128,6 +130,7 @@ function editorBody(
           reviewStorage={draftStorageFor(source, workspace, view.root)}
           reviewSaveBar={false}
           {...(onReviewUnsavedChange !== undefined ? { onReviewUnsavedChange } : {})}
+          {...(onReviewRoundCountChange !== undefined ? { onReviewRoundCountChange } : {})}
         />
       );
     }

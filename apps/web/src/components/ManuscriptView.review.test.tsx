@@ -25,6 +25,9 @@ const INTRO = '# Introduction {#sec-intro .deo-section}\n\nHello world.\n';
 function session(items: ReviewItem[]): string {
   return serializeSession({ schema: 'opendraft/review@1', base: BASE, items });
 }
+/** A session that opens a review round with the given request. */
+const roundSession = (reviewers: string[], items: ReviewItem[] = []): string =>
+  serializeSession({ schema: 'opendraft/review@1', base: BASE, request: { reviewers }, items });
 function comment(id: string, text: string, at: string): ReviewItem {
   return { id, file: BLOCK, start: 41, end: 46, exact: 'Hello', comment: text, at };
 }
@@ -241,8 +244,15 @@ describe('ManuscriptView review threads', () => {
     await renderReviewed('budi', { reviewSaveBar: false, reviewStorage: draftStorage(), onReviewUnsavedChange });
     await waitFor(() => expect(onReviewUnsavedChange).toHaveBeenCalledWith(1));
   });
+  it('reports the folded review round count through onReviewRoundCountChange', async () => {
+    const onReviewRoundCountChange = vi.fn();
+    await renderSessions({
+      [`${DIR}/_review/20261127-100000-sari.yml`]: roundSession(['sari'], [comment('sari-7k2f', 'Round one.', '2026-11-27T10:00:00Z')]),
+      [`${DIR}/_review/20261128-100000-dewi.yml`]: roundSession(['dewi'], [comment('dewi-8m3k', 'Round two.', '2026-11-28T10:00:00Z')]),
+    }, 'budi', { onReviewRoundCountChange });
+    await waitFor(() => expect(onReviewRoundCountChange).toHaveBeenLastCalledWith(2));
+  });
 });
-
 describe('ManuscriptView read-only save controls', () => {
   it('shows a signed-in owner no decision controls', async () => {
     await renderReviewed('budi', { reviewStorage: fixtureStorage() });

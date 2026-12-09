@@ -134,6 +134,13 @@ describe('EditorArea review wiring', () => {
     expect(view()?.reviewScope).toBe('project-1');
   });
 
+  it('forwards the review round count reporter to ManuscriptView', () => {
+    const onReviewRoundCountChange = vi.fn();
+    renderDir({ onReviewRoundCountChange });
+
+    expect(view()?.onReviewRoundCountChange).toBe(onReviewRoundCountChange);
+  });
+
   it('uses workspace draft storage for local projects', async () => {
     const workspace = new MemoryWorkspace();
     renderDir({ workspace });

@@ -49,6 +49,8 @@ export interface ManuscriptViewProps {
   reviewSaveDeps?: ReviewSaveDeps;
   reviewSaveBar?: boolean;
   onReviewUnsavedChange?: (count: number) => void;
+  /** Called with the folded review round count whenever review state changes. */
+  onReviewRoundCountChange?: (count: number) => void;
 }
 const browserStorage = (): Storage | undefined =>
   typeof window === 'undefined' ? undefined : window.localStorage;
@@ -164,11 +166,14 @@ function ReviewSidebarHost({
 }
 
 function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
-  const { onReviewUnsavedChange } = props;
+  const { onReviewUnsavedChange, onReviewRoundCountChange } = props;
   const review = useReviewContext();
   useEffect(() => {
     onReviewUnsavedChange?.(review.unsavedCount);
   }, [onReviewUnsavedChange, review.unsavedCount]);
+  useEffect(() => {
+    onReviewRoundCountChange?.(review.rounds.length);
+  }, [onReviewRoundCountChange, review.rounds.length]);
   return (
     <div className="flex min-h-full items-start gap-6">
       <ManuscriptBody {...props} />

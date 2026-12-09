@@ -231,13 +231,13 @@ export function App() {
   const owners = useOwners(session);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const [pendingReview, setPendingReview] = useState(0);
+  const [reviewRoundCount, setReviewRoundCount] = useState(0);
   const { isDir, contentPath } = resolveContentPath(activePath, paths);
   const file = useActiveFileContent(workspace, contentPath);
   const drawer = useDrawerState();
   const review = useReviewSidebar();
   useSwipeNavigation(drawer, review);
-  const draft = useDraftSection({ project: active, workspace, session, owners, pendingReview, deps: createDraftSectionDeps(session) });
-  const returnTo = `${window.location.pathname}${window.location.search}`;
+  const draft = useDraftSection({ project: active, workspace, session, owners, pendingReview, ...{ reviewRoundCount }, deps: createDraftSectionDeps(session) });
 
   if (loading) return <div>Loading workspace...</div>;
   if (error) return <div>Error: {error.message}</div>;
@@ -251,7 +251,7 @@ export function App() {
         workspace={workspace} openFile={openFile} activePath={activePath}
         switchTo={switchTo} saveStatus={saveStatus} status={draft.status}
         session={session} loginEnabled={loginEnabled} onLogout={logout}
-        returnTo={returnTo} action={draft.action} drawer={drawer}
+        returnTo={`${window.location.pathname}${window.location.search}`} action={draft.action} drawer={drawer}
       />
       <EditorArea
         workspace={workspace} activePath={activePath} isDir={isDir}
@@ -260,6 +260,7 @@ export function App() {
         formattingToolbar openFile={openFile}
         source={active?.source} session={session}
         onReviewUnsavedChange={setPendingReview}
+        onReviewRoundCountChange={setReviewRoundCount}
       />
       <DrawerSection
         projects={projects} active={active} switchTo={switchTo}
