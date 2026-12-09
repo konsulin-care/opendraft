@@ -11,7 +11,7 @@
 import { useSyncExternalStore } from 'react';
 
 /** Review mode of the current surface. */
-export type EditorMode = 'editing' | 'suggesting' | 'commenting';
+export type EditorMode = 'editing' | 'suggesting' | 'commenting' | 'reading';
 
 /** Surface that asks for its default mode. */
 export interface DefaultModeOptions {
@@ -101,18 +101,17 @@ function getDiffBase(): Map<string, string> | null {
 /**
  * Pick the mode a surface starts in.
  *
- * The editor always edits. A reader without push access starts in suggesting
- * mode because suggestions are the only actionable review input; a reader who
- * can push starts in commenting mode, where suggesting is not offered.
+ * The editor always edits. The reader is a pure reading surface: it shows the
+ * manuscript and its review comments and never suggests or comments.
  *
  * @param options - Surface and push permission of the current user.
  * @returns The default mode for that surface.
  */
-export function defaultMode({ surface, canPush }: DefaultModeOptions): EditorMode {
+export function defaultMode({ surface }: DefaultModeOptions): EditorMode {
   if (surface === 'editor') {
     return 'editing';
   }
-  return canPush ? 'commenting' : 'suggesting';
+  return 'reading';
 }
 
 /**
@@ -151,6 +150,21 @@ export function setEditorShowComments(value: boolean): void {
     return;
   }
   currentShowComments = value;
+  emit();
+}
+
+/**
+ * Enter the reader surface: switch to the reader's default mode and make
+ * review comments visible, all in a single notification.
+ *
+ * A reader must never inherit the editor's hidden-comments state, so the mode
+ * and the visibility change are applied together before one emit.
+ *
+ * @returns Nothing.
+ */
+export function enterReaderMode(): void {
+  currentMode = defaultMode({ surface: 'reader', canPush: false });
+  currentShowComments = true;
   emit();
 }
 

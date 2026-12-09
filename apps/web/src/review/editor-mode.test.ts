@@ -4,22 +4,48 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   clearDiffBase,
   defaultMode,
+  enterReaderMode,
   setEditorMode,
   setEditorShowComments,
   useEditorMode,
 } from './editor-mode';
 
 describe('defaultMode', () => {
-  it('returns suggesting for a reader without push access', () => {
-    expect(defaultMode({ surface: 'reader', canPush: false })).toBe('suggesting');
+  it('returns reading for a reader without push access', () => {
+    expect(defaultMode({ surface: 'reader', canPush: false })).toBe('reading');
   });
 
-  it('returns commenting for a reader with push access', () => {
-    expect(defaultMode({ surface: 'reader', canPush: true })).toBe('commenting');
+  it('returns reading for a reader with push access', () => {
+    expect(defaultMode({ surface: 'reader', canPush: true })).toBe('reading');
   });
 
   it('returns editing for the editor', () => {
     expect(defaultMode({ surface: 'editor', canPush: true })).toBe('editing');
+  });
+});
+
+describe('enterReaderMode', () => {
+  beforeEach(() => {
+    setEditorMode('editing');
+    setEditorShowComments(true);
+  });
+
+  it('sets reading mode and turns comments back on after they were hidden', () => {
+    const { result } = renderHook(() => useEditorMode());
+
+    act(() => {
+      result.current.setShowComments(false);
+    });
+
+    expect(result.current.mode).toBe('editing');
+    expect(result.current.showComments).toBe(false);
+
+    act(() => {
+      enterReaderMode();
+    });
+
+    expect(result.current.mode).toBe('reading');
+    expect(result.current.showComments).toBe(true);
   });
 });
 
