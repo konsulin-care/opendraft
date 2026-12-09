@@ -243,18 +243,15 @@ describe('ManuscriptView virtual keyboard', () => {
 });
 
 describe('ManuscriptView reader virtual keyboard', () => {
-  it('renders the reader keyboard bar in Suggesting mode and never the formatting toolbar', async () => {
+  it('renders no keyboard bar on a read-only view even while the shared mode is suggesting', async () => {
     stubInnerHeight(800);
     stubMatchMedia(true);
     stubVisualViewport(500);
     setEditorMode('suggesting');
     await renderView(INTRO_FILES, true);
-    const keyboardBar = await screen.findByRole('toolbar', { name: 'Keyboard bar' });
-    expect(keyboardBar.style.bottom).toBe('300px');
+    expect(await screen.findByRole('heading', { name: 'Introduction' })).toBeInTheDocument();
+    expect(screen.queryByRole('toolbar', { name: 'Keyboard bar' })).toBeNull();
     expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
-    // The reader variant omits Undo and Redo.
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Redo' })).toBeNull();
   });
 });
 describe('ManuscriptView read-only mode', () => {

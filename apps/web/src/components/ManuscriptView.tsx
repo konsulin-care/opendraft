@@ -8,7 +8,7 @@ import { useFocusScrollGuard } from '../hooks/useFocusScrollGuard';
 import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
 import { ReaderMetadata } from '../reader/ReaderMetadata';
 import type { DraftStorage } from '../review/draft-store';
-import { useEditorMode } from '../review/editor-mode';
+import { enterReaderMode, useEditorMode } from '../review/editor-mode';
 import type { EditorMode } from '../review/editor-mode';
 import type { ReviewerSession } from '../review/author-avatar';
 import { ReviewPanel } from '../review/ReviewPanel';
@@ -22,7 +22,6 @@ import '../review/review.css';
 import type { EditorCommands } from '../editor-commands/types';
 import { CommentStrip } from './CommentStrip';
 import { EditorToolbars } from './EditorToolbars';
-import { KeyboardBar } from './KeyboardBar';
 import { ReadingColumn } from './ReadingColumn';
 import { ReviewSidebar } from './ReviewSidebar';
 // React.lazy requires a default export; both components are named exports.
@@ -167,7 +166,7 @@ function ReviewSidebarHost({
 }: ReviewSidebarHostProps): ReactNode {
   const review = useReviewContext();
   const { showComments } = useEditorMode();
-  if (!showComments) return null;
+  if (!showComments && !review.readOnly) return null;
   return (
     <ReviewSidebar count={countCurrentOpen(review.threads)} projectKey={projectKey} reviewer={reviewer}>
       {reviewPanelOf(review, { login, reviewer, canPush }, projectKey)}
@@ -191,7 +190,6 @@ function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
 
 interface ManuscriptToolbarsProps {
   readOnly: boolean;
-  mode: EditorMode;
   keyboardOpen: boolean;
   bottomOffset: number;
   commands: EditorCommands;
@@ -199,28 +197,46 @@ interface ManuscriptToolbarsProps {
 
 /**
  * Render the toolbar row for the editor or reader surface. Editors get the
- * formatting toolbar (or the keyboard bar while typing); readers get the
- * reader keyboard bar only in Suggesting mode while the keyboard is open.
+ * formatting toolbar (or the keyboard bar while typing); readers get no
+ * toolbar at all.
  *
  * @param props - Surface flags and the bound command set.
  * @returns The toolbar element, or null when no toolbar applies.
  */
 function ManuscriptToolbars({
   readOnly,
-  mode,
   keyboardOpen,
   bottomOffset,
   commands,
 }: ManuscriptToolbarsProps): ReactNode {
-  if (!readOnly) {
-    return <EditorToolbars commands={commands} open={keyboardOpen} bottomOffset={bottomOffset} />;
-  }
-  if (mode === 'suggesting' && keyboardOpen) {
-    return (
-      <KeyboardBar commands={commands} open bottomOffset={bottomOffset} surface="reader" />
-    );
-  }
-  return null;
+  if (readOnly) return null;
+  return <EditorToolbars commands={commands} open={keyboardOpen} bottomOffset={bottomOffset} />;
+}
+
+/**
+ * Keep a read-only surface in reading mode with comments visible.
+ *
+ * @param readOnly - Whether the surface is the read-only reader.
+ * @param mode - The shared editor mode.
+ * @param showComments - Whether inline review comments are visible.
+ */
+function useReaderSurface(readOnly: boolean, mode: EditorMode, showComments: boolean): void {
+  // A reader never writes: keep it in reading mode with comments visible.
+  useEffect(() => {
+    if (readOnly && (mode !== 'reading' || !showComments)) enterReaderMode();
+  }, [readOnly, mode, showComments]);
+}
+
+/** Wrap the reading column in the scrollport and its positioning context. */
+function ManuscriptScroll({ innerRef, children }: {
+  innerRef: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex' }}>
+      <ScrollContainer innerRef={innerRef}>{children}</ScrollContainer>
+    </div>
+  );
 }
 
 /**
@@ -241,8 +257,9 @@ export function ManuscriptView(props: ManuscriptViewProps) {
     reviewScope = props.projectKey, reviewBase = '', reviewSaveDeps,
   } = props;
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const { mode } = useEditorMode();
+  const { mode, showComments } = useEditorMode();
   useFocusScrollGuard(scrollContainerRef);
+  useReaderSurface(readOnly, mode, showComments);
   // Formatting commands target the most recently focused block editor.
   const commands = useEditorCommands('wysiwyg', () => null);
   const { open: keyboardOpen, bottomOffset } = useVirtualKeyboard();
@@ -255,18 +272,17 @@ export function ManuscriptView(props: ManuscriptViewProps) {
       canPush={reviewCanPush}
       storage={reviewStorage}
       base={reviewBase}
+      readOnly={readOnly}
       {...(reviewSaveDeps !== undefined ? { saveDeps: reviewSaveDeps } : {})}
     >
       <div
         className={mode === 'suggesting' ? 'manuscript-editor od-suggesting' : 'manuscript-editor'}
         data-testid="manuscript-view"
       >
-        <ManuscriptToolbars {...{ readOnly, mode, keyboardOpen, bottomOffset, commands }} />
-        <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex' }}>
-          <ScrollContainer innerRef={scrollContainerRef}>
-            <ManuscriptContent {...props} editorFocusRef={scrollContainerRef} />
-          </ScrollContainer>
-        </div>
+        <ManuscriptToolbars {...{ readOnly, keyboardOpen, bottomOffset, commands }} />
+        <ManuscriptScroll innerRef={scrollContainerRef}>
+          <ManuscriptContent {...props} editorFocusRef={scrollContainerRef} />
+        </ManuscriptScroll>
         <ReviewSidebarHost
           login={reviewLogin}
           reviewer={reviewReviewer}
