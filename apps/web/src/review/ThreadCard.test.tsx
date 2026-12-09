@@ -223,7 +223,7 @@ describe('ThreadCard decisions', () => {
 });
 
 describe('ThreadCard read-only context', () => {
-  it('renders no Accept, Reject or Resolve controls inside a read-only review context', () => {
+  it('renders no Accept, Reject or Resolve controls for a signed-in viewer with push access', () => {
     render(
       <ReviewProvider
         workspace={new MemoryWorkspace()}
@@ -238,7 +238,7 @@ describe('ThreadCard read-only context', () => {
           viewer="sari"
           canPush
         />
-        <ThreadCard thread={thread({ author: 'budi', comment: 'Fix this.' })} viewer="budi" canPush={false} />
+        <ThreadCard thread={thread({ author: 'budi', comment: 'Fix this.' })} viewer="sari" canPush />
       </ReviewProvider>,
     );
 

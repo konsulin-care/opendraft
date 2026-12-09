@@ -41,7 +41,9 @@ export function ReviewProvider({
 }: ReviewProviderProps): ReactNode {
   const review = useReview(options);
   return (
-    <ReviewContext.Provider value={{ ...review, readOnly }}>{children}</ReviewContext.Provider>
+    <ReviewContext.Provider value={{ ...review, readOnly }}>
+      {children}
+    </ReviewContext.Provider>
   );
 }
 
@@ -65,7 +67,7 @@ export function useReviewContext(): ReviewContextValue {
  * Used by components that also render outside the reader, such as the round
  * bar and composer previews.
  *
- * @returns The shared review state and read-only flag, or null outside a {@link ReviewProvider}.
+ * @returns The shared review state, read-only and decision flags, or null outside a {@link ReviewProvider}.
  */
 export function useOptionalReviewContext(): ReviewContextValue | null {
   return useContext(ReviewContext);

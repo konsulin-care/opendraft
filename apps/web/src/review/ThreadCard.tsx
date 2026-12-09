@@ -155,7 +155,9 @@ function AnchorText({ thread }: { thread: ViewThread }) {
  */
 export function ThreadCard({ thread, viewer, canPush, reviewer = null, onDecide }: ThreadCardProps) {
   const style = threadStateStyle(thread.state);
-  const readOnly = useOptionalReviewContext()?.readOnly === true;
+  const review = useOptionalReviewContext();
+  // A read-only surface hides every decision, even for a signed-in pusher.
+  const hideActions = review?.readOnly === true;
 
   return (
     <article
@@ -185,7 +187,7 @@ export function ThreadCard({ thread, viewer, canPush, reviewer = null, onDecide 
 
       <ReplyList replies={thread.replies} />
 
-      {readOnly ? null : (
+      {hideActions ? null : (
         <ThreadCardActions
           thread={thread}
           viewer={viewer}

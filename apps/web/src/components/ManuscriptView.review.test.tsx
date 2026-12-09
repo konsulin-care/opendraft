@@ -203,7 +203,7 @@ describe('ManuscriptView comments chip count', () => {
     expect(await screen.findByTestId('comments-chip')).toHaveTextContent('Comments (2)');
   });
   it('drops the count when a thread is resolved from the review panel', async () => {
-    await renderReviewed('budi', { reviewStorage: fixtureStorage() });
+    await renderReviewed('budi', { readOnly: false, reviewStorage: fixtureStorage() });
     expect(await screen.findByTestId('comments-chip')).toHaveTextContent('Comments (1)');
     await openReviewPanel();
     fireEvent.click(within(await screen.findByTestId('thread-row')).getByTestId('thread-compact'));
@@ -249,6 +249,18 @@ describe('ManuscriptView review threads', () => {
 });
 
 describe('ManuscriptView read-only save controls', () => {
+  it('shows a signed-in owner no decision controls', async () => {
+    await renderReviewed('budi', { reviewStorage: fixtureStorage() });
+    await openReviewPanel();
+    const row = await screen.findByTestId('thread-row');
+    fireEvent.click(within(row).getByTestId('thread-compact'));
+    expect(await screen.findByTestId('thread-card')).toHaveTextContent(
+      'Consider tightening this sentence.',
+    );
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Resolve' })).toBeNull();
+  });
   it('shows a signed-in reader no save controls', async () => {
     await renderReviewed('budi', { reviewStorage: draftStorage() });
     await openReviewPanel();
