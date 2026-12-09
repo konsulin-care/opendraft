@@ -63,14 +63,25 @@ async function editedWorkspace(): Promise<MemoryWorkspace> {
   return workspace;
 }
 
+/** Workspace matching the repository worktree, so a save has nothing to commit. */
+async function unchangedWorkspace(): Promise<MemoryWorkspace> {
+  const workspace = new MemoryWorkspace();
+  for (const [path, content] of repoFiles()) await workspace.writeFile(path, content);
+  return workspace;
+}
+
 /** Build save dependencies with spies around an in-memory repository. */
 async function makeDeps(
   workspace: MemoryWorkspace,
   overrides: Partial<SaveGitHubDeps> = {},
-  options: { remoteHead?: string | null; pending?: string[] } = {},
+  options: {
+    remoteHead?: string | null;
+    pending?: string[];
+    source?: Partial<ProjectSourceGitHub>;
+  } = {},
 ): Promise<{ deps: SaveGitHubDeps; files: Map<string, string> }> {
   const files = repoFiles();
-  const project = record(source());
+  const project = record(source(options.source));
   const deps: SaveGitHubDeps = {
     registry: {
       get: vi.fn(async () => project),
@@ -106,6 +117,29 @@ describe('saveCommitMessage', () => {
         'manuscripts/paper/remove.md',
       ]),
     ).toBe('Update article.qmd, new.md, opendraft.yml, +1 more');
+  });
+});
+
+describe('saveDraft unchanged', () => {
+  it('answers with the branch tip sha and whether the branch is on the remote', async () => {
+    const workspace = await unchangedWorkspace();
+    const { deps } = await makeDeps(workspace);
+
+    const result = await saveDraft('project-1', deps);
+
+    expect(deps.commitWorkspace).not.toHaveBeenCalled();
+    expect(deps.push).not.toHaveBeenCalled();
+    expect(deps.headSha).toHaveBeenCalledWith({}, '/repo');
+    expect(result).toEqual({ kind: 'unchanged', sha: 'commit-sha', pushed: true });
+  });
+
+  it('reports that the branch is not on the remote', async () => {
+    const workspace = await unchangedWorkspace();
+    const { deps } = await makeDeps(workspace, {}, { source: { pushed: false } });
+
+    const result = await saveDraft('project-1', deps);
+
+    expect(result).toEqual({ kind: 'unchanged', sha: 'commit-sha', pushed: false });
   });
 });
 

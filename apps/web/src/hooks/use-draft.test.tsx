@@ -30,9 +30,9 @@ const PROJECT: ProjectRecord = {
 function makeDeps(overrides: Partial<UseDraftDeps> = {}): UseDraftDeps {
   return {
     load: vi.fn(async () => ({ status: { state: 'draft' as const }, pendingSaves: 1 })),
-    save: vi.fn(async (): Promise<SaveGitHubResult> => ({ kind: 'unchanged' })),
+    save: vi.fn(async (): Promise<SaveGitHubResult> => ({ kind: 'unchanged', sha: 'tip-sha', pushed: true })),
     send: vi.fn(async (): Promise<SendSuggestionResult> => ({ kind: 'closed', state: 'closed' })),
-    update: vi.fn(async (): Promise<SaveGitHubResult> => ({ kind: 'unchanged' })),
+    update: vi.fn(async (): Promise<SaveGitHubResult> => ({ kind: 'unchanged', sha: 'tip-sha', pushed: true })),
     startNew: vi.fn(async () => ({ projectId: 'project-1' })),
     publish: vi.fn(async () => ({ repo: 'draft' })),
     ...overrides,

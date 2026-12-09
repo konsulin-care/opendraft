@@ -104,7 +104,13 @@ export interface SaveGitHubDeps extends SaveDeps {
 export type SaveGitHubResult =
   | { kind: 'saved'; sha: string }
   | { kind: 'pending'; pendingSaves: number }
-  | { kind: 'unchanged' };
+  | {
+      kind: 'unchanged';
+      /** Current branch tip, so an unchanged save can still be handed off. */
+      sha?: string;
+      /** Whether the branch is already present on the remote. */
+      pushed?: boolean;
+    };
 
 /**
  * Build a save commit message from changed repository paths.
@@ -225,7 +231,13 @@ export async function saveDraft(
     : null;
   const remoteRef = source.pushed ? `origin/${source.branch}` : source.syncedSha;
   const pending = await deps.unpushed(repo.fs, repo.dir, remoteRef);
-  if (commit === null && pending.length === 0) return { kind: 'unchanged' };
+  if (commit === null && pending.length === 0) {
+    return {
+      kind: 'unchanged',
+      sha: await deps.headSha(repo.fs, repo.dir),
+      pushed: source.pushed,
+    };
+  }
   try {
     await rebaseIfMoved(source, repo, deps);
     await deps.push(repo.fs, repo.dir, deps.relayUrl(source.owner, source.repo), source.branch);
