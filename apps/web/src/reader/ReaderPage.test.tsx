@@ -99,9 +99,9 @@ describe('ReaderPage OpenDraft repository', () => {
     expect(within(header).getByTestId('header-wide-title')).toHaveTextContent('All manuscripts');
     expect(within(header).getByRole('link', { name: /konsulin-care\/citizen-science/ })).toHaveAttribute('href', 'https://github.com/konsulin-care/citizen-science');
     expect(within(header).getByTestId('manuscript-switcher')).toBeInTheDocument();
-    expect(within(header).getByRole('button', { name: 'Suggest edits' })).toBeInTheDocument();
-    expect(within(screen.getByRole('main')).queryByText('Suggest edits')).toBeNull();
-    const suggest = within(header).getByRole('button', { name: 'Suggest edits' });
+    expect(within(header).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(within(screen.getByRole('main')).queryByText('Edit')).toBeNull();
+    const suggest = within(header).getByRole('button', { name: 'Edit' });
     expect(suggest.compareDocumentPosition(within(header).getByRole('button', { name: 'Account' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it('shows the manuscript named by ?manuscript without a button-row switcher', async () => {

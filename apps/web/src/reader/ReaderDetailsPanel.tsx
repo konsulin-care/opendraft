@@ -19,8 +19,6 @@ import { Surface } from '../components/surface/Surface';
 import { listProposals } from '../github/bff-review';
 import type { Proposal } from '../github/bff-review';
 import type { BffSession } from '../github/bff-client';
-import { useEditorMode } from '../review/editor-mode';
-import type { EditorMode } from '../review/editor-mode';
 import { ProposalList } from '../review/ProposalList';
 import type { ReaderRoute } from './route';
 
@@ -176,34 +174,6 @@ function selectedTitle(
   return manuscripts.find((manuscript) => manuscript.id === selectedId)?.title ?? selectedId;
 }
 
-/** Reader modes offered by the details-panel switch. */
-const MODE_OPTIONS: ReadonlyArray<{ mode: EditorMode; label: string }> = [
-  { mode: 'suggesting', label: 'Suggesting' },
-  { mode: 'commenting', label: 'Commenting' },
-];
-
-/** Segmented reader mode switch bound to the shared mode store. */
-function ModeSwitch() {
-  const { mode, setMode } = useEditorMode();
-  return (
-    <div role="group" aria-label="Mode" className="inline-flex rounded-full border border-gray-300 p-0.5">
-      {MODE_OPTIONS.map((option) => (
-        <button
-          key={option.mode}
-          type="button"
-          aria-pressed={mode === option.mode}
-          onClick={() => setMode(option.mode)}
-          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-            mode === option.mode ? 'bg-green-700 text-white' : 'text-gray-600'
-          }`}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Props for {@link DetailsBody}. */
 interface DetailsBodyProps {
   repo: string;
@@ -223,9 +193,6 @@ function DetailsBody({ repo, manuscripts, selectedId, onOpenPicker, proposals }:
           name={selectedTitle(manuscripts, selectedId)}
           onOpenPicker={onOpenPicker}
         />
-        <DetailRow term="Mode">
-          <ModeSwitch />
-        </DetailRow>
       </DetailList>
       {proposals !== null && owner !== '' && name !== '' ? (
         <ProposalsSection repo={repo} proposals={proposals} />

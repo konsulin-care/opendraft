@@ -2,13 +2,12 @@
  * Main action button in the reader header.
  *
  * The button names the next step for the current repository: convert a plain
- * repository, edit an OpenDraft repository the viewer can push to, or suggest
- * edits elsewhere. While access is checked or a copy is prepared it shows a
- * spinner; sign-in, install, blocked and error states render the shared
- * {@link EditPopover} under the button.
+ * repository or edit an OpenDraft repository for every viewer. While access is
+ * checked or a copy is prepared it shows a spinner; sign-in, install, blocked
+ * and error states render the shared {@link EditPopover} under the button.
  */
 
-import { GitPullRequestCreate, LoaderCircle, Pencil, Upload } from 'lucide-react';
+import { LoaderCircle, Pencil, Upload } from 'lucide-react';
 import type { RepoPermissions } from '../github/bff-client';
 import {
   HEADER_ACTION_BUTTON,
@@ -64,19 +63,17 @@ const BUTTON = HEADER_ACTION_BUTTON;
 const WRAPPER = 'relative inline-flex';
 
 /**
- * Derive the button label from the repository kind and viewer access.
+ * Derive the button label from the repository kind.
+ *
+ * The reader never edits in place, so every OpenDraft viewer is offered the
+ * editor under the same `Edit` label regardless of push access.
  *
  * @param kind - OpenDraft project or plain repository.
- * @param access - Viewer permissions, or null when unknown.
- * @returns `Convert to OpenDraft`, `Edit` or `Suggest edits`.
+ * @returns `Convert to OpenDraft` or `Edit`.
  */
-export function readerActionLabel(
-  kind: ReaderActionKind,
-  access: RepoPermissions | null,
-): string {
+export function readerActionLabel(kind: ReaderActionKind): string {
   if (kind === 'non-compliant') return 'Convert to OpenDraft';
-  if (access?.push === true && access.installed === true) return 'Edit';
-  return 'Suggest edits';
+  return 'Edit';
 }
 
 /** Derived presentation state for the main action button. */
@@ -90,25 +87,24 @@ interface ActionState {
 /** Inputs used to derive {@link ActionState}. */
 interface ActionStateInput {
   kind: ReaderActionKind;
-  access: RepoPermissions | null;
   status: SuggestEditStatus;
   intent: EditIntent | null;
   error: string | null;
 }
 
 /**
- * Derive button state from the repository kind, access and controller status.
+ * Derive button state from the repository kind and controller status.
  *
- * @param input - Repository kind, access, status, intent and error.
+ * @param input - Repository kind, status, intent and error.
  * @returns Busy flag, label, popover purpose and whether a popover shows.
  */
 function actionState(input: ActionStateInput): ActionState {
-  const { kind, access, status, intent, error } = input;
+  const { kind, status, intent, error } = input;
   const busy = status === 'checking' || status === 'starting';
   const label =
     status === 'starting'
       ? 'Preparing your copy…'
-      : readerActionLabel(kind, access);
+      : readerActionLabel(kind);
   return {
     busy,
     label,
@@ -138,10 +134,10 @@ interface ActionIconProps {
  * Icon shown for the current action while it is idle.
  *
  * @param props - See {@link ActionIconProps}.
- * @returns Pencil for Edit, GitPullRequestCreate for Suggest edits, Upload for convert.
+ * @returns Pencil for Edit and Upload for convert.
  */
 function ActionIcon({ label }: ActionIconProps) {
-  const Icon = label === 'Edit' ? Pencil : label === 'Suggest edits' ? GitPullRequestCreate : Upload;
+  const Icon = label === 'Edit' ? Pencil : Upload;
   return <Icon className={HEADER_ACTION_ICON} aria-hidden="true" data-testid="reader-action-icon" />;
 }
 
@@ -247,7 +243,6 @@ function ActionButton({ label, busy, onClick }: ActionButtonProps) {
  */
 export function ReaderAction({
   kind,
-  access,
   status,
   intent,
   error,
@@ -260,7 +255,6 @@ export function ReaderAction({
 }: ReaderActionProps) {
   const { busy, label, purpose, show } = actionState({
     kind,
-    access,
     status,
     intent,
     error,

@@ -4,11 +4,10 @@
  * the current manuscript read-only, and switches manuscripts through the
  * shared picker.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import type { Proposal } from '../github/bff-review';
-import { setEditorMode, useEditorMode } from '../review/editor-mode';
 import { ReaderDetailsPanel, ReaderProposalsProvider } from './ReaderDetailsPanel';
 
 const REPO = 'konsulin-care/citizen-science';
@@ -88,28 +87,12 @@ describe('ReaderDetailsPanel open proposals', () => {
 });
 
 describe('ReaderDetailsPanel mode row', () => {
-  afterEach(() => {
-    act(() => setEditorMode('editing'));
-  });
-
-  it('shows the Mode switch bound to the shared mode', () => {
-    act(() => setEditorMode('suggesting'));
-    const probe = renderHook(() => useEditorMode());
+  it('renders no mode selector', () => {
     renderPanel();
 
-    const group = screen.getByRole('group', { name: 'Mode' });
-    const suggesting = within(group).getByRole('button', { name: 'Suggesting' });
-    const commenting = within(group).getByRole('button', { name: 'Commenting' });
-    expect(suggesting).toHaveAttribute('aria-pressed', 'true');
-    expect(commenting).toHaveAttribute('aria-pressed', 'false');
-
-    fireEvent.click(commenting);
-
-    expect(probe.result.current.mode).toBe('commenting');
-    expect(within(group).getByRole('button', { name: 'Commenting' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
+    expect(screen.queryByText('Suggesting')).toBeNull();
+    expect(screen.queryByText('Commenting')).toBeNull();
   });
 });
 
