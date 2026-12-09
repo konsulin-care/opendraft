@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 /**
- * RoundBar approve-and-merge tests: the action only appears on a pull route
- * whose latest round has no outstanding changes-requested verdict, and opens
- * the approve-and-merge dialog when clicked.
+ * RoundBar tests: the round bar keeps its bulk and transcription controls
+ * without a Request review action, and the approve-and-merge action only
+ * appears on a pull route whose latest round has no outstanding
+ * changes-requested verdict.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -44,6 +48,18 @@ function round(overrides: Partial<ReviewRound> = {}): ReviewRound {
   };
 }
 
+/** Build a minimal review context with no rounds. */
+function emptyReviewState(): UseReviewResult {
+  return {
+    rounds: [],
+    threads: [],
+    sessionMeta: {},
+    unsavedCount: 0,
+    setSessionMeta: vi.fn(),
+    stageDecision: vi.fn(),
+  } as unknown as UseReviewResult;
+}
+
 /** Build a minimal review context around one round. */
 function reviewState(latest: ReviewRound, threads: readonly Thread[] = []): UseReviewResult {
   return {
@@ -66,6 +82,33 @@ function renderBar(pathname: string, latest: ReviewRound, threads: readonly Thre
 afterEach(() => {
   window.history.pushState({}, '', '/');
   contextState.value = null;
+});
+
+describe('RoundBar review actions', () => {
+  it('renders no Request review action while the bulk and transcription controls render', () => {
+    renderBar('/octocat/draft/pull/12', round());
+
+    expect(screen.queryByRole('button', { name: 'Request review' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('request-review-dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bulk-actions')).toBeInTheDocument();
+    expect(screen.getByTestId('transcribe-control')).toBeInTheDocument();
+  });
+
+  it('renders the bulk and transcription controls without a review round', () => {
+    window.history.pushState({}, '', '/octocat/draft');
+    contextState.value = emptyReviewState();
+    render(<RoundBar />);
+
+    expect(screen.queryByRole('button', { name: 'Request review' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('bulk-actions')).toBeInTheDocument();
+    expect(screen.getByTestId('transcribe-control')).toBeInTheDocument();
+  });
+
+  it('no longer imports the request review dialog', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/review/RoundBar.tsx'), 'utf8');
+
+    expect(source).not.toContain('RequestReviewDialog');
+  });
 });
 
 describe('RoundBar approve and merge visibility', () => {

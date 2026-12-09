@@ -1,16 +1,16 @@
 /**
  * Review round bar shown above the thread list.
  *
- * Hosts the request-review dialog and stages its request in the review draft.
- * Outside a ReviewProvider the bar renders nothing, so the thread panel keeps
- * working in contexts that carry no review state.
+ * Hosts the readiness summary, bulk actions, transcription control and the
+ * approve-and-merge action. Outside a ReviewProvider the bar renders nothing,
+ * so the thread panel keeps working in contexts that carry no review state.
  */
 
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { roundReadiness } from '@opendraft/review';
-import type { ReviewRequest, ReviewRound, Thread } from '@opendraft/review';
+import type { ReviewRound, Thread } from '@opendraft/review';
 
 import { listTags } from '../reader/github-tags';
 import { parseReaderRoute } from '../reader/route';
@@ -19,51 +19,12 @@ import { ApproveMergeDialog } from './ApproveMergeDialog';
 import { BulkActions } from './BulkActions';
 import { useOptionalReviewContext } from './review-context';
 import { ReadinessPanel } from './ReadinessPanel';
-import { RequestReviewDialog } from './RequestReviewDialog';
 import { TranscribeControl } from './TranscribeControl';
 import type { UseReviewResult } from './use-review';
-import { useHandoff } from './use-handoff';
-import type { HandoffBuilder } from './use-handoff';
 
 const BAR = 'flex flex-col gap-2';
-const BUTTON =
-  'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100';
 const PRIMARY_BUTTON =
   'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900';
-
-/** Props for {@link RequestAction}. */
-interface RequestActionProps {
-  /** Stages the parsed request in the review draft. */
-  onSubmit: (request: ReviewRequest) => void;
-  /** Builds the copy-able message shown after a valid submit. */
-  handoff?: HandoffBuilder;
-}
-
-/**
- * Request-review button and the dialog it opens.
- *
- * @param props - Submit handler and optional handoff builder.
- * @returns The action row and, once opened, the request dialog.
- */
-function RequestAction({ onSubmit, handoff }: RequestActionProps): ReactNode {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <div className="flex items-center justify-end gap-2">
-        <button type="button" className={BUTTON} onClick={() => setOpen(true)}>
-          Request review
-        </button>
-      </div>
-      {open && (
-        <RequestReviewDialog
-          onSubmit={onSubmit}
-          onClose={() => setOpen(false)}
-          {...(handoff === undefined ? {} : { handoff })}
-        />
-      )}
-    </>
-  );
-}
 
 /** Props for {@link ApproveAction}. */
 interface ApproveActionProps {
@@ -123,8 +84,8 @@ function ApproveAction({ owner, repo, pull, round }: ApproveActionProps): ReactN
 interface RoundSectionsProps {
   /** Shared review state and actions. */
   review: UseReviewResult;
-  /** Latest round shown by the bar. */
-  round: ReviewRound;
+  /** Latest round shown by the bar, absent when no round exists yet. */
+  round: ReviewRound | undefined;
   /** Current reader route, or null outside the browser. */
   route: ReaderRoute | null;
   /** Round before the latest, used as the revision base. */
@@ -134,20 +95,25 @@ interface RoundSectionsProps {
 /**
  * Readiness, bulk and transcription panels above the actions.
  *
+ * The readiness panel needs a round; bulk actions and transcription remain
+ * available without one.
+ *
  * @param props - Review state, latest round and route context.
  * @returns The stacked panels.
  */
 function RoundSections({ review, round, route, previous }: RoundSectionsProps): ReactNode {
   return (
     <>
-      <ReadinessPanel
-        round={round}
-        threads={review.threads}
-        verdict={review.sessionMeta.verdict}
-        onVerdict={(verdict) => review.setSessionMeta({ verdict })}
-        route={route}
-        previousBase={previous?.base}
-      />
+      {round !== undefined && (
+        <ReadinessPanel
+          round={round}
+          threads={review.threads}
+          verdict={review.sessionMeta.verdict}
+          onVerdict={(verdict) => review.setSessionMeta({ verdict })}
+          route={route}
+          previousBase={previous?.base}
+        />
+      )}
       <BulkActions
         threads={review.threads}
         rounds={review.rounds}
@@ -199,7 +165,8 @@ function approveTarget(
 }
 
 /**
- * Bar above the review thread list with the request-review and approve actions.
+ * Bar above the review thread list with the bulk, transcription and approve
+ * actions.
  *
  * @returns The bar, or null when no ReviewProvider is mounted.
  */
@@ -207,11 +174,6 @@ export function RoundBar(): ReactNode {
   const review = useOptionalReviewContext();
   const round = review?.rounds[review.rounds.length - 1];
   const route = currentRoute();
-  const handoff = useHandoff({
-    route,
-    ...(round === undefined ? {} : { round }),
-    threads: review?.threads ?? [],
-  });
 
   if (review === null) return null;
 
@@ -220,14 +182,8 @@ export function RoundBar(): ReactNode {
 
   return (
     <div data-testid="round-bar" className={BAR}>
-      {round !== undefined && (
-        <RoundSections review={review} round={round} route={route} previous={previous} />
-      )}
+      <RoundSections review={review} round={round} route={route} previous={previous} />
       {approve !== null && <ApproveAction {...approve} />}
-      <RequestAction
-        onSubmit={(request) => review.setSessionMeta({ request })}
-        {...(handoff === undefined ? {} : { handoff })}
-      />
     </div>
   );
 }
