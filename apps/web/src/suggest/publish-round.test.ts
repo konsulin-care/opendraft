@@ -9,6 +9,9 @@ import type { ProjectRecord, ProjectSourceGitHub } from '@opendraft/workspace';
 import type { BffSession } from '../github/bff-client';
 import type { CreateTagResult } from '../github/bff-review';
 import type { TagRef } from '../reader/github-tags';
+import { createMemoryDraftStorage, reviewDraftStorageKey } from '../review/draft-store';
+import { readSessionMeta, writeSessionMeta } from '../review/session-meta';
+import type { SessionMeta } from '../review/session-meta';
 import { fileDigest } from './file-diff';
 import { publishRound } from './publish-round';
 import type { PublishRoundDeps } from './publish-round';
@@ -24,6 +27,7 @@ const SESSION: BffSession = {
 const BRANCH = 'od-octocat/paper';
 const PUSHED_SHA = '0123456789abcdef0123456789abcdef01234567';
 const OLD_SHA = 'fedcba9876543210fedcba9876543210fedcba98';
+const DRAFT_KEY = reviewDraftStorageKey('project-1', 'manuscripts/paper');
 
 /** Build a pushed draft source for the tests. */
 function source(overrides: Partial<ProjectSourceGitHub> = {}): ProjectSourceGitHub {
@@ -95,6 +99,7 @@ function roundDeps(
 ): PublishRoundDeps {
   return {
     ...saveDeps(workspace),
+    storage: createMemoryDraftStorage(),
     listTagRefs: vi.fn(async () => [] as TagRef[]),
     createTag: vi.fn(async (): Promise<CreateTagResult> => ({ kind: 'created' })),
     ...overrides,
@@ -221,5 +226,48 @@ describe('publishRound unchanged picker', () => {
       tags: [{ name: 'v1.2.3', sha: OLD_SHA }],
       unchanged: true,
     });
+  });
+});
+
+describe('publishRound review round request', () => {
+  it('writes an empty round request for the active manuscript before saving', async () => {
+    const storage = createMemoryDraftStorage();
+    let stagedBeforeSave: SessionMeta | undefined;
+    const base = saveDeps(await editedWorkspace());
+    const deps = roundDeps(await editedWorkspace(), {
+      ...base,
+      storage,
+      openRepo: vi.fn(async () => {
+        stagedBeforeSave = await readSessionMeta(storage, DRAFT_KEY);
+        return { fs: {}, dir: '/repo', branch: BRANCH };
+      }),
+    });
+
+    await publishRound(
+      { projectId: 'project-1', manuscriptId: 'paper', roundIndex: 1 },
+      deps,
+    );
+
+    expect(stagedBeforeSave?.request).toEqual({});
+    expect((await readSessionMeta(storage, DRAFT_KEY)).request).toEqual({});
+  });
+
+  it('leaves the staged round request untouched when the save has nothing new', async () => {
+    const storage = createMemoryDraftStorage();
+    const request = { reviewers: ['sari'], message: 'Please review' };
+    await writeSessionMeta(storage, DRAFT_KEY, { request });
+    const set = vi.spyOn(storage, 'set');
+    const deps = roundDeps(await unchangedWorkspace(), { storage });
+
+    const result = await publishRound(
+      { projectId: 'project-1', manuscriptId: 'paper', roundIndex: 2 },
+      deps,
+    );
+
+    expect(result.kind).toBe('round');
+    if (result.kind !== 'round') return;
+    expect(result.unchanged).toBe(true);
+    expect(set).not.toHaveBeenCalled();
+    expect((await readSessionMeta(storage, DRAFT_KEY)).request).toEqual(request);
   });
 });

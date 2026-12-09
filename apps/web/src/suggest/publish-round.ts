@@ -11,6 +11,9 @@
 import type { ProjectSourceGitHub } from '@opendraft/workspace';
 import type { CreateTagResult, TagInput } from '../github/bff-review';
 import type { TagRef } from '../reader/github-tags';
+import { reviewDraftStorageKey } from '../review/draft-store';
+import type { DraftStorage } from '../review/draft-store';
+import { readSessionMeta, writeSessionMeta } from '../review/session-meta';
 import { roundTag, roundTagMessage } from './round-tag';
 import { saveDraft } from './save';
 import type { SaveGitHubDeps } from './save';
@@ -27,6 +30,8 @@ export interface PublishRoundInput {
 
 /** Injected dependencies of {@link publishRound}. */
 export interface PublishRoundDeps extends SaveGitHubDeps {
+  /** Storage holding the review draft of the active manuscript. */
+  storage: DraftStorage;
   /** Create an annotated tag on the push target; an existing tag is benign. */
   createTag: (
     owner: string,
@@ -62,6 +67,23 @@ interface TaggedRound {
   tag: string | null;
   /** Tag refs with the new tag first. */
   tags: TagRef[];
+}
+
+/**
+ * Stage an empty round request for the active manuscript unless one is already
+ * staged. Keeping an existing request lets a repeated click reuse the pending
+ * round instead of opening a second one.
+ */
+async function stageRoundRequest(
+  projectId: string,
+  manuscriptId: string | undefined,
+  storage: DraftStorage,
+): Promise<void> {
+  if (manuscriptId === undefined) return;
+  const key = reviewDraftStorageKey(projectId, `manuscripts/${manuscriptId}`);
+  const meta = await readSessionMeta(storage, key);
+  if (meta.request !== undefined) return;
+  await writeSessionMeta(storage, key, { ...meta, request: {} });
 }
 
 /** Shared context of one round: resolved source, input and dependencies. */
@@ -144,8 +166,11 @@ async function pushedRound(
  * Publish a revision round: save, tag the pushed commit, list the tag refs.
  *
  * The round saves through the existing save pipeline, so an offline push is
- * reported as pending and creates no tag. Tag listing happens before the save
- * because the derived version needs the existing tags; the new tag is then
+ * reported as pending and creates no tag. An empty round request is staged in
+ * the review draft of the active manuscript before the save so the flushed
+ * session opens the round; an already staged request is left untouched so a
+ * repeated click cannot open a second round. Tag listing happens before the
+ * save because the derived version needs the existing tags; the new tag is then
  * prepended so the dialog preselects it. A failed tag listing yields no tag and
  * no refs, and a failed tag creation yields the untagged commit sha.
  *
@@ -161,6 +186,7 @@ export async function publishRound(
   const source = await loadSource(input.projectId, deps);
   const context: RoundContext = { source, input, deps };
   const refs = await listRefs(source, deps);
+  await stageRoundRequest(input.projectId, input.manuscriptId, deps.storage);
   const saved = await saveDraft(input.projectId, deps);
   if (saved.kind === 'pending') {
     return { kind: 'pending', pendingSaves: saved.pendingSaves };
