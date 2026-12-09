@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import { indexedDB } from 'fake-indexeddb';
 import { IndexedDBWorkspace } from '../src/indexeddb.js';
@@ -136,6 +136,40 @@ describe('IndexedDBWorkspace.ready', () => {
     const readyPromise = workspace.ready();
     expect(readyPromise).toBeInstanceOf(Promise);
     await expect(readyPromise).resolves.toBeUndefined();
+  });
+});
+
+describe('IndexedDBWorkspace reopen after close', () => {
+  it('reads a stored file after the connection was closed', async () => {
+    const workspace = new IndexedDBWorkspace('reopen-read-test');
+    await workspace.writeFile('test.txt', 'hello');
+    await workspace.close();
+
+    await expect(workspace.readFile('test.txt')).resolves.toBe('hello');
+  });
+
+  it('lists stored entries after the connection was closed', async () => {
+    const workspace = new IndexedDBWorkspace('reopen-list-test');
+    await workspace.writeFile('dir/a.md', 'a');
+    await workspace.writeFile('dir/b.md', 'b');
+    await workspace.close();
+
+    const files = await workspace.listFiles('dir/');
+    expect(files.sort()).toEqual(['a.md', 'b.md']);
+  });
+
+  it('logs the closed database name through console.debug', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
+    try {
+      const workspace = new IndexedDBWorkspace('close-log-test');
+      await workspace.writeFile('test.txt', 'hello');
+      await workspace.close();
+
+      expect(debug).toHaveBeenCalledTimes(1);
+      expect(debug.mock.calls.flat().join(' ')).toContain('od-ws-close-log-test');
+    } finally {
+      debug.mockRestore();
+    }
   });
 });
 
