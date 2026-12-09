@@ -53,6 +53,13 @@
   }
 }
 
+/* ── Pandoc heading attribute blocks ── */
+/* The trailing {#id .class} / {-} / {} text stays in the document so
+   markdown serializes byte-for-byte; hide only its rendered token. */
+.milkdown .ProseMirror .pandoc-heading-attribute {
+  display: none;
+}
+
 /* ── Hide stock Crepe block handle (BlockEdit config disables it) ── */
 .milkdown-block-handle {
   display: none !important;

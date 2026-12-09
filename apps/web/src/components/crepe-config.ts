@@ -7,7 +7,9 @@ import { triggerComment } from '../review/comment-command';
 import { codeBlockConfig } from '@milkdown/kit/component/code-block';
 import { editorViewCtx, remarkPluginsCtx, remarkStringifyOptionsCtx, type Editor } from '@milkdown/kit/core';
 import { listenerCtx } from '@milkdown/kit/plugin/listener';
+import { headingIdGenerator } from '@milkdown/kit/preset/commonmark';
 import { $prose, getMarkdown } from '@milkdown/kit/utils';
+import { headingAttributeDecoration, headingId } from '../block-editor/heading-attributes';
 import type { Ctx } from '@milkdown/kit/ctx';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import type { CrossrefLabel } from '@opendraft/manuscript';
@@ -106,6 +108,9 @@ function createBaseCrepe(root: HTMLElement, defaultValue: string): Crepe {
  * @param ctx - Milkdown editor context.
  */
 function configureEditor(ctx: Ctx): void {
+  // Pandoc heading attribute blocks are document text; give the heading
+  // the block's #id (or a slug of the title) without rewriting the text.
+  ctx.set(headingIdGenerator.key, (node) => headingId(node.textContent));
   ctx.update(remarkStringifyOptionsCtx, (options) => ({
     ...options,
     bullet: '-' as const,
@@ -171,6 +176,9 @@ export function createCrepeConfig(options: CrepeConfigOptions): Crepe {
   });
   crepe.addFeature((editor) => {
     editor.use(previewClickToEdit);
+  });
+  crepe.addFeature((editor) => {
+    editor.use(headingAttributeDecoration);
   });
   crepe.editor.config(configureEditor);
   return crepe;
