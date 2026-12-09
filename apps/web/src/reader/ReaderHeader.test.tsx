@@ -111,29 +111,33 @@ describe('ReaderHeader responsive contract', () => {
   });
 });
 
-describe('ReaderHeader mode chip', () => {
+describe('ReaderHeader offers no writing controls', () => {
   afterEach(() => {
     act(() => setEditorMode('editing'));
   });
 
-  it('defaults to Suggesting without push access and Commenting with it', () => {
-    const first = renderHeader({ canWrite: false });
-    expect(screen.getByTestId('reader-mode-chip')).toHaveTextContent('Suggesting');
-    first.unmount();
+  it('renders no mode chip and no mode menu', () => {
+    renderHeader();
 
-    renderHeader({ canWrite: true });
-    expect(screen.getByTestId('reader-mode-chip')).toHaveTextContent('Commenting');
+    expect(screen.queryByTestId('reader-mode-chip')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('menuitem')).toBeNull();
   });
 
-  it('updates the shared mode from the chip menu', () => {
+  it('renders no Show comments switch', () => {
+    renderHeader();
+
+    expect(screen.queryByText('Show comments')).toBeNull();
+    expect(screen.queryByRole('switch', { name: /Show comments/i })).toBeNull();
+  });
+
+  it('leaves the shared mode untouched when rendered', () => {
+    act(() => setEditorMode('editing'));
     const probe = renderHook(() => useEditorMode());
-    renderHeader({ canWrite: false });
 
-    fireEvent.click(screen.getByTestId('reader-mode-chip'));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Commenting' }));
+    renderHeader({ canWrite: true });
 
-    expect(probe.result.current.mode).toBe('commenting');
-    expect(screen.getByTestId('reader-mode-chip')).toHaveTextContent('Commenting');
+    expect(probe.result.current.mode).toBe('editing');
   });
 });
 
