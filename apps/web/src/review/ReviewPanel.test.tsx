@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /** ReviewPanel tests: virtualized rendering, filters, search and collapse sync. */
 import type { ComponentProps } from 'react';
-import type { Thread } from '@opendraft/review';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ReviewDecision, Thread } from '@opendraft/review';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
@@ -10,72 +10,57 @@ import { registerBlockFiles, resetCollapseStore, useCollapseState } from '../blo
 import { ReviewSidebar } from '../components/ReviewSidebar';
 import { createMemoryDraftStorage } from './draft-store';
 import { ReviewPanel } from './ReviewPanel';
+import { ThreadCard } from './ThreadCard';
 import { ReviewProvider, useReviewContext } from './review-context';
 import { openReviewSidebar, resetReviewSidebar } from './review-sidebar-store';
 import type { ViewThread } from './thread-view';
+
+vi.mock('./ThreadCard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./ThreadCard')>();
+  return { ...actual, ThreadCard: vi.fn(actual.ThreadCard) };
+});
+
 const BASE = 'a'.repeat(40), BLOCK_ORDER = ['blocks/_intro.qmd', 'blocks/_middle.qmd', 'blocks/_end.qmd'];
 const VIEWPORT_HEIGHT = 600, CARD_HEIGHT = 200, COMPACT_HEIGHT = 64, HEADER_HEIGHT = 32;
 const REVIEWER = { login: 'octocat', id: 583231, name: 'The Octocat' };
 function thread(spec: Partial<ViewThread> & { id: string; start?: number }): ViewThread {
   const { start, ...rest } = spec;
   const result: ViewThread = { author: 'budi', kind: 'comment', base: BASE, at: '2026-11-27T10:00:00Z', state: 'open', replies: [], ...rest };
-  if (start !== undefined) { result.start = start; result.end = start + 1; }
-  return result;
+  if (start !== undefined) { result.start = start; result.end = start + 1; } return result;
 }
-function manyThreads(count: number): ViewThread[] {
-  return Array.from({ length: count }, (_, index) => thread({ id: `t-${index}`, file: BLOCK_ORDER[index % BLOCK_ORDER.length]!, start: index }));
-}
+function manyThreads(count: number): ViewThread[] { return Array.from({ length: count }, (_, index) => thread({ id: `t-${index}`, file: BLOCK_ORDER[index % BLOCK_ORDER.length]!, start: index })); }
 function measuredHeight(element: HTMLElement): number {
   const id = element.getAttribute('data-testid') ?? element.querySelector('[data-testid]')?.getAttribute('data-testid') ?? '';
-  if (id === 'thread-group-header') return HEADER_HEIGHT;
-  if (id === 'thread-card') return CARD_HEIGHT;
-  if (id === 'thread-compact') return COMPACT_HEIGHT;
-  if (id === 'thread-row') return element.querySelector('[data-testid="thread-card"]') !== null ? CARD_HEIGHT : COMPACT_HEIGHT;
-  return 0;
+  const known: Record<string, number> = { 'thread-group-header': HEADER_HEIGHT, 'thread-card': CARD_HEIGHT, 'thread-compact': COMPACT_HEIGHT };
+  return id === 'thread-row' ? (element.querySelector('[data-testid="thread-card"]') !== null ? CARD_HEIGHT : COMPACT_HEIGHT) : known[id] ?? 0;
 }
 type PropName = 'getBoundingClientRect' | 'offsetHeight' | 'clientHeight' | 'scrollHeight' | 'scrollTo';
 const PROPS: PropName[] = ['getBoundingClientRect', 'offsetHeight', 'clientHeight', 'scrollHeight', 'scrollTo'];
 const ORIGINAL = new Map(PROPS.map((name) => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)]));
-function defineProp(name: PropName, descriptor: PropertyDescriptor): void {
-  Object.defineProperty(HTMLElement.prototype, name, { configurable: true, ...descriptor });
-}
+function defineProp(name: PropName, descriptor: PropertyDescriptor): void { Object.defineProperty(HTMLElement.prototype, name, { configurable: true, ...descriptor }); }
 function stubMeasurements(): void {
   defineProp('offsetHeight', { get(this: HTMLElement) { return measuredHeight(this); } });
   defineProp('clientHeight', { get(this: HTMLElement) { return this.getAttribute('data-testid') === 'review-list' ? VIEWPORT_HEIGHT : 0; } });
-  defineProp('getBoundingClientRect', { value(this: HTMLElement): DOMRect {
-    const height = measuredHeight(this);
-    return { width: 320, height, top: 0, left: 0, right: 320, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
-  } });
-  defineProp('scrollHeight', { get(this: HTMLElement) {
-    if (this.getAttribute('data-testid') !== 'review-list') return 0;
-    return Number.parseInt((this.firstElementChild as HTMLElement | null)?.style.height ?? '0', 10);
-  } });
-  defineProp('scrollTo', { value(this: HTMLElement, options?: ScrollToOptions | number): void {
-    if (typeof options === 'object' && options?.top !== undefined) this.scrollTop = options.top;
-    this.dispatchEvent(new Event('scroll'));
-  } });
+  defineProp('getBoundingClientRect', { value(this: HTMLElement): DOMRect { const height = measuredHeight(this); return { width: 320, height, top: 0, left: 0, right: 320, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect; } });
+  defineProp('scrollHeight', { get(this: HTMLElement) { if (this.getAttribute('data-testid') !== 'review-list') return 0; return Number.parseInt((this.firstElementChild as HTMLElement | null)?.style.height ?? '0', 10); } });
+  defineProp('scrollTo', { value(this: HTMLElement, options?: ScrollToOptions | number): void { if (typeof options === 'object' && options?.top !== undefined) this.scrollTop = options.top; this.dispatchEvent(new Event('scroll')); } });
 }
 function restoreMeasurements(): void {
   for (const [name, descriptor] of ORIGINAL) if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
 }
-beforeEach(stubMeasurements);
-afterEach(restoreMeasurements);
+beforeEach(stubMeasurements); afterEach(restoreMeasurements);
 type PanelExtra = Partial<ComponentProps<typeof ReviewPanel>>;
 function renderPanel(threads: readonly ViewThread[], extra: PanelExtra = {}) {
   const view = render(<ReviewPanel threads={threads} me="budi" canPush blockOrder={BLOCK_ORDER} viewportHeight={VIEWPORT_HEIGHT} {...extra} />);
   return { ...view, scroller: screen.getByTestId('review-list') };
 }
-const ReviewLoadingProbe = () => (
-  <span data-testid="review-panel-loading">{String(useReviewContext().loading)}</span>
-);
+const ReviewLoadingProbe = () => (<span data-testid="review-panel-loading">{String(useReviewContext().loading)}</span>);
 /** Render the panel inside a review provider so the round bar gets its context. */
 async function renderPanelInProvider(readOnly: boolean): Promise<void> {
   const workspace = new MemoryWorkspace();
   render(
-    <ReviewProvider workspace={workspace} manuscriptDir="manuscripts/panel" login="budi" canPush
-      storage={createMemoryDraftStorage()} readOnly={readOnly}>
-      <ReviewLoadingProbe />
-      <ReviewPanel threads={GROUPED} me="budi" canPush blockOrder={BLOCK_ORDER} viewportHeight={VIEWPORT_HEIGHT} />
+    <ReviewProvider workspace={workspace} manuscriptDir="manuscripts/panel" login="budi" canPush storage={createMemoryDraftStorage()} readOnly={readOnly}>
+      <ReviewLoadingProbe /><ReviewPanel threads={GROUPED} me="budi" canPush blockOrder={BLOCK_ORDER} viewportHeight={VIEWPORT_HEIGHT} />
     </ReviewProvider>,
   );
   await waitFor(() => expect(screen.getByTestId('review-panel-loading')).toHaveTextContent('false'));
@@ -84,21 +69,38 @@ function scrollTo(scroller: HTMLElement, top: number): void {
   Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: top });
   fireEvent.scroll(scroller);
 }
-function renderedIds(): string[] {
-  return [...document.querySelectorAll('[data-testid="thread-row"]')].map((row) => row.getAttribute('data-thread-id') ?? '');
-}
+function renderedIds(): string[] { return [...document.querySelectorAll('[data-testid="thread-row"]')].map((row) => row.getAttribute('data-thread-id') ?? ''); }
 function translateY(element: HTMLElement): number {
   const match = /translateY\((-?[\d.]+)px\)/.exec(element.style.transform);
   return match === null ? Number.NaN : Number(match[1]);
 }
+async function renderReadOnlyPanel(onDecide: (threadId: string, decision: ReviewDecision) => void): Promise<ReturnType<typeof render>> {
+  const workspace = new MemoryWorkspace();
+  return render(
+    <ReviewProvider workspace={workspace} manuscriptDir="manuscripts/panel-readonly" login="budi" canPush storage={createMemoryDraftStorage()} readOnly>
+      <ReviewPanel threads={GROUPED} me="budi" canPush blockOrder={BLOCK_ORDER} focusedThreadId="intro-1" onDecide={onDecide} viewportHeight={VIEWPORT_HEIGHT} />
+    </ReviewProvider>,
+  );
+}
+describe('ReviewPanel read-only decisions', () => {
+  it('stages no decision when a, r or e is pressed in a read-only context', async () => {
+    const onDecide = vi.fn();
+    const { getByTestId } = await renderReadOnlyPanel(onDecide);
+    const scroller = getByTestId('review-list');
+    for (const key of ['a', 'r', 'e']) fireEvent.keyDown(scroller, { key }); expect(onDecide).not.toHaveBeenCalled();
+  });
+  it('passes no decision handler to the thread list in a read-only context', async () => {
+    vi.mocked(ThreadCard).mockClear(); await renderReadOnlyPanel(vi.fn());
+    await waitFor(() => expect(vi.mocked(ThreadCard)).toHaveBeenCalled());
+    for (const [props] of vi.mocked(ThreadCard).mock.calls) expect(props.onDecide).toBeUndefined();
+  });
+});
 describe('ReviewPanel round bar', () => {
   it('renders the round bar for an editor', async () => {
-    await renderPanelInProvider(false);
-    expect(screen.getByTestId('round-bar')).toBeInTheDocument();
+    await renderPanelInProvider(false); expect(screen.getByTestId('round-bar')).toBeInTheDocument();
   });
   it('hides the round bar on a read-only surface', async () => {
-    await renderPanelInProvider(true);
-    expect(screen.queryByTestId('round-bar')).toBeNull();
+    await renderPanelInProvider(true); expect(screen.queryByTestId('round-bar')).toBeNull();
   });
 });
 describe('ReviewPanel windowing', () => {
@@ -249,8 +251,7 @@ function renderWithEditor(): void {
     <ReviewPanel threads={GROUPED} me="budi" canPush blockOrder={BLOCK_ORDER} projectKey={PROJECT} viewportHeight={VIEWPORT_HEIGHT} /></>);
 }
 describe('ReviewPanel follows the editor collapse store', () => {
-  beforeEach(prepareCollapse);
-  afterEach(() => { resetCollapseStore(); resetReviewSidebar(); });
+  beforeEach(prepareCollapse); afterEach(() => { resetCollapseStore(); resetReviewSidebar(); });
   it('collapses and expands the sidebar group with the shared editor flag', () => {
     renderWithEditor(); expect(renderedIds()).toContain('intro-1');
     fireEvent.click(screen.getByTestId('editor-toggle'));
@@ -275,8 +276,7 @@ describe('ReviewPanel follows the editor collapse store', () => {
   });
 });
 describe('ReviewSidebar expands a collapsed block on selection', () => {
-  beforeEach(prepareCollapse);
-  afterEach(() => { resetCollapseStore(); resetReviewSidebar(); });
+  beforeEach(prepareCollapse); afterEach(() => { resetCollapseStore(); resetReviewSidebar(); });
   it('expands the thread block in the collapse store before scrolling', () => {
     act(() => openReviewSidebar());
     render(<><EditorToggle />

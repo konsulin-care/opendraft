@@ -103,6 +103,7 @@ function useReviewPanelModel(opts: {
   initialFilter: ThreadFilter;
   focusedThreadId?: string | null;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
+  readOnly?: boolean;
   viewportHeight?: number;
 }) {
   const [filter, setFilter] = useState<ThreadFilter>(opts.initialFilter);
@@ -130,8 +131,8 @@ function useReviewPanelModel(opts: {
   const focus = usePanelFocus({
     visibleIds,
     focusedThreadId: opts.focusedThreadId,
-    canDecideOn: decider(opts.threads, opts.me, opts.canPush),
-    onDecide: opts.onDecide,
+    canDecideOn: opts.readOnly === true ? () => false : decider(opts.threads, opts.me, opts.canPush),
+    onDecide: opts.readOnly === true ? undefined : opts.onDecide,
     scrollToThread: (threadId) => {
       const index = rowIndexOfThread(rows, threadId);
       if (index >= 0) v.scrollToIndex(index, { align: 'auto' });
@@ -276,20 +277,21 @@ function PanelList({ model, me, reviewer, canPush, onSelect, onDecide }: ListPro
 export function ReviewPanel(props: ReviewPanelProps) {
   const { threads, me, reviewer = null, canPush, blockOrder, projectKey, onDecide, viewportHeight } = props;
   const { focusedThreadId, onSelect, filter: initialFilter = 'open' } = props;
-  const model = useReviewPanelModel({
-    threads, me, canPush, blockOrder, projectKey, initialFilter, focusedThreadId, onDecide,
-    viewportHeight,
-  });
   const review = useOptionalReviewContext();
+  const readOnly = review?.readOnly === true;
+  const model = useReviewPanelModel({
+    threads, me, canPush, blockOrder, projectKey, initialFilter, focusedThreadId,
+    onDecide, readOnly, viewportHeight,
+  });
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-2" aria-label="Review threads">
-      {review?.readOnly !== true && <RoundBar />}
+      {!readOnly && <RoundBar />}
       <ReviewPanelControls filter={model.filter} onFilterChange={model.setFilter}
         query={model.query} onQueryChange={model.setQuery} />
       <p data-testid="review-progress" className={PROGRESS}>
         {model.view.counts.open} of {model.view.counts.total} open</p>
       <PanelList model={model} me={me} reviewer={reviewer} canPush={canPush}
-        onSelect={onSelect} onDecide={onDecide} />
+        onSelect={onSelect} onDecide={readOnly ? undefined : onDecide} />
     </section>
   );
 }
