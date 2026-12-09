@@ -10,6 +10,7 @@ import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { setEditorMode } from '../review/editor-mode';
+import { resetReviewSidebar } from '../review/review-sidebar-store';
 import { ManuscriptView } from './ManuscriptView';
 
 /** Gate controlling when the lazy block-editor module resolves. */
@@ -23,6 +24,7 @@ const originalDescriptors: Record<string, PropertyDescriptor | undefined> = {
 };
 afterEach(() => {
   setEditorMode('editing');
+  resetReviewSidebar();
   vi.unstubAllGlobals();
   for (const [key, descriptor] of Object.entries(originalDescriptors)) {
     if (descriptor) {

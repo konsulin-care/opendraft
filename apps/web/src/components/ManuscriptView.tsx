@@ -5,6 +5,7 @@ import { BlockEditorSkeleton } from '../block-editor/BlockEditorSkeleton';
 import { ReadOnlyContext } from '../block-editor/read-only-context';
 import { useEditorCommands } from '../hooks/useEditorCommands';
 import { useFocusScrollGuard } from '../hooks/useFocusScrollGuard';
+import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
 import { ReaderMetadata } from '../reader/ReaderMetadata';
 import type { DraftStorage } from '../review/draft-store';
@@ -14,6 +15,7 @@ import type { ReviewerSession } from '../review/author-avatar';
 import { ReviewPanel } from '../review/ReviewPanel';
 import type { ReviewSaveDeps } from '../review/save-review';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
+import { openReviewSidebar } from '../review/review-sidebar-store';
 import { ReviewSaveBar } from '../review/ReviewSaveBar';
 import { SuggestingTag } from '../review/SuggestingTag';
 import { countCurrentOpen } from '../review/thread-view';
@@ -48,27 +50,17 @@ export interface ManuscriptViewProps {
   reviewSaveBar?: boolean;
   onReviewUnsavedChange?: (count: number) => void;
 }
+const browserStorage = (): Storage | undefined =>
+  typeof window === 'undefined' ? undefined : window.localStorage;
 const BROWSER_DRAFT_STORAGE: DraftStorage = {
-  async get(key) {
-    return typeof window === 'undefined' ? null : window.localStorage.getItem(key);
-  },
-  async set(key, value) {
-    if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
-  },
-  async delete(key) {
-    if (typeof window !== 'undefined') window.localStorage.removeItem(key);
-  },
+  get: async (key) => browserStorage()?.getItem(key) ?? null,
+  set: async (key, value) => void browserStorage()?.setItem(key, value),
+  delete: async (key) => void browserStorage()?.removeItem(key),
 };
 interface ManuscriptContentProps extends ManuscriptViewProps {
   editorFocusRef: RefObject<HTMLDivElement | null>;
 }
-function ManuscriptBody({
-  workspace,
-  dir,
-  projectKey,
-  readOnly = false,
-  editorFocusRef,
-}: ManuscriptContentProps): ReactNode {
+function ManuscriptBody({ workspace, dir, projectKey, readOnly = false, editorFocusRef }: ManuscriptContentProps): ReactNode {
   return (
     <ReadingColumn>
       {readOnly ? (
@@ -131,12 +123,8 @@ function reviewSaveBarOf(
   );
 }
 /** Shared scrollport guarding focus-scroll jumps. */
-function ScrollContainer({
-  innerRef,
-  children,
-}: {
-  innerRef: RefObject<HTMLDivElement | null>;
-  children: ReactNode;
+function ScrollContainer({ innerRef, children }: {
+  innerRef: RefObject<HTMLDivElement | null>; children: ReactNode;
 }): ReactNode {
   return (
     <div ref={innerRef} tabIndex={-1} style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
@@ -188,43 +176,35 @@ function ManuscriptContent(props: ManuscriptContentProps): ReactNode {
   );
 }
 
-interface ManuscriptToolbarsProps {
-  readOnly: boolean;
-  keyboardOpen: boolean;
-  bottomOffset: number;
-  commands: EditorCommands;
-}
-
-/**
- * Render the toolbar row for the editor or reader surface. Editors get the
- * formatting toolbar (or the keyboard bar while typing); readers get no
- * toolbar at all.
- *
- * @param props - Surface flags and the bound command set.
- * @returns The toolbar element, or null when no toolbar applies.
- */
-function ManuscriptToolbars({
-  readOnly,
-  keyboardOpen,
-  bottomOffset,
-  commands,
-}: ManuscriptToolbarsProps): ReactNode {
+/** Render the editor toolbar, or nothing on a read-only reader surface. */
+function ManuscriptToolbars({ readOnly, keyboardOpen, bottomOffset, commands }: {
+  readOnly: boolean; keyboardOpen: boolean; bottomOffset: number; commands: EditorCommands;
+}): ReactNode {
   if (readOnly) return null;
   return <EditorToolbars commands={commands} open={keyboardOpen} bottomOffset={bottomOffset} />;
 }
 
-/**
- * Keep a read-only surface in reading mode with comments visible.
- *
- * @param readOnly - Whether the surface is the read-only reader.
- * @param mode - The shared editor mode.
- * @param showComments - Whether inline review comments are visible.
- */
+/** Keep a read-only surface in reading mode with comments visible. */
 function useReaderSurface(readOnly: boolean, mode: EditorMode, showComments: boolean): void {
   // A reader never writes: keep it in reading mode with comments visible.
   useEffect(() => {
     if (readOnly && (mode !== 'reading' || !showComments)) enterReaderMode();
   }, [readOnly, mode, showComments]);
+}
+
+/**
+ * Open the review sidebar once per manuscript on a wide viewport, so a manual
+ * close is not undone by re-renders. A narrow viewport stays closed.
+ */
+function useReaderSidebar(readOnly: boolean, manuscriptKey: string): void {
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!readOnly || narrow) return;
+    if (openedFor.current === manuscriptKey) return;
+    openedFor.current = manuscriptKey;
+    openReviewSidebar();
+  }, [readOnly, narrow, manuscriptKey]);
 }
 
 /** Wrap the reading column in the scrollport and its positioning context. */
@@ -260,7 +240,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
   const { mode, showComments } = useEditorMode();
   useFocusScrollGuard(scrollContainerRef);
   useReaderSurface(readOnly, mode, showComments);
-  // Formatting commands target the most recently focused block editor.
+  useReaderSidebar(readOnly, `${props.projectKey}:${dir}`);
   const commands = useEditorCommands('wysiwyg', () => null);
   const { open: keyboardOpen, bottomOffset } = useVirtualKeyboard();
   return (

@@ -5,57 +5,36 @@
  * open ones, and anonymous readers get no decision or save controls.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within, act } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import { serializeSession } from '@opendraft/review';
 import type { ReviewDecision, ReviewItem } from '@opendraft/review';
 import type { DraftStorage } from '../review/draft-store';
 import { setEditorMode, setEditorShowComments } from '../review/editor-mode';
-import { resetReviewSidebar } from '../review/review-sidebar-store';
+import { resetReviewSidebar, closeReviewSidebar } from '../review/review-sidebar-store';
 import { installBlockBodyHarness, uninstallBlockBodyHarness } from '../block-editor/block-body-harness';
 import { ManuscriptView } from './ManuscriptView';
 import type { ManuscriptViewProps } from './ManuscriptView';
-
-/** Manuscript directory used by every fixture. */
 const DIR = 'manuscripts/reviewed';
-/** Project key scoping the persisted block-editor state. */
 const PROJECT = 'project-review';
-/** Base commit SHA shared by fixtures. */
 const BASE = 'a'.repeat(40);
-/** Block every fixture thread anchors to. */
 const BLOCK = 'blocks/_intro.qmd';
-/** Assembly including the block the thread anchors to. */
-const ARTICLE = [
-  '---\nmetadata-files:\n- _author.yml\n---',
-  '{{< include blocks/_intro.qmd >}}',
-  '::: {#refs}\n:::',
-].join('\n\n') + '\n';
-/** Block text anchoring the thread fixtures. */
+const ARTICLE = ['---\nmetadata-files:\n- _author.yml\n---', '{{< include blocks/_intro.qmd >}}', '::: {#refs}\n:::'].join('\n\n') + '\n';
 const INTRO = '# Introduction {#sec-intro .deo-section}\n\nHello world.\n';
-
-/** Serialize one review session over the fixture base. */
 function session(items: ReviewItem[]): string {
   return serializeSession({ schema: 'opendraft/review@1', base: BASE, items });
 }
-/** Build a comment thread item anchored on the quote `Hello`. */
 function comment(id: string, text: string, at: string): ReviewItem {
   return { id, file: BLOCK, start: 41, end: 46, exact: 'Hello', comment: text, at };
 }
-/** Build a suggestion thread item anchored on the quote `Hello`. */
 function suggestion(id: string, replace: string, at: string): ReviewItem {
   return { id, file: BLOCK, start: 41, end: 46, exact: 'Hello', replace, at };
 }
-/** Build a decision response to a thread of the same manuscript. */
 function decision(re: string, verdict: ReviewDecision, at: string): ReviewItem {
   return { re, decision: verdict, at };
 }
-
-/** Session file holding one open comment thread by `sari`. */
-const SESSION = session([
-  comment('sari-7k2f', 'Consider tightening this sentence.', '2026-11-27T10:00:00Z'),
-]);
-/** Two sessions mixing open and closed threads of both kinds. */
+const SESSION = session([comment('sari-7k2f', 'Consider tightening this sentence.', '2026-11-27T10:00:00Z')]);
 const MIXED_SESSIONS: Readonly<Record<string, string>> = {
   [`${DIR}/_review/20261127-100000-sari.yml`]: session([
     comment('sari-open-comment', 'Still open.', '2026-11-27T10:00:00Z'),
@@ -68,17 +47,8 @@ const MIXED_SESSIONS: Readonly<Record<string, string>> = {
     decision('dewi-rejected-suggestion', 'rejected', '2026-11-27T11:02:00Z'),
   ]),
 };
-/** Draft storage key scoped to the fixture project and manuscript. */
 const DRAFT_KEY = `review-draft:${PROJECT}:${DIR}`;
-/** One unsaved draft comment by the signed-in reviewer. */
-const DRAFT = JSON.stringify({
-  version: 1,
-  items: [comment('budi-3x9a', 'Draft note.', '2026-11-27T11:00:00Z')],
-  replies: [],
-  decisions: [],
-});
-
-/** Draft storage over a fixed map, so the fixture controls the persisted draft. */
+const DRAFT = JSON.stringify({ version: 1, items: [comment('budi-3x9a', 'Draft note.', '2026-11-27T11:00:00Z')], replies: [], decisions: [] });
 function fixtureStorage(entries: readonly (readonly [string, string])[] = []): DraftStorage {
   const store = new Map(entries);
   return {
@@ -87,11 +57,9 @@ function fixtureStorage(entries: readonly (readonly [string, string])[] = []): D
     delete: async (key) => void store.delete(key),
   };
 }
-/** Fresh draft storage preloaded with one unsaved draft item. */
 function draftStorage(): DraftStorage {
   return fixtureStorage([[DRAFT_KEY, DRAFT]]);
 }
-
 /** Render the manuscript view over a workspace holding the given review sessions. */
 async function renderSessions(
   sessions: Readonly<Record<string, string>>,
@@ -103,24 +71,17 @@ async function renderSessions(
   await workspace.writeFile(`${DIR}/${BLOCK}`, INTRO);
   for (const [path, content] of Object.entries(sessions)) await workspace.writeFile(path, content);
   return render(
-    <ManuscriptView
-      workspace={workspace}
-      dir={DIR}
-      projectKey={PROJECT}
-      readOnly
-      reviewLogin={reviewLogin}
-      reviewCanPush={reviewLogin !== ''}
-      {...overrides}
-    />,
+    <ManuscriptView workspace={workspace} dir={DIR} projectKey={PROJECT} readOnly
+      reviewLogin={reviewLogin} reviewCanPush={reviewLogin !== ''} {...overrides} />,
   );
 }
 /** Render the manuscript view over a workspace holding the single SESSION fixture. */
 async function renderReviewed(reviewLogin = 'budi', overrides: Partial<ManuscriptViewProps> = {}) {
   return renderSessions({ [`${DIR}/_review/20261127-100000-sari.yml`]: SESSION }, reviewLogin, overrides);
 }
-
 /** Open the review thread list through its comments chip. */
 async function openReviewPanel(): Promise<void> {
+  if (screen.queryByTestId('review-sidebar') !== null) return;
   fireEvent.click(await screen.findByTestId('comments-chip'));
 }
 /** Wait until the editor decorations paint at least one inline highlight. */
@@ -136,18 +97,52 @@ function appendHighlight(host: HTMLElement, scrollIntoView?: () => void): HTMLEl
   host.appendChild(mark);
   return mark;
 }
+const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+function stubViewport(narrowViewport: boolean): void {
+  const width = narrowViewport ? 375 : 1280;
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true, writable: true,
+    value: (query: string): MediaQueryList => {
+      const max = /max-width:\s*(\d+)px/.exec(query);
+      const min = /min-width:\s*(\d+)px/.exec(query);
+      const matches = max !== null ? width <= Number(max[1]) : min !== null ? width >= Number(min[1]) : false;
+      return {
+        matches, media: query, onchange: null,
+        addEventListener: () => undefined, removeEventListener: () => undefined,
+        addListener: () => undefined, removeListener: () => undefined,
+        dispatchEvent: () => false,
+      } as unknown as MediaQueryList;
+    },
+  });
+}
 afterEach(() => {
   setEditorMode('editing');
   setEditorShowComments(true);
   resetReviewSidebar();
+  if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia);
 });
 beforeEach(() => resetReviewSidebar());
+
+describe('ManuscriptView reader sidebar on load', () => {
+  it('opens the review sidebar on load on a wide viewport', async () => {
+    stubViewport(false);
+    await renderReviewed();
+    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+  });
+  it('keeps the review sidebar closed on load on a narrow viewport', async () => {
+    stubViewport(true);
+    await renderReviewed();
+    expect(await screen.findByTestId('comments-chip')).toBeInTheDocument();
+    expect(screen.queryByTestId('review-sidebar')).toBeNull();
+  });
+});
 
 describe('ManuscriptView review panel visibility', () => {
   it('hides the review panel until the comments chip opens it', async () => {
     await renderReviewed();
     const chip = await screen.findByTestId('comments-chip');
     expect(chip).toHaveTextContent('Comments (1)');
+    act(() => closeReviewSidebar());
     expect(screen.queryByTestId('review-sidebar')).toBeNull();
     fireEvent.click(chip);
     expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();

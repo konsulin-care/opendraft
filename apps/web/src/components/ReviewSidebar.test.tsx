@@ -165,6 +165,9 @@ describe('ReviewSidebar overlay', () => {
     await renderView();
     const chip = await screen.findByTestId('comments-chip');
     expect(chip).toHaveTextContent('Comments (0)');
+    // The reader opens the sidebar on load; close it so the chip toggle is exercised.
+    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+    act(() => closeReviewSidebar());
     expect(screen.queryByTestId('review-sidebar')).toBeNull();
     fireEvent.click(chip);
     const sidebar = await screen.findByTestId('review-sidebar');
@@ -180,7 +183,6 @@ describe('ReviewSidebar overlay', () => {
     expect(sidebar.style.top).not.toBe('4rem');
     expect(chip).toHaveAttribute('aria-expanded', 'true');
   });
-
   it('shares its open state through the store and closes from the close button', async () => {
     await renderView();
     expect(await screen.findByTestId('comments-chip')).toBeInTheDocument();
@@ -188,7 +190,6 @@ describe('ReviewSidebar overlay', () => {
     expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close comments' }));
     expect(screen.queryByTestId('review-sidebar')).toBeNull();
-
     act(() => closeReviewSidebar());
   });
 });
@@ -248,7 +249,6 @@ describe('ReviewSidebar pending comment', () => {  it('opens the sidebar with a 
     expect(pendingComment()).toBeNull();
     expect(await storedItems(storage)).toEqual([]);
   });
-
   it('renders no pending-comment composer inside a read-only review context', async () => {
     await renderSidebar(createMemoryDraftStorage(), true);
     act(() => requestComment(PENDING));
