@@ -71,16 +71,6 @@ function highestVersion(tags: readonly string[]): ParsedVersion | null {
 }
 
 /**
- * Return the highest `vX.Y.Z` tag.
- *
- * @param tags - Candidate tag names.
- * @returns Highest tag string, or `null` when no tag matches.
- */
-export function latestVersion(tags: readonly string[]): string | null {
-  return highestVersion(tags)?.tag ?? null;
-}
-
-/**
  * Compute the next version tag for a round.
  *
  * No matching tag yields `v1.0.0` regardless of kind. Otherwise minor bumps the
