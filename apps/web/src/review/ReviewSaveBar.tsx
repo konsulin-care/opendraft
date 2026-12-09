@@ -1,25 +1,61 @@
 /**
  * Save bar of the review reader: counts the staged work, delivers it with Save
  * and offers "Save & publish" when accepted suggestions are staged. A failed
- * save lists the conflicting suggestion ids or validation messages. A
- * successful save on a pull route announces the staged round and reports a
- * failed announcement without blocking the save.
+ * save lists the conflicting suggestion ids or validation messages.
  */
+
+import { useState } from 'react';
 
 import { loginUrl } from '../github/bff-client';
 import type { ReviewRequest } from '@opendraft/review';
 import type { ReaderRoute } from '../reader/route';
-import { useRoundSave } from './announce-round';
-import type { SaveBarResult } from './announce-round';
 
-export type {
-  SaveBarConflict,
-  SaveBarInvalid,
-  SaveBarPushFailure,
-  SaveBarResult,
-  SaveBarSuccess,
-} from './announce-round';
-export { describeSaveFailure } from './announce-round';
+/** Successful save; the caller has already delivered the changes. */
+export interface SaveBarSuccess {
+  /** Discriminant for a delivered save. */
+  ok: true;
+}
+
+/** Save rejected before committing. */
+export interface SaveBarInvalid {
+  /** Discriminant for a rejected save. */
+  ok: false;
+  /** Why the save was rejected. */
+  kind: 'invalid' | 'unavailable';
+  /** One message per problem. */
+  errors: readonly string[];
+}
+
+/** Save blocked by overlapping or outdated accepted suggestions. */
+export interface SaveBarConflict {
+  /** Discriminant for a blocked save. */
+  ok: false;
+  /** Why the save was blocked. */
+  kind: 'conflict';
+  /** Ids of accepted suggestions whose ranges overlap. */
+  conflicts: readonly string[];
+  /** Ids of accepted suggestions that no longer match the text. */
+  outdated?: readonly string[];
+}
+
+/** Save rejected because the push did not succeed. */
+export interface SaveBarPushFailure {
+  /** Discriminant for a rejected save. */
+  ok: false;
+  /** Why the save was rejected. */
+  kind: 'push-failed';
+  /** Branch whose push failed. */
+  branch: string;
+  /** Push outcome reported by the remote. */
+  outcome: string;
+}
+
+/** Outcome of a save, structurally compatible with `UseReviewSaveResult`. */
+export type SaveBarResult =
+  | SaveBarSuccess
+  | SaveBarInvalid
+  | SaveBarConflict
+  | SaveBarPushFailure;
 
 /** Props for {@link ReviewSaveBar}. */
 export interface ReviewSaveBarProps {
@@ -33,11 +69,11 @@ export interface ReviewSaveBarProps {
   textChangesStaged?: boolean;
   /** True while an outer owner of the save is still working. */
   saving?: boolean;
-  /** Review request staged for the round, announced after a pull-route save. */
+  /** Unused round request kept for callers that still pass it; never announced. */
   request?: ReviewRequest;
-  /** Current reader route; only a pull route announces GitHub reviewers. */
+  /** Unused reader route kept for callers that still pass it; never announced. */
   route?: ReaderRoute | null;
-  /** Builds the review brief announced with the round. */
+  /** Unused brief builder kept for callers that still pass it; never announced. */
   handoff?: (request: ReviewRequest) => string;
   /** Deliver the staged work. */
   onSave: () => Promise<SaveBarResult | void>;
@@ -57,12 +93,43 @@ const SECONDARY_BUTTON =
   'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50';
 const ERRORS = 'flex flex-col gap-1 rounded-md border border-red-300 bg-red-50 px-3 py-2';
 const ERROR_ITEM = 'text-xs text-red-800';
-const NOTICE = 'text-xs text-gray-600';
 
 /** Return-to path of a sign-in started from the save bar. */
 function currentPath(): string {
   if (typeof window === 'undefined') return '/';
   return `${window.location.pathname}${window.location.search}`;
+}
+
+/** Message of an unexpected rejection thrown by a save action. */
+function rejectionMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Review save failed';
+}
+
+/**
+ * Turn a failed save outcome into the messages the save bar displays.
+ *
+ * @param result - Failed save outcome.
+ * @returns One message per conflict group or validation problem.
+ */
+export function describeSaveFailure(
+  result: Exclude<SaveBarResult, SaveBarSuccess>,
+): string[] {
+  if (result.kind === 'conflict') {
+    const messages: string[] = [];
+    if (result.conflicts.length > 0) {
+      messages.push(`Conflicting suggestions: ${result.conflicts.join(', ')}`);
+    } else {
+      messages.push('Some accepted suggestions conflict');
+    }
+    if (result.outdated !== undefined && result.outdated.length > 0) {
+      messages.push(`Suggestions no longer match the text: ${result.outdated.join(', ')}`);
+    }
+    return messages;
+  }
+  if (result.kind === 'push-failed') {
+    return [`Could not push changes to ${result.branch} (${result.outcome})`];
+  }
+  return [...result.errors];
 }
 
 /** Anonymous prompt linking to sign-in while keeping the staged draft. */
@@ -145,10 +212,9 @@ function SaveActions({ publish, disabled, run, onSave }: SaveActionsProps) {
 /**
  * Review save bar with the unsaved counter, Save and Save & publish. For an
  * anonymous reader it becomes a sign-in prompt while work is unsaved and
- * disappears when nothing is staged. A successful save on a pull route
- * announces the staged round to its GitHub reviewers.
+ * disappears when nothing is staged. A save never announces a round.
  *
- * @param props - Viewer login, staged count, access, staged text changes, round request and save actions.
+ * @param props - Viewer login, staged count, access, staged text changes and save actions.
  * @returns The save bar of the review reader, or null for an idle anonymous reader.
  */
 export function ReviewSaveBar({
@@ -157,13 +223,25 @@ export function ReviewSaveBar({
   canPush,
   textChangesStaged = false,
   saving = false,
-  request,
-  route,
-  handoff,
   onSave,
   onSaveAndPublish,
 }: ReviewSaveBarProps) {
-  const { errors, notice, busy, run } = useRoundSave({ request, route, handoff });
+  const [errors, setErrors] = useState<readonly string[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const run = (action: () => Promise<SaveBarResult | void>) => {
+    setBusy(true);
+    setErrors([]);
+    void action()
+      .then((result) => {
+        if (result !== undefined && !result.ok) {
+          setErrors(describeSaveFailure(result));
+        }
+      })
+      .catch((error: unknown) => setErrors([rejectionMessage(error)]))
+      .finally(() => setBusy(false));
+  };
+
   if (login === '') {
     return unsavedCount === 0 ? null : <SignInPrompt count={unsavedCount} />;
   }
@@ -177,11 +255,6 @@ export function ReviewSaveBar({
         <SaveActions publish={publish} disabled={disabled} run={run} onSave={onSave} />
       </div>
       <SaveErrors errors={errors} />
-      {notice !== null && (
-        <p data-testid="save-bar-announce-notice" role="status" className={NOTICE}>
-          {notice}
-        </p>
-      )}
     </div>
   );
 }
