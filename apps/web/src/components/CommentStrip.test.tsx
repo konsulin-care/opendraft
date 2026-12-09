@@ -8,6 +8,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import { MemoryWorkspace } from '@opendraft/workspace';
+import { createMemoryDraftStorage } from '../review/draft-store';
+import { ReviewProvider } from '../review/review-context';
 import { resetCommentTarget, setCommentTarget } from '../review/comment-target';
 import { openReviewSidebar, resetReviewSidebar } from '../review/review-sidebar-store';
 import { CommentStrip } from './CommentStrip';
@@ -93,6 +96,27 @@ describe('CommentStrip', () => {
 
   it('renders nothing without an active target', () => {
     render(<CommentStrip />);
+    expect(screen.queryByRole('button', { name: 'Comment' })).toBeNull();
+    expect(screen.queryByTestId('comment-strip')).toBeNull();
+  });
+});
+
+describe('CommentStrip in a read-only review context', () => {
+  it('renders nothing inside a read-only review context', () => {
+    setCommentTarget({ file: 'blocks/_intro.qmd', top: 120, trigger: () => undefined });
+    render(
+      <ReviewProvider
+        workspace={new MemoryWorkspace()}
+        manuscriptDir="manuscripts/demo"
+        login="budi"
+        canPush={false}
+        storage={createMemoryDraftStorage()}
+        base={'a'.repeat(40)}
+        readOnly
+      >
+        <CommentStrip />
+      </ReviewProvider>,
+    );
     expect(screen.queryByRole('button', { name: 'Comment' })).toBeNull();
     expect(screen.queryByTestId('comment-strip')).toBeNull();
   });

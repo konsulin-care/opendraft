@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import { MessageSquarePlus } from 'lucide-react';
 import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import { useCommentTarget } from '../review/comment-target';
+import { useOptionalReviewContext } from '../review/review-context';
 import { useReviewSidebar } from '../review/review-sidebar-store';
 
 /** Width of the open review sidebar on wide screens. */
@@ -35,7 +36,8 @@ export function CommentStrip(): ReactNode {
   const narrow = useMediaQuery(NARROW_QUERY);
   const target = useCommentTarget();
   const { open } = useReviewSidebar();
-  if (narrow || target === null) return null;
+  const readOnly = useOptionalReviewContext()?.readOnly ?? false;
+  if (narrow || target === null || readOnly) return null;
 
   return (
     <div

@@ -7,9 +7,8 @@ import { ChevronDown, MessageSquarePlus, Trash2 } from 'lucide-react';
 import { blockFileName } from '@opendraft/schema';
 import type { SaveStatus } from '../components/AppHeader';
 import { InlineEditField } from '../components/InlineEditField';
-import { useReviewContext } from '../review/review-context';
+import { useOptionalReviewContext } from '../review/review-context';
 import { requestComment } from '../review/review-sidebar-store';
-import type { UseReviewResult } from '../review/use-review';
 import { useReadOnly } from './read-only-context';
 
 /** Per-block level-1 warnings reported by mounted bodies, keyed by short name. */
@@ -150,12 +149,8 @@ function HeaderStatus({ wordCount, saveStatus }: { wordCount: number; saveStatus
  *
  * @returns The shared review state, or `null`.
  */
-function useOptionalReview(): UseReviewResult | null {
-  try {
-    return useReviewContext();
-  } catch {
-    return null;
-  }
+function useOptionalReview() {
+  return useOptionalReviewContext();
 }
 
 /** Section-level comment button that publishes a file-only pending comment. */
@@ -258,7 +253,7 @@ export function BlockHeader({
         onTitleSave={onTitleSave}
         readOnly={readOnly}
         hasLevel1Warning={hasLevel1Warning}
-        reviewVisible={review !== null}
+        reviewVisible={review !== null && !review.readOnly}
         onComment={() =>
           requestComment({ file: `blocks/${blockFileName(short)}`, anchor: null, fallback: false })
         }

@@ -148,9 +148,10 @@ describe('BlockHeader title rename', () => {
 /**
  * Render the header inside a review provider over a fresh workspace.
  *
+ * @param readOnly - Whether the provider presents a read-only reader surface.
  * @returns The render result and the workspace backing the provider.
  */
-function renderReviewHeader() {
+function renderReviewHeader(readOnly = false) {
   const ws = new MemoryWorkspace();
   const result = render(
     <ReviewProvider
@@ -160,6 +161,7 @@ function renderReviewHeader() {
       canPush={false}
       storage={createMemoryDraftStorage()}
       base={BASE}
+      readOnly={readOnly}
     >
       <BlockHeader
         short="methods"
@@ -177,7 +179,6 @@ function renderReviewHeader() {
 describe('BlockHeader section comment', () => {
   beforeEach(resetReviewSidebar);
   afterEach(resetReviewSidebar);
-
 
   it('shows no section Comment button outside a ReviewProvider', () => {
     renderHeader('methods');
@@ -203,6 +204,12 @@ describe('BlockHeader section comment', () => {
       fallback: false,
     });
     expect(reviewSidebarOpen()).toBe(true);
+  });
+
+  it('renders no section Comment button on a read-only surface', () => {
+    renderReviewHeader(true);
+
+    expect(screen.queryByRole('button', { name: 'Comment on section' })).not.toBeInTheDocument();
   });
 
   it('renders no inline review composer after the section Comment button is clicked', () => {
