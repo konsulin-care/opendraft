@@ -24,22 +24,11 @@ interface EditorErrorBoundaryState {
 }
 
 /** Notice rendered in place of children after a caught error. */
-const NOTICE_STYLE = {
-  padding: '2rem',
-  color: '#374151',
-  fontSize: '0.95rem',
-  lineHeight: 1.5,
-} as const;
+const NOTICE_CLASS = 'px-8 py-6 text-sm leading-relaxed text-gray-700';
 
-/** Button style of the retry action. */
-const BUTTON_STYLE = {
-  marginTop: '0.75rem',
-  padding: '0.375rem 0.875rem',
-  border: '1px solid #d1d5db',
-  borderRadius: '0.375rem',
-  background: '#ffffff',
-  cursor: 'pointer',
-} as const;
+/** Retry action of the notice. */
+const BUTTON_CLASS =
+  'mt-3 rounded-md border border-gray-300 bg-white px-3.5 py-1.5 text-sm text-gray-700 hover:bg-gray-50';
 
 /** Keeps an editor render failure inside the editor region. */
 export class EditorErrorBoundary extends Component<
@@ -92,10 +81,10 @@ export class EditorErrorBoundary extends Component<
   render(): ReactNode {
     if (this.state.error === null) return this.props.children;
     return (
-      <div role="alert" style={NOTICE_STYLE}>
+      <div role="alert" className={NOTICE_CLASS}>
         <p>The editor could not load this file.</p>
         <p>Your files are unchanged. Retry, or open another file.</p>
-        <button type="button" onClick={this.retry} style={BUTTON_STYLE}>
+        <button type="button" onClick={this.retry} className={BUTTON_CLASS}>
           Retry
         </button>
       </div>
