@@ -7,19 +7,7 @@
  * position in the text, and manuscript-level ("general") threads come last.
  */
 
-import { threadMentions } from '@opendraft/review';
-import type { Thread, ThreadKind, ThreadState } from '@opendraft/review';
-
-/** Filters offered by the review list; `open` is the default. */
-export type ThreadFilter =
-  | 'open'
-  | 'suggestions'
-  | 'comments'
-  | 'mine'
-  | 'reviewer'
-  | 'mentions'
-  | 'outdated'
-  | 'resolved';
+import type { Thread, ThreadState } from '@opendraft/review';
 
 /** A thread plus the display-only state derived from anchoring. */
 export interface ViewThread extends Thread {
@@ -29,14 +17,10 @@ export interface ViewThread extends Thread {
 
 /** Options of {@link buildThreadView}. */
 export interface ThreadViewOptions {
-  /** Custom predicate; when given, replaces the legacy `filter`. */
+  /** Custom predicate selecting visible threads; defaults to non-closed ones. */
   match?: (thread: ViewThread) => boolean;
-  /** Active filter; defaults to `open`. */
-  filter?: ThreadFilter;
-  /** Login of the viewer, used by the `mine` filter. */
+  /** Login of the viewer. */
   me: string;
-  /** Login selected by the `reviewer` filter. */
-  reviewer?: string;
   /** Manuscript block paths in reading order. */
   blockOrder: readonly string[];
 }
@@ -76,70 +60,6 @@ export const CLOSED_STATES: ReadonlySet<ThreadState> = new Set<ThreadState>([
   'withdrawn',
   'addressed',
 ]);
-
-/**
- * Decide whether a thread state is visible under a filter.
- *
- * Resolved, accepted, rejected, withdrawn and addressed threads are hidden
- * unless the resolved filter is on, which shows exactly those closed threads.
- *
- * @param state - Folded thread state.
- * @param filter - Active filter.
- * @returns True when the state passes the filter.
- */
-function stateVisible(state: ThreadState, filter: ThreadFilter): boolean {
-  const closed = CLOSED_STATES.has(state);
-  return filter === 'resolved' ? closed : !closed;
-}
-
-/**
- * Check the kind and author conditions of a filter.
- *
- * @param thread - Thread being tested.
- * @param filter - Active filter.
- * @param options - View options carrying the compared logins.
- * @returns True when kind and author match the filter.
- */
-function matchesKind(
-  thread: ViewThread,
-  filter: ThreadFilter,
-  options: ThreadViewOptions,
-): boolean {
-  const kind: ThreadKind = thread.kind;
-  switch (filter) {
-    case 'suggestions':
-      return kind === 'suggestion';
-    case 'comments':
-      return kind === 'comment';
-    case 'mine':
-      return thread.author === options.me;
-    case 'reviewer':
-      return options.reviewer !== undefined && thread.author === options.reviewer;
-    case 'mentions':
-      return threadMentions(thread, options.me);
-    case 'outdated':
-      return thread.outdated === true;
-    default:
-      return true;
-  }
-}
-
-/**
- * Test whether a thread belongs to the visible result.
- *
- * @param thread - Thread being tested.
- * @param filter - Active filter.
- * @param options - View options carrying the compared logins.
- * @returns True when the thread passes every condition of the filter.
- */
-function threadVisible(
-  thread: ViewThread,
-  filter: ThreadFilter,
-  options: ThreadViewOptions,
-): boolean {
-  if (thread.retracted === true) return false;
-  return stateVisible(thread.state, filter) && matchesKind(thread, filter, options);
-}
 
 /**
  * Key of the group a thread belongs to.
@@ -261,20 +181,22 @@ export function countCurrentOpen(threads: readonly ViewThread[]): number {
  * Build the grouped, filtered review list.
  *
  * Counts always cover every thread, so progress stays stable while filters
- * change. Groups contain only visible threads.
+ * change. Groups contain only visible threads. Without a match predicate,
+ * retracted threads and threads in a closed state are hidden.
  *
  * @param threads - All folded threads of the manuscript.
- * @param options - Filter, viewer, optional reviewer and block order.
+ * @param options - Optional match predicate, viewer and block order.
  * @returns Visible groups plus the progress counters.
  */
 export function buildThreadView(
   threads: readonly ViewThread[],
   options: ThreadViewOptions,
 ): ThreadView {
-  const filter = options.filter ?? 'open';
   const visible = threads.filter((thread) => {
     if (thread.retracted === true) return false;
-    return options.match !== undefined ? options.match(thread) : threadVisible(thread, filter, options);
+    return options.match !== undefined
+      ? options.match(thread)
+      : !CLOSED_STATES.has(thread.state);
   });
   return {
     groups: groupThreads(visible, options.blockOrder),

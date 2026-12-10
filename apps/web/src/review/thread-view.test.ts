@@ -1,8 +1,12 @@
 import type { Thread, ThreadKind, ThreadState } from '@opendraft/review';
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_FILTER, threadMatchesFilter } from './thread-filter';
 import { buildThreadView, countCurrentOpen } from './thread-view';
 import type { ViewThread } from './thread-view';
+
+/** Filter context used by match predicates. */
+const CTX = { me: 'budi', rounds: [] };
 
 /** Base commit SHA shared by fixtures. */
 const BASE = 'a'.repeat(40);
@@ -67,7 +71,7 @@ describe('buildThreadView state filtering', () => {
     ]);
   });
 
-  it('shows the closed threads with the resolved filter and counts every thread', () => {
+  it('shows the resolved threads with the resolved filter and counts every thread', () => {
     const threads = [
       thread({ id: 'open-1' }),
       thread({ id: 'resolved-1', state: 'resolved' }),
@@ -76,12 +80,12 @@ describe('buildThreadView state filtering', () => {
     ];
 
     const view = buildThreadView(threads, {
-      filter: 'resolved',
+      match: (entry) => threadMatchesFilter(entry, { ...DEFAULT_FILTER, status: ['resolved'] }, CTX),
       me: 'budi',
       blockOrder: BLOCK_ORDER,
     });
 
-    expect(ids(view)).toEqual(['accepted-1', 'rejected-1', 'resolved-1']);
+    expect(ids(view)).toEqual(['resolved-1']);
     expect(view.counts).toEqual({ open: 1, total: 4 });
   });
 });
@@ -162,7 +166,7 @@ describe('buildThreadView counts', () => {
     });
     expect(
       buildThreadView(threads, {
-        filter: 'comments',
+        match: (entry) => entry.kind === 'comment',
         me: 'budi',
         blockOrder: BLOCK_ORDER,
       }).counts,
@@ -214,56 +218,5 @@ describe('countCurrentOpen', () => {
     ];
 
     expect(countCurrentOpen(threads)).toBe(2);
-  });
-});
-
-describe('buildThreadView kind and author filters', () => {
-  it('filters suggestions and comments by kind', () => {
-    const threads = [
-      thread({ id: 'comment-1', kind: 'comment' }),
-      thread({ id: 'suggestion-1', kind: 'suggestion' }),
-    ];
-
-    expect(
-      ids(buildThreadView(threads, { filter: 'suggestions', me: 'budi', blockOrder: BLOCK_ORDER })),
-    ).toEqual(['suggestion-1']);
-    expect(
-      ids(buildThreadView(threads, { filter: 'comments', me: 'budi', blockOrder: BLOCK_ORDER })),
-    ).toEqual(['comment-1']);
-  });
-
-  it('filters threads of the viewer and of a selected reviewer', () => {
-    const threads = [
-      thread({ id: 'mine-1', author: 'budi' }),
-      thread({ id: 'theirs-1', author: 'sari' }),
-    ];
-
-    expect(
-      ids(buildThreadView(threads, { filter: 'mine', me: 'budi', blockOrder: BLOCK_ORDER })),
-    ).toEqual(['mine-1']);
-    expect(
-      ids(
-        buildThreadView(threads, {
-          filter: 'reviewer',
-          me: 'budi',
-          reviewer: 'sari',
-          blockOrder: BLOCK_ORDER,
-        }),
-      ),
-    ).toEqual(['theirs-1']);
-    expect(
-      ids(buildThreadView(threads, { filter: 'reviewer', me: 'budi', blockOrder: BLOCK_ORDER })),
-    ).toEqual([]);
-  });
-
-  it('shows only outdated threads with the outdated filter', () => {
-    const threads = [
-      thread({ id: 'current', outdated: false }),
-      thread({ id: 'stale', outdated: true }),
-    ];
-
-    expect(
-      ids(buildThreadView(threads, { filter: 'outdated', me: 'budi', blockOrder: BLOCK_ORDER })),
-    ).toEqual(['stale']);
   });
 });

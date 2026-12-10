@@ -4,8 +4,12 @@
 import type { ThreadKind, ThreadState } from '@opendraft/review';
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_FILTER, threadMatchesFilter } from './thread-filter';
 import { buildThreadView, countCurrentOpen } from './thread-view';
 import type { ViewThread } from './thread-view';
+
+/** Filter context used by match predicates. */
+const CTX = { me: 'budi', rounds: [] as const };
 
 /** Base commit SHA shared by fixtures. */
 const BASE = 'a'.repeat(40);
@@ -55,7 +59,8 @@ describe('buildThreadView lifecycle states', () => {
     expect(
       ids(
         buildThreadView(threads, {
-          filter: 'resolved',
+          match: (entry) =>
+            threadMatchesFilter(entry, { ...DEFAULT_FILTER, status: ['resolved'] }, CTX),
           me: 'budi',
           blockOrder: BLOCK_ORDER,
         }),
