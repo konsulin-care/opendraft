@@ -40,6 +40,41 @@ describe('SuggestingTag', () => {
   });
 });
 
+describe('SuggestingTag in Transcribing mode', () => {
+  beforeEach(() => {
+    setEditorMode('editing');
+  });
+
+  it('renders the tag while transcribing and returns to editing when tapped', () => {
+    act(() => setEditorMode('transcribing'));
+    render(<SuggestingTag />);
+
+    const tag = screen.getByTestId('suggesting-tag');
+    expect(tag).toBeInTheDocument();
+
+    fireEvent.click(tag);
+
+    expect(screen.queryByTestId('suggesting-tag')).not.toBeInTheDocument();
+  });
+});
+
+describe('ManuscriptView transcribing surface', () => {
+  beforeEach(() => {
+    setEditorMode('editing');
+  });
+
+  it('adds od-suggesting to the surface while transcribing', () => {
+    const workspace = new MemoryWorkspace();
+    render(<ManuscriptView workspace={workspace} dir="manuscripts/x" projectKey="proj" />);
+
+    const surface = screen.getByTestId('manuscript-view');
+
+    act(() => setEditorMode('transcribing'));
+
+    expect(surface).toHaveClass('od-suggesting');
+  });
+});
+
 describe('ManuscriptView suggesting surface', () => {
   beforeEach(() => {
     setEditorMode('editing');

@@ -9,7 +9,7 @@ import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
 import { ReaderMetadata } from '../reader/ReaderMetadata';
 import type { DraftStorage } from '../review/draft-store';
-import { enterReaderMode, useEditorMode } from '../review/editor-mode';
+import { enterReaderMode, isSuggestionMode, useEditorMode } from '../review/editor-mode';
 import type { EditorMode } from '../review/editor-mode';
 import type { ReviewerSession } from '../review/author-avatar';
 import { ReviewPanel } from '../review/ReviewPanel';
@@ -261,7 +261,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
       {...(reviewSaveDeps !== undefined ? { saveDeps: reviewSaveDeps } : {})}
     >
       <div
-        className={mode === 'suggesting' ? 'manuscript-editor od-suggesting' : 'manuscript-editor'}
+        className={isSuggestionMode(mode) ? 'manuscript-editor od-suggesting' : 'manuscript-editor'}
         data-testid="manuscript-view"
       >
         <ManuscriptToolbars {...{ readOnly, keyboardOpen, bottomOffset, commands }} />

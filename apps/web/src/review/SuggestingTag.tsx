@@ -1,26 +1,26 @@
 /**
- * Mobile-friendly indicator for Suggesting mode.
+ * Mobile-friendly indicator for a suggestion-tracking mode.
  *
  * The tag sits at the bottom-left of the manuscript surface so a tap always
- * offers a direct way back to Editing. It renders only while the shared mode
- * store reports `suggesting`.
+ * offers a direct way back to Editing. It renders while the shared mode store
+ * reports a mode whose edits become suggestions, Suggesting and Transcribing.
  */
 
-import { useEditorMode } from './editor-mode';
+import { isSuggestionMode, useEditorMode } from './editor-mode';
 
 /** Classes for the fixed bottom-left tag. */
 const TAG =
   'fixed bottom-4 left-4 z-20 rounded-full border border-green-700 bg-white px-3 py-1 text-sm font-medium text-green-700 shadow-sm hover:bg-gray-100';
 
 /**
- * Render the `Suggesting · Tap to stop` tag while Suggesting mode is active.
+ * Render the `Suggesting · Tap to stop` tag while a suggestion mode is active.
  *
- * @returns The tag button in Suggesting mode, otherwise null.
+ * @returns The tag button in Suggesting or Transcribing mode, otherwise null.
  */
 export function SuggestingTag() {
-  const { mode, setMode } = useEditorMode();
+  const { mode, requestMode } = useEditorMode();
 
-  if (mode !== 'suggesting') {
+  if (!isSuggestionMode(mode)) {
     return null;
   }
 
@@ -29,7 +29,7 @@ export function SuggestingTag() {
       type="button"
       data-testid="suggesting-tag"
       className={TAG}
-      onClick={() => setMode('editing')}
+      onClick={() => void requestMode('editing')}
     >
       Suggesting · Tap to stop
     </button>
