@@ -192,10 +192,9 @@ function createView(
         // Unmount the React roots outside ProseMirror's plugin-view teardown:
         // a nested root unmount flushes pending app effects synchronously, and
         // those effects must not dispatch into an editor without editorState.
-        setTimeout(() => {
-          root.unmount();
-          hideTooltip();
-        }, 0);
+        // A microtask is enough: it lands after the teardown stack unwinds and
+        // drains before the page (or a test environment) can go away.
+        queueMicrotask(() => { root.unmount(); hideTooltip(); });
         citekeyMap.clear();
       },
     };
