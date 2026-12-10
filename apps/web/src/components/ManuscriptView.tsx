@@ -18,6 +18,7 @@ import { ReviewProvider, useReviewContext } from '../review/review-context';
 import { openReviewSidebar } from '../review/review-sidebar-store';
 import { ReviewSaveBar } from '../review/ReviewSaveBar';
 import { SuggestingTag } from '../review/SuggestingTag';
+import { TranscribeHost } from '../review/TranscribeHost';
 import { countCurrentOpen } from '../review/thread-view';
 import type { UseReviewResult } from '../review/use-review';
 import '../review/review.css';
@@ -237,8 +238,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
     dir,
     readOnly = false,
     reviewLogin = '', reviewReviewer = null,
-    reviewCanPush = false,
-    reviewStorage = BROWSER_DRAFT_STORAGE,
+    reviewCanPush = false, reviewStorage = BROWSER_DRAFT_STORAGE,
     reviewScope = props.projectKey, reviewBase = '', reviewSaveDeps,
   } = props;
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -277,6 +277,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
         />
         <CommentStrip />
         <SuggestingTag />
+        <TranscribeHost />
       </div>
     </ReviewProvider>
   );

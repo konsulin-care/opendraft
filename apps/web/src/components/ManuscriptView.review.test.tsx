@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
-/**
- * ManuscriptView review integration: threads loaded from the manuscript's
- * `_review` session files render in the sidebar, the comments chip counts the
- * open ones, and anonymous readers get no decision or save controls.
- */
+/** ManuscriptView review integration: sessions, sidebar, save controls and transcribing. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within, act } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -11,7 +7,8 @@ import { MemoryWorkspace } from '@opendraft/workspace';
 import { serializeSession } from '@opendraft/review';
 import type { ReviewDecision, ReviewItem } from '@opendraft/review';
 import type { DraftStorage } from '../review/draft-store';
-import { setEditorMode, setEditorShowComments } from '../review/editor-mode';
+import { setEditorMode, setEditorShowComments, requestMode } from '../review/editor-mode';
+import type { PushOutcome, ReviewSaveDeps } from '../review/save-review';
 import { resetReviewSidebar, closeReviewSidebar } from '../review/review-sidebar-store';
 import { installBlockBodyHarness, uninstallBlockBodyHarness } from '../block-editor/block-body-harness';
 import { ManuscriptView } from './ManuscriptView';
@@ -25,7 +22,6 @@ const INTRO = '# Introduction {#sec-intro .deo-section}\n\nHello world.\n';
 function session(items: ReviewItem[]): string {
   return serializeSession({ schema: 'opendraft/review@1', base: BASE, items });
 }
-/** A session that opens a review round with the given request. */
 const roundSession = (reviewers: string[], items: ReviewItem[] = []): string =>
   serializeSession({ schema: 'opendraft/review@1', base: BASE, request: { reviewers }, items });
 function comment(id: string, text: string, at: string): ReviewItem {
@@ -63,7 +59,19 @@ function fixtureStorage(entries: readonly (readonly [string, string])[] = []): D
 function draftStorage(): DraftStorage {
   return fixtureStorage([[DRAFT_KEY, DRAFT]]);
 }
-/** Render the manuscript view over a workspace holding the given review sessions. */
+function transcribeStorage(): DraftStorage {
+  return fixtureStorage([[DRAFT_KEY, DRAFT], [`${DRAFT_KEY}:meta`, '{"from":"Prof. Siti"}']]);
+}
+function saveDeps(outcome: PushOutcome = 'ok'): { deps: ReviewSaveDeps; pushes: string[] } {
+  const pushes: string[] = [];
+  const deps: ReviewSaveDeps = {
+    readPrevious: async () => null, writeFiles: async () => undefined,
+    commit: async () => 'b'.repeat(40), createReviewBranch: async () => undefined,
+    openPullRequest: async () => undefined, clearDraft: async () => undefined,
+    push: async (ref) => { pushes.push(ref); return outcome; },
+  };
+  return { deps, pushes };
+}
 async function renderSessions(
   sessions: Readonly<Record<string, string>>,
   reviewLogin = 'budi',
@@ -78,20 +86,16 @@ async function renderSessions(
       reviewLogin={reviewLogin} reviewCanPush={reviewLogin !== ''} {...overrides} />,
   );
 }
-/** Render the manuscript view over a workspace holding the single SESSION fixture. */
 async function renderReviewed(reviewLogin = 'budi', overrides: Partial<ManuscriptViewProps> = {}) {
   return renderSessions({ [`${DIR}/_review/20261127-100000-sari.yml`]: SESSION }, reviewLogin, overrides);
 }
-/** Open the review thread list through its comments chip. */
 async function openReviewPanel(): Promise<void> {
   if (screen.queryByTestId('review-sidebar') !== null) return;
   fireEvent.click(await screen.findByTestId('comments-chip'));
 }
-/** Wait until the editor decorations paint at least one inline highlight. */
 function waitForHighlights(): Promise<void> {
   return waitFor(() => expect(document.querySelector('.od-thread')).not.toBeNull(), { timeout: 10000 });
 }
-/** Append a synthetic inline highlight for the fixture thread to the surface. */
 function appendHighlight(host: HTMLElement, scrollIntoView?: () => void): HTMLElement {
   const mark = document.createElement('span');
   mark.className = 'od-thread';
@@ -106,40 +110,30 @@ function stubViewport(narrowViewport: boolean): void {
   Object.defineProperty(window, 'matchMedia', {
     configurable: true, writable: true,
     value: (query: string): MediaQueryList => {
-      const max = /max-width:\s*(\d+)px/.exec(query);
-      const min = /min-width:\s*(\d+)px/.exec(query);
-      const matches = max !== null ? width <= Number(max[1]) : min !== null ? width >= Number(min[1]) : false;
+      const [rule, bound] = /(max|min)-width:\s*(\d+)px/.exec(query)?.slice(1) ?? [];
+      const max = rule === 'max' ? width <= Number(bound) : false;
+      const matches = rule === 'min' ? width >= Number(bound) : max;
       return {
-        matches, media: query, onchange: null,
+        matches, media: query, onchange: null, dispatchEvent: () => false,
         addEventListener: () => undefined, removeEventListener: () => undefined,
         addListener: () => undefined, removeListener: () => undefined,
-        dispatchEvent: () => false,
       } as unknown as MediaQueryList;
     },
   });
 }
 afterEach(() => {
-  setEditorMode('editing');
-  setEditorShowComments(true);
-  resetReviewSidebar();
+  setEditorMode('editing'); setEditorShowComments(true); resetReviewSidebar();
   if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia);
 });
 beforeEach(() => resetReviewSidebar());
-
 describe('ManuscriptView reader sidebar on load', () => {
-  it('opens the review sidebar on load on a wide viewport', async () => {
-    stubViewport(false);
+  it.each([[false, 'review-sidebar'], [true, 'comments-chip']])('loads narrow=%s', async (narrow, id) => {
+    stubViewport(narrow as boolean);
     await renderReviewed();
-    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
-  });
-  it('keeps the review sidebar closed on load on a narrow viewport', async () => {
-    stubViewport(true);
-    await renderReviewed();
-    expect(await screen.findByTestId('comments-chip')).toBeInTheDocument();
-    expect(screen.queryByTestId('review-sidebar')).toBeNull();
+    expect(await screen.findByTestId(id as string)).toBeInTheDocument();
+    if (narrow === true) expect(screen.queryByTestId('review-sidebar')).toBeNull();
   });
 });
-
 describe('ManuscriptView review panel visibility', () => {
   it('hides the review panel until the comments chip opens it', async () => {
     await renderReviewed();
@@ -170,7 +164,6 @@ describe('ManuscriptView review panel visibility', () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
   });
 });
-
 describe('ManuscriptView read-only highlights', () => {
   beforeEach(installBlockBodyHarness);
   afterEach(uninstallBlockBodyHarness);
@@ -194,7 +187,6 @@ describe('ManuscriptView read-only highlights', () => {
     expect(document.querySelector('.od-thread')).not.toBeNull();
   }, 20000);
 });
-
 describe('ManuscriptView comments chip count', () => {
   it('counts open comments and suggestions and skips resolved and rejected threads', async () => {
     await renderSessions(MIXED_SESSIONS);
@@ -209,29 +201,13 @@ describe('ManuscriptView comments chip count', () => {
     await waitFor(() => expect(screen.getByTestId('comments-chip')).toHaveTextContent('Comments (0)'));
   });
 });
-
 describe('ManuscriptView review threads', () => {
-  it('hides the round bar on a read-only surface', async () => {
-    await renderReviewed();
-    await openReviewPanel();
-    expect(await screen.findByTestId('thread-row')).toBeInTheDocument();
-    expect(screen.queryByTestId('round-bar')).toBeNull();
-  });
   it('lists threads from the manuscript _review session files', async () => {
     await renderReviewed();
     await openReviewPanel();
     const row = await screen.findByTestId('thread-row');
     expect(row).toHaveAttribute('data-thread-id', 'sari-7k2f');
     expect(row).toHaveTextContent('Consider tightening this sentence.');
-  });
-  it('renders an anonymous reader threads without Accept, Reply or Save controls', async () => {
-    await renderReviewed('');
-    await openReviewPanel();
-    const row = await screen.findByTestId('thread-row');
-    fireEvent.click(within(row).getByTestId('thread-compact'));
-    expect(await screen.findByTestId('thread-card')).toHaveTextContent('Consider tightening this sentence.');
-    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
   it('renders no save bar for a signed-in editor when reviewSaveBar is false', async () => {
     await renderReviewed('budi', { reviewSaveBar: false });
@@ -254,45 +230,70 @@ describe('ManuscriptView review threads', () => {
   });
 });
 describe('ManuscriptView read-only save controls', () => {
-  it('shows a signed-in owner no decision controls', async () => {
-    await renderReviewed('budi', { reviewStorage: fixtureStorage() });
+  const cases: ReadonlyArray<[string, string, DraftStorage, boolean]> = [
+    ['signed-in owner', 'budi', fixtureStorage(), true],
+    ['signed-in reader', 'budi', draftStorage(), false],
+    ['anonymous reader with unsaved work', '', draftStorage(), false],
+    ['anonymous reader opening a thread', '', fixtureStorage(), true],
+  ];
+  it.each(cases)('shows a %s no decision or save controls', async (_who, login, storage, card) => {
+    await renderReviewed(login, { reviewStorage: storage });
     await openReviewPanel();
-    const row = await screen.findByTestId('thread-row');
-    fireEvent.click(within(row).getByTestId('thread-compact'));
-    expect(await screen.findByTestId('thread-card')).toHaveTextContent(
-      'Consider tightening this sentence.',
-    );
-    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Resolve' })).toBeNull();
-  });
-  it('shows a signed-in reader no save controls', async () => {
-    await renderReviewed('budi', { reviewStorage: draftStorage() });
-    await openReviewPanel();
-    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
-    expect(screen.queryByTestId('review-save-bar')).toBeNull();
-    expect(screen.queryByTestId('save-bar-save')).toBeNull();
-  });
-  it('shows an anonymous reader no sign-in save prompt while work is unsaved', async () => {
-    await renderReviewed('', { reviewStorage: draftStorage() });
-    await openReviewPanel();
-    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
-    expect(screen.queryByTestId('review-save-bar')).toBeNull();
-    expect(screen.queryByTestId('save-bar-sign-in')).toBeNull();
-  });
-  it('shows no save controls to an anonymous reader without unsaved work', async () => {
-    await renderReviewed('');
-    await openReviewPanel();
-    expect(await screen.findByTestId('thread-row')).toBeInTheDocument();
-    expect(screen.queryByTestId('review-save-bar')).toBeNull();
-    expect(screen.queryByTestId('save-bar-sign-in')).toBeNull();
+    if (card) {
+      const row = await screen.findByTestId('thread-row');
+      fireEvent.click(within(row).getByTestId('thread-compact'));
+      expect(await screen.findByTestId('thread-card')).toHaveTextContent(
+        'Consider tightening this sentence.',
+      );
+    } else {
+      expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+    }
+    for (const name of ['Accept', 'Reject', 'Resolve', 'Save']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    for (const id of ['round-bar', 'review-save-bar', 'save-bar-save', 'save-bar-sign-in']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
   });
 });
-
+describe('ManuscriptView transcribing mode', () => {
+  it('saves before leaving transcribing and clears the staged source', async () => {
+    const { deps, pushes } = saveDeps();
+    const storage = transcribeStorage();
+    await renderSessions({}, 'budi', {
+      readOnly: false, reviewBase: BASE, reviewStorage: storage, reviewSaveDeps: deps,
+    });
+    const surface = screen.getByTestId('manuscript-view');
+    await waitFor(() => expect(surface).toHaveClass('od-suggesting'));
+    await act(async () => { await requestMode('editing'); });
+    expect(pushes).toHaveLength(1);
+    expect(screen.getByTestId('manuscript-view')).not.toHaveClass('od-suggesting');
+    expect(await storage.get(`${DRAFT_KEY}:meta`) ?? '').not.toContain('Prof. Siti');
+  });
+  it('keeps transcribing and reports a failed save', async () => {
+    const { deps, pushes } = saveDeps('failed');
+    await renderSessions({}, 'budi', {
+      readOnly: false, reviewBase: BASE, reviewStorage: transcribeStorage(), reviewSaveDeps: deps,
+    });
+    await waitFor(() => expect(screen.getByTestId('manuscript-view')).toHaveClass('od-suggesting'));
+    await act(async () => { await requestMode('editing'); });
+    expect(pushes).toHaveLength(1);
+    expect(screen.getByTestId('manuscript-view')).toHaveClass('od-suggesting');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not push changes to');
+  });
+  it('switches modes without saving when nothing is unsaved', async () => {
+    const { deps, pushes } = saveDeps();
+    await renderSessions({}, 'budi', {
+      readOnly: false, reviewBase: BASE, reviewStorage: fixtureStorage(), reviewSaveDeps: deps,
+    });
+    await act(async () => { await requestMode('suggesting'); });
+    expect(pushes).toHaveLength(0);
+    expect(screen.getByTestId('manuscript-view')).toHaveClass('od-suggesting');
+  });
+});
 describe('ManuscriptView editor save and round bars', () => {
   it('keeps the round bar and the save bar on the editor surface', async () => {
-    await renderReviewed('budi', { readOnly: false });
-    await openReviewPanel();
+    await renderReviewed('budi', { readOnly: false }); await openReviewPanel();
     expect(await screen.findByTestId('round-bar')).toBeInTheDocument();
     expect(screen.getByTestId('review-save-bar')).toBeInTheDocument();
   });
