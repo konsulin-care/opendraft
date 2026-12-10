@@ -17,6 +17,7 @@ import { cpToUtf16, utf16ToCp } from '@opendraft/review';
 import type { CapturedAnchor } from '@opendraft/review';
 
 import { anchorFromCanonical } from './selection-anchor';
+import { dispatchToView } from '../block-editor/editor-liveness';
 import { setReviewRanges } from './review-decorations';
 import type { ReviewRange } from './review-decorations';
 import { buildSourceMap } from './source-map';
@@ -130,7 +131,7 @@ function syncFocus(view: EditorView, focused: boolean): void {
   const current = getActiveGutter(view.state);
   if (current.focused === focused) return;
   const meta: SetFocusMeta = { type: 'SET_FOCUS', focused };
-  view.dispatch(view.state.tr.setMeta(activeGutterPluginKey, meta));
+  dispatchToView(view, view.state.tr.setMeta(activeGutterPluginKey, meta));
 }
 
 /** Report focus and selection changes once each. */

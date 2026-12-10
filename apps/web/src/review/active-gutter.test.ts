@@ -10,6 +10,8 @@ import { Schema } from '@milkdown/kit/prose/model';
 import { EditorView } from '@milkdown/kit/prose/view';
 
 import { createActiveGutterPlugin, getActiveGutter } from './active-gutter';
+import { trackEditorView } from '../block-editor/editor-liveness';
+import { EditorStatus } from '@milkdown/kit/core';
 import type { ActiveGutterTarget, ActiveGutterTargetHandler } from './active-gutter';
 
 const schema = new Schema({
@@ -110,5 +112,35 @@ describe('active gutter reporting', () => {
     expect(getActiveGutter(editor.state).focused).toBe(false);
     expect(onTarget).toHaveBeenCalled();
     expect(lastTarget(onTarget)).toBeNull();
+  });
+});
+
+describe('active gutter teardown guard', () => {
+  it('keeps the gutter state while the owning editor tears down', () => {
+    const editor = mount();
+    stubTop(editor);
+    const stub = { status: EditorStatus.Created };
+    trackEditorView(editor, stub);
+    placeCaret(editor, 3);
+    editor.dom.focus();
+    expect(getActiveGutter(editor.state).focused).toBe(true);
+
+    // Milkdown removes editorState before it destroys the view.
+    stub.status = EditorStatus.OnDestroy;
+    editor.dom.blur();
+
+    expect(editor.isDestroyed).toBe(false);
+    expect(getActiveGutter(editor.state).focused).toBe(true);
+  });
+
+  it('reports focus changes for a live tracked editor', () => {
+    const editor = mount();
+    trackEditorView(editor, { status: EditorStatus.Created });
+
+    editor.dom.focus();
+    expect(getActiveGutter(editor.state).focused).toBe(true);
+
+    editor.dom.blur();
+    expect(getActiveGutter(editor.state).focused).toBe(false);
   });
 });
