@@ -45,4 +45,24 @@ describe('matchesThreadQuery', () => {
     expect(matchesThreadQuery(thread({ exact: 'old words', replace: 'New Wording' }), 'wording')).toBe(true);
     expect(matchesThreadQuery(thread({ exact: 'Quoted Passage' }), 'quoted')).toBe(true);
   });
+
+  it('matches the author login, the transcribed from name and Anonymous for a local thread', () => {
+    expect(matchesThreadQuery(thread({ author: 'budi' }), 'BUDI')).toBe(true);
+    expect(matchesThreadQuery(thread({ author: 'budi', from: 'Abua Kim' }), 'abua')).toBe(true);
+    expect(matchesThreadQuery(thread({ author: '_local' }), 'anonymous')).toBe(true);
+  });
+
+  it('matches the author of a reply', () => {
+    const item = thread({
+      replies: [
+        { author: 'sari', comment: 'Agreed', at: '2026-11-27T11:00:00Z', applied: false },
+      ],
+    });
+    expect(matchesThreadQuery(item, 'SARI')).toBe(true);
+  });
+
+  it('matches a thread by its section label', () => {
+    const item = thread({ file: 'blocks/_methods.qmd' });
+    expect(matchesThreadQuery(item, 'methods')).toBe(true);
+  });
 });

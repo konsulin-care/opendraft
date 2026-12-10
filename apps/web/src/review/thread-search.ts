@@ -9,6 +9,10 @@
 
 import type { Thread } from '@opendraft/review';
 
+import { ANONYMOUS_LABEL } from './author-avatar';
+import { LOCAL_HANDLE } from './review-identity';
+import { headerLabel } from './review-panel-rows';
+
 /**
  * Collect the searchable text of a thread.
  *
@@ -16,11 +20,15 @@ import type { Thread } from '@opendraft/review';
  * @returns Lower-cased haystacks of the thread, in no particular order.
  */
 function haystacks(thread: Thread): string[] {
-  const values: string[] = [];
+  const values: string[] = [thread.author];
+  if (thread.author === LOCAL_HANDLE) values.push(ANONYMOUS_LABEL);
+  if (thread.from !== undefined) values.push(thread.from);
   if (thread.comment !== undefined) values.push(thread.comment);
   if (thread.replace !== undefined) values.push(thread.replace);
   if (thread.exact !== undefined) values.push(thread.exact);
+  if (thread.file !== undefined) values.push(headerLabel(thread.file));
   for (const reply of thread.replies) {
+    values.push(reply.author);
     if (reply.comment !== undefined) values.push(reply.comment);
   }
   return values.map((value) => value.toLowerCase());
