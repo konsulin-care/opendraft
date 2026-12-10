@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** ReviewPanel tests: virtualized rendering, filters, search and collapse sync. */
 import type { ComponentProps } from 'react';
-import type { ReviewDecision, Thread } from '@opendraft/review';
+import type { ReviewDecision } from '@opendraft/review';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -152,7 +152,7 @@ describe('ReviewPanel compact row identity', () => {
     const row = document.querySelector('[data-thread-id="own"]') as HTMLElement;
     expect(row).not.toBeNull();
     expect(within(row).getByText('The Octocat')).toBeInTheDocument();
-    expect(within(row).getByRole('img', { name: 'The Octocat' })).toHaveAttribute('src', 'https://avatars.githubusercontent.com/u/583231?s=24');
+    expect(within(row).getByRole('img', { name: 'The Octocat' })).toHaveAttribute('src', 'https://avatars.githubusercontent.com/u/583231?s=20');
     expect(row).not.toHaveTextContent('octocat'); expect(row).not.toHaveTextContent('open');
     expect(within(row).getByText('Fix the typo')).toBeInTheDocument();
   });
@@ -160,7 +160,7 @@ describe('ReviewPanel compact row identity', () => {
     renderPanel([thread({ id: 'other', author: 'sari', file: BLOCK_ORDER[0], start: 0 })], { reviewer: REVIEWER });
     const row = document.querySelector('[data-thread-id="other"]') as HTMLElement;
     expect(within(row).getByText('sari')).toBeInTheDocument();
-    expect(within(row).getByRole('img', { name: 'sari' })).toHaveAttribute('src', 'https://github.com/sari.png?size=24');
+    expect(within(row).getByRole('img', { name: 'sari' })).toHaveAttribute('src', 'https://github.com/sari.png?size=20');
   });
 });
 describe('ReviewPanel compact row state styling', () => {
@@ -197,17 +197,12 @@ describe('ReviewPanel focus and selection', () => {
     expect(selected).toEqual(['t-0']);
   });
 });
-describe('ReviewPanel layout and progress', () => {
+describe('ReviewPanel layout', () => {
   it('makes the review list the only scroller without inline height or border', () => {
     const { scroller } = renderPanel([thread({ id: 'layout', file: BLOCK_ORDER[0], start: 0 })]);
     expect(scroller.style.height).toBe('');
     expect(scroller).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto');
     expect(scroller.className).not.toMatch(/\bborder(-|\b)/);
-  });
-  it('shows the open and total thread counts', () => {
-    const threads: Thread[] = Array.from({ length: 142 }, (_, index) => thread({ id: `p-${index}`, state: index < 37 ? 'open' : 'resolved' }));
-    renderPanel(threads);
-    expect(screen.getByTestId('review-progress')).toHaveTextContent('37 of 142 open');
   });
 });
 const GROUPED: ViewThread[] = [thread({ id: 'intro-1', file: BLOCK_ORDER[0], start: 0 }), thread({ id: 'intro-2', file: BLOCK_ORDER[0], start: 1 }), thread({ id: 'middle-1', file: BLOCK_ORDER[1], start: 2 })];
@@ -222,11 +217,6 @@ describe('ReviewPanel group collapse', () => {
     fireEvent.click(headers[0]!);
     expect(headers[0]).toHaveAttribute('aria-expanded', 'true');
     expect(renderedIds().sort()).toEqual(['intro-1', 'intro-2', 'middle-1']);
-  });
-  it('keeps the progress counts unchanged when a group collapses', () => {
-    renderPanel(GROUPED); const progress = screen.getByTestId('review-progress').textContent;
-    fireEvent.click(screen.getAllByTestId('thread-group-header')[0]!);
-    expect(screen.getByTestId('review-progress').textContent).toBe(progress);
   });
   it('moves keyboard focus past the threads of a collapsed group', () => {
     renderPanel([thread({ id: 'intro-1', file: BLOCK_ORDER[0], start: 0 }), thread({ id: 'intro-2', file: BLOCK_ORDER[0], start: 1 }), thread({ id: 'middle-1', file: BLOCK_ORDER[1], start: 2 }), thread({ id: 'end-1', file: BLOCK_ORDER[2], start: 3 })]);

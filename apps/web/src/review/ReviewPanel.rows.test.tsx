@@ -8,6 +8,7 @@ import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
 import { ReviewPanel } from './ReviewPanel';
+import { AUTHOR_AVATAR_TEST_ID } from './author-avatar';
 import { LOCAL_HANDLE } from './review-identity';
 import type { ViewThread } from './thread-view';
 
@@ -54,6 +55,27 @@ function renderRows(threads: readonly ViewThread[]) {
 }
 
 describe('ReviewPanel compact rows', () => {
+  it('renders the avatar, author and excerpt in a single dense row', () => {
+    renderRows([thread({ id: 'dense', comment: 'Fix the typo here' })]);
+
+    const compact = screen.getByTestId('thread-compact');
+    const avatar = screen.getByTestId(AUTHOR_AVATAR_TEST_ID);
+    const author = screen.getByTestId('thread-author');
+    const excerpt = screen.getByTestId('thread-excerpt');
+
+    expect(avatar.parentElement).toBe(compact);
+    expect(author.parentElement).toBe(excerpt.parentElement);
+    expect(excerpt.parentElement).toHaveClass('line-clamp-2');
+    expect(author).toHaveClass('font-medium');
+    expect(screen.queryByTestId('review-progress')).toBeNull();
+  });
+
+  it('renders no review progress element', () => {
+    renderRows([thread({ id: 'no-progress' })]);
+
+    expect(screen.queryByTestId('review-progress')).toBeNull();
+  });
+
   it('shows the transcribed source name instead of Anonymous', () => {
     renderRows([thread({ id: 'transcribed', author: LOCAL_HANDLE, from: 'Abua' })]);
 

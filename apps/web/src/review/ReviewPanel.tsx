@@ -37,12 +37,9 @@ const HEADER_LABEL = 'truncate';
 const HEADER_COUNT = 'rounded-full bg-gray-100 px-2 text-xs font-medium text-gray-700';
 const HEADER_CHEVRON = 'shrink-0 transition-transform';
 const ROW =
-  'flex w-full items-start gap-2 rounded-md border border-gray-200 px-3 py-2 text-left';
-const ROW_CONTENT = 'flex min-w-0 flex-1 flex-col gap-1';
-const ROW_HEADER = 'flex min-w-0 items-center gap-2';
-const ROW_AUTHOR = 'truncate text-sm font-medium';
-const ROW_EXCERPT = 'truncate text-xs';
-const PROGRESS = 'text-xs font-medium text-gray-600';
+  'flex w-full items-start gap-2 rounded-md border border-gray-200 px-3 py-1.5 text-left';
+const ROW_TEXT = 'line-clamp-2 min-w-0 flex-1 text-xs leading-snug';
+const ROW_AUTHOR = 'font-medium';
 const ITEM_STYLE = { position: 'absolute', top: 0, left: 0, right: 0 } as const;
 function GroupHeader(props: { row: PanelRow; onToggle: (groupKey: string) => void }) {
   const { row, onToggle } = props;
@@ -82,20 +79,16 @@ function CompactRow(props: {
       className={`${ROW} ${style.row} ${style.stripe}`}
       onClick={() => onFocus(thread.id)}
     >
-      <span className={ROW_CONTENT}>
-        <span className={ROW_HEADER}>
-          {from !== undefined ? (
-            <AuthorAvatar author={thread.author} session={reviewer} name={from} size={24} />
-          ) : (
-            <AuthorAvatar author={thread.author} session={reviewer} size={24} />
-          )}
-          <span data-testid="thread-author" className={`${ROW_AUTHOR} ${style.text}`}>
-            {from ?? authorLabel(thread.author, reviewer)}
-          </span>
-        </span>
-        <span data-testid="thread-excerpt" className={`${ROW_EXCERPT} ${style.excerpt}`}>
-          {summarizeThread(thread)}
-        </span>
+      {from !== undefined ? (
+        <AuthorAvatar author={thread.author} session={reviewer} name={from} size={20} />
+      ) : (
+        <AuthorAvatar author={thread.author} session={reviewer} size={20} />
+      )}
+      <span className={`${ROW_TEXT} ${style.excerpt}`}>
+        <span data-testid="thread-author" className={`${ROW_AUTHOR} ${style.text}`}>
+          {from ?? authorLabel(thread.author, reviewer)}
+        </span>{' '}
+        <span data-testid="thread-excerpt">{summarizeThread(thread)}</span>
       </span>
     </button>
   );
@@ -195,8 +188,6 @@ export function ReviewPanel(props: ReviewPanelProps) {
       {!readOnly && <RoundBar />}
       <ReviewPanelControls filter={model.filter} onFilterChange={model.setFilter}
         query={model.query} onQueryChange={model.setQuery} options={model.filterOptions} />
-      <p data-testid="review-progress" className={PROGRESS}>
-        {model.view.counts.open} of {model.view.counts.total} open</p>
       {!readOnly && review !== null && shown.length > 0 && (
         <BulkActions threads={shown} onDecide={review.stageDecision}
           viewer={me} canPush={canPush} />
