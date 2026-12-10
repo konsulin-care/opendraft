@@ -14,7 +14,7 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    theme_color: '#000000',
+    theme_color: '#212529',
     background_color: '#ffffff',
     icons: [
       {

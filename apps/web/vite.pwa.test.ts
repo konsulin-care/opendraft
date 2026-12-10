@@ -48,7 +48,7 @@ describe('pwaOptions', () => {
       start_url: '/',
       scope: '/',
       display: 'standalone',
-      theme_color: '#000000',
+      theme_color: '#212529',
       background_color: '#ffffff',
     });
     expect(pwaOptions.manifest?.icons).toEqual([
