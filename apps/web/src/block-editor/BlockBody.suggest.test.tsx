@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
-/**
- * BlockBody Suggesting-mode tests: typed text paints in an `od-suggest-ins`
- * highlight, flushes into one open draft suggestion without writing the block
- * file, a rejected own suggestion leaves the surface, and Mod+Alt+S flips mode.
- */
+/** BlockBody suggestion-mode tests: typed text becomes one draft suggestion without writing the file. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -15,7 +11,7 @@ import type { Thread } from '@opendraft/review';
 
 import { getActiveBlockEditor } from '../caret-mode-switch';
 import { createMemoryDraftStorage, reviewDraftStorageKey } from '../review/draft-store';
-import { setEditorMode, useEditorMode } from '../review/editor-mode';
+import { setEditorMode, useEditorMode, type EditorMode } from '../review/editor-mode';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
 import type { UseReviewResult } from '../review/use-review';
 import { BlockBody } from './BlockBody';
@@ -86,11 +82,8 @@ async function mountSuggestBody(
   const path = `${DIR}/blocks/${FILE}`;
   await ws.writeFile(path, RAW);
   const storage = createMemoryDraftStorage();
-  if (seedOwn.length > 0) {
-    await storage.set(reviewDraftStorageKey(DIR, DIR), JSON.stringify({
-      version: 1, items: seedOwn, replies: [], decisions: [],
-    }));
-  }
+  const seed = JSON.stringify({ version: 1, items: seedOwn, replies: [], decisions: [] });
+  if (seedOwn.length > 0) await storage.set(reviewDraftStorageKey(DIR, DIR), seed);
   const body = (
     <BlockBody ws={ws} dir={DIR} short="methods" file={FILE} title="Methods" collapsed={false} />
   );
@@ -114,11 +107,11 @@ async function mountSuggestBody(
   return { ws, path };
 }
 
-/** Mount the body and switch it to Suggesting mode. */
-async function startSuggesting(seedOwn: readonly unknown[] = []) {
+/** Mount the body in the given suggestion-tracking mode. */
+async function startMode(mode: EditorMode = 'suggesting', seedOwn: readonly unknown[] = []) {
   const mounted = await mountSuggestBody(false, seedOwn);
-  await act(async () => setEditorMode('suggesting'));
-  await waitFor(() => expect(probeMode).toBe('suggesting'));
+  await act(async () => setEditorMode(mode));
+  await waitFor(() => expect(probeMode).toBe(mode));
   return mounted;
 }
 
@@ -166,11 +159,10 @@ function surface(): HTMLElement {
   return element;
 }
 
-/** Text currently painted inside `od-suggest-ins` highlights. */
+/** Selector of the typed-suggestion highlights. */
+const HIGHLIGHT = '[data-testid="block-body-editor"] .ProseMirror .od-suggest-ins';
 function insertedHighlightText(): string {
-  return [...document.querySelectorAll(
-    '[data-testid="block-body-editor"] .ProseMirror .od-suggest-ins',
-  )].map((node) => node.textContent ?? '').join('');
+  return [...document.querySelectorAll(HIGHLIGHT)].map((node) => node.textContent ?? '').join('');
 }
 
 function docText(): string {
@@ -181,7 +173,7 @@ function docText(): string {
 
 describe('BlockBody Suggesting mode', () => {
   it('paints typed text immediately and flushes it as one suggestion', async () => {
-    const { ws, path } = await startSuggesting();
+    const { ws, path } = await startMode();
     for (const char of [...'This is']) typeAtEnd(char);
     expect(insertedHighlightText()).toBe('This is');
     expect(docText()).toContain('This is');
@@ -192,8 +184,18 @@ describe('BlockBody Suggesting mode', () => {
     expect(await ws.readFile(path)).toBe(RAW);
   }, 20000);
 
+  it('tracks typed text as one suggestion while transcribing', async () => {
+    const { ws, path } = await startMode('transcribing');
+    for (const char of [...'From Prof']) typeAtEnd(char);
+    await waitFor(() => {
+      expect(suggestions()).toHaveLength(1);
+      expect(suggestions()[0]).toMatchObject({ kind: 'suggestion', replace: 'From Prof' });
+    });
+    expect(await ws.readFile(path)).toBe(RAW);
+  }, 20000);
+
   it('keeps the block file unchanged past the autosave window', async () => {
-    const { ws, path } = await startSuggesting();
+    const { ws, path } = await startMode();
     typeAtEnd('Z');
     await waitFor(() => expect(suggestions()).toHaveLength(1));
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, SAVE_WINDOW_MS)));
@@ -249,7 +251,7 @@ describe('BlockBody Suggesting lifecycle', () => {
   }, 20000);
 
   it('undoes typed text with Mod+Z and removes the draft item on the next flush', async () => {
-    await startSuggesting();
+    await startMode();
     typeAtEnd('X');
     expect(docText()).toContain('X');
     await waitFor(() => expect(suggestions()).toHaveLength(1));

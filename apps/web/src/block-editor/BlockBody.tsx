@@ -31,7 +31,7 @@ import {
 import type { WordCountSink } from './read-only-context';
 import { useBlockReview } from '../review/use-block-review';
 import { registerDiffView, startDiffReview } from '../review/diff-view';
-import { useEditorMode } from '../review/editor-mode';
+import { isSuggestionMode, useEditorMode } from '../review/editor-mode';
 import { useReviewContext } from '../review/review-context';
 import { sharedBibPath } from '../citation/references-source';
 import type { CrossrefIndexHandle } from '../crossref/use-crossref-index';
@@ -263,7 +263,7 @@ export function BlockBody(props: BlockBodyProps) {
   const { revision, available } = useReviewState(`blocks/${fileName}`);
   // A read-only block becomes editable only while Suggesting and a review
   // provider can intercept every edit; its saver stays inert.
-  const accepting = readOnly && suggestingAllowed && available && mode === 'suggesting';
+  const accepting = readOnly && suggestingAllowed && available && isSuggestionMode(mode);
   const diffText = diffBase?.get(`blocks/${fileName}`) ?? null;
   const editorReadOnly = diffText !== null || (readOnly && !accepting);
   const fileText = useBlockFileText(ws, path, mounted, revision);
@@ -275,7 +275,7 @@ export function BlockBody(props: BlockBodyProps) {
     readOnly: editorReadOnly, diff: diffText !== null,
   });
   const joinedSaver = useBodySaver({
-    ws, path, file: fileName, readOnly: readOnly || diffText !== null || mode === 'suggesting',
+    ws, path, file: fileName, readOnly: readOnly || diffText !== null || isSuggestionMode(mode),
     headingRef, onWordCountRef, crossrefsRef, onSaveStatus,
   });
   useBodyFlush(short, joinedSaver);

@@ -14,7 +14,7 @@ import type { SuggestionRawRange } from './block-ranges';
 import { registerCommentHandler } from './comment-command';
 import { setCommentTarget } from './comment-target';
 import type { DraftItemInput } from './draft-store';
-import { useEditorMode } from './editor-mode';
+import { isSuggestionMode, useEditorMode } from './editor-mode';
 import type { EditorMode } from './editor-mode';
 import { createPendingHighlightPlugin, usePendingHighlight } from './pending-highlight';
 import { useReviewContext } from './review-context';
@@ -163,7 +163,7 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
           plugin,
           targetPlugin(syncRef),
           createSuggestPlugin({
-            isSuggesting: () => suggestRef.current.enabled && suggestRef.current.mode === 'suggesting',
+            isSuggesting: () => suggestRef.current.enabled && isSuggestionMode(suggestRef.current.mode),
             onBlocked: () => suggestRef.current.onBlocked(),
           }),
           suggestKeysPlugin(suggestRef),
@@ -190,7 +190,7 @@ export function useSuggestSession(options: { ready: boolean; mode: EditorMode; e
   const sessionRef = useRef<SuggestSession | null>(null);
   const appliedRef = useRef('');
   useEffect(() => {
-    if (!ready || mode !== 'suggesting') return undefined;
+    if (!ready || !isSuggestionMode(mode)) return undefined;
     const editor = editorRef.current;
     if (editor === null) return undefined;
     const view = editor.action((ctx) => ctx.get(editorViewCtx));
@@ -227,7 +227,7 @@ export function useSuggestSession(options: { ready: boolean; mode: EditorMode; e
     const open = new Set(ownIds.split('|'));
     const lost = previous.split('|').filter((id) => id !== '' && !open.has(id)
       && suggestRef.current.threads.some((thread) => thread.id === id && thread.state === 'rejected'));
-    if (mode === 'suggesting' && lost.length > 0) sessionRef.current?.reconcile();
+    if (isSuggestionMode(mode) && lost.length > 0) sessionRef.current?.reconcile();
   }, [ownIds, mode, suggestRef]);
 }
 /** Register the comment command handler on the block editor's view. */
@@ -269,7 +269,7 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
     [threads, file, rawText, viewer],
   );
   const suggestions = useMemo(
-    () => (mode === 'suggesting'
+    () => (isSuggestionMode(mode)
       ? allSuggestions.filter((range) => !range.own)
       : allSuggestions),
     [allSuggestions, mode],
@@ -290,7 +290,7 @@ export function useBlockReview(options: UseBlockReviewOptions): UseBlockReviewRe
   runtime.onBlocked = () => setBlocked(true);
   const key = ranges.map((range) => `${range.threadId}:${range.start}:${range.end}`).join('|')
     + suggestions.map((range) => `~${range.threadId}:${range.start}:${range.end}:${range.own}:${range.replace}`).join('|')
-    + (mode === 'suggesting' ? '|suggesting' : '');
+    + (isSuggestionMode(mode) ? '|suggesting' : '');
   useReviewPlugin({ ready, editorRef, syncRef, suggestRef, key });
   useSuggestSession({ ready, mode, editorRef, suggestRef, ownIds });
   usePendingHighlight({ ready, editorRef, file });
