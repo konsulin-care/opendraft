@@ -23,6 +23,7 @@ import { suggestKey } from './suggest-plugin';
 import { planSuggestionFlush } from './suggest-flush';
 import type { CoalesceItem } from './suggest-coalesce';
 import { getTrackedChanges, suggestTrackKey } from './suggest-track';
+import { isEditorViewLive } from '../block-editor/editor-liveness';
 
 /** Key of the plugin that schedules flushes on tracked doc changes. */
 export const suggestFlushKey = new PluginKey('od-suggest-flush');
@@ -124,7 +125,7 @@ export function inferLogin(threads: readonly Thread[], file: string): string {
  * @returns Nothing.
  */
 function flushTracked(deps: SuggestSessionDeps, view: EditorView | null): void {
-  if (view === null || view.isDestroyed) return;
+  if (view === null || !isEditorViewLive(view)) return;
   const track = suggestTrackKey.getState(view.state);
   if (!track) return;
   const ops = planSuggestionFlush({
@@ -158,7 +159,7 @@ interface SessionState {
  */
 function startSession(state: SessionState, deps: SuggestSessionDeps): void {
   const view = state.view;
-  if (state.started || view === null || view.isDestroyed) return;
+  if (state.started || view === null || !isEditorViewLive(view)) return;
   state.started = true;
   state.applying = true;
   try {
@@ -176,7 +177,7 @@ function startSession(state: SessionState, deps: SuggestSessionDeps): void {
  */
 function restoreBaseDoc(state: SessionState): void {
   const current = state.view;
-  if (current === null || current.isDestroyed) return;
+  if (current === null || !isEditorViewLive(current)) return;
   const base = suggestTrackKey.getState(current.state)?.set.startDoc;
   if (base === undefined || base === current.state.doc) return;
   current.dispatch(
@@ -216,7 +217,7 @@ function restoreBase(state: SessionState): void {
  */
 function reconcileSession(state: SessionState, deps: SuggestSessionDeps): void {
   const view = state.view;
-  if (view === null || view.isDestroyed) return;
+  if (view === null || !isEditorViewLive(view)) return;
   state.applying = true;
   try {
     restoreBaseDoc(state);

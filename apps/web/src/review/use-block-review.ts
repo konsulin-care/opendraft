@@ -24,6 +24,7 @@ import { authorOfItemId } from './suggest-coalesce';
 import type { CoalesceItem } from './suggest-coalesce';
 import { createSuggestPlugin } from './suggest-plugin';
 import { createSuggestSession, inferLogin } from './suggest-session';
+import { isEditorViewLive } from '../block-editor/editor-liveness';
 import type { SuggestSession } from './suggest-session';
 import { createSuggestTrackPlugin } from './suggest-track';
 
@@ -82,7 +83,8 @@ interface SuggestRuntime {
   removeItem: (id: string) => unknown;
   toggleMode: () => void; onBlocked: () => void;
 }
-function createSuggestRuntime(): SuggestRuntime {
+/** Create the mutable Suggesting runtime kept in a ref, with no-op store actions. */
+export function createSuggestRuntime(): SuggestRuntime {
   const noop = () => undefined;
   return { enabled: false, mode: 'editing', body: '', rawText: '', file: '', login: '',
     threads: [], ownSuggestions: [], addItem: noop, updateItem: noop, removeItem: noop,
@@ -182,10 +184,8 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
   }, [key, ready, editorRef, syncRef]);
 }
 /** Install the change tracker and flush session while Suggesting, then remove both. */
-function useSuggestSession(options: {
-  ready: boolean; mode: EditorMode; editorRef: RefObject<Editor | null>;
-  suggestRef: RefObject<SuggestRuntime>; ownIds: string;
-}): void {
+export function useSuggestSession(options: { ready: boolean; mode: EditorMode; editorRef: RefObject<Editor | null>;
+  suggestRef: RefObject<SuggestRuntime>; ownIds: string }): void {
   const { ready, mode, editorRef, suggestRef, ownIds } = options;
   const sessionRef = useRef<SuggestSession | null>(null);
   const appliedRef = useRef('');
@@ -215,7 +215,7 @@ function useSuggestSession(options: {
     session.start();
     return () => {
       sessionRef.current = null; session.end(); session.dispose();
-      if (view.isDestroyed) return;
+      if (!isEditorViewLive(view)) return;
       view.updateState(view.state.reconfigure({
         plugins: view.state.plugins.filter((plugin) => plugin !== trackPlugin && plugin !== flushPlugin),
       }));

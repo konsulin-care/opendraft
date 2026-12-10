@@ -4,17 +4,18 @@
  * tracked change from the live document while every still-open own suggestion
  * stays applied.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@milkdown/kit/prose/state';
 import { Schema } from '@milkdown/kit/prose/model';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import { EditorView } from '@milkdown/kit/prose/view';
 
-import type { SuggestionRawRange } from './block-ranges';
-import { createSuggestPlugin } from './suggest-plugin';
+import type { SuggestionRawRange } from './block-ranges';import { createSuggestPlugin } from './suggest-plugin';
 import { createSuggestSession } from './suggest-session';
 import type { SuggestSession } from './suggest-session';
 import { createSuggestTrackPlugin, getTrackedChanges } from './suggest-track';
+import { trackEditorView } from '../block-editor/editor-liveness';
+import { EditorStatus } from '@milkdown/kit/core';
 
 const schema = new Schema({
   nodes: {
@@ -58,6 +59,7 @@ function docWith(text: string): PmNode {
 interface Fixture {
   view: EditorView;
   session: SuggestSession;
+  ops: { add: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> };
   setOpenRanges(ranges: SuggestionRawRange[]): void;
 }
 
@@ -70,15 +72,16 @@ interface Fixture {
 function mountSession(ranges: SuggestionRawRange[] = []): Fixture {
   const doc = docWith('Body text.');
   let open = [...ranges];
+  const ops = { add: vi.fn(), update: vi.fn(), remove: vi.fn() };
   const session = createSuggestSession({
     file: 'blocks/methods.qmd',
     getBody: () => BODY,
     getRawText: () => `# Methods {#sec-methods .deo-section}\n${BODY}`,
     getOwnItems: () => [],
     getOwnRanges: () => open,
-    addItem: () => undefined,
-    updateItem: () => undefined,
-    removeItem: () => undefined,
+    addItem: ops.add,
+    updateItem: ops.update,
+    removeItem: ops.remove,
   });
   const state = EditorState.create({
     doc,
@@ -93,6 +96,7 @@ function mountSession(ranges: SuggestionRawRange[] = []): Fixture {
   return {
     view,
     session,
+    ops,
     setOpenRanges: (next) => {
       open = next;
     },
@@ -139,5 +143,75 @@ describe('suggest session reconcile', () => {
     mounted.session.end();
 
     expect(mounted.view.state.doc.textContent).toBe('Body text.');
+  });
+});
+
+/** Session plus store spies for a view whose edits are tracked (no Suggesting filter). */
+interface FlushFixture {
+  view: EditorView;
+  session: SuggestSession;
+  ops: { add: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> };
+}
+
+/**
+ * Mount a tracked session without the Suggesting transaction filter, so a
+ * plain edit schedules the idle flush the teardown guard has to stop.
+ *
+ * @returns The mounted view, the session and the store spies.
+ */
+function mountFlushSession(): FlushFixture {
+  const doc = docWith('Body text.');
+  const ops = { add: vi.fn(), update: vi.fn(), remove: vi.fn() };
+  const session = createSuggestSession({
+    file: 'blocks/methods.qmd',
+    getBody: () => BODY,
+    getRawText: () => `# Methods {#sec-methods .deo-section}\n${BODY}`,
+    getOwnItems: () => [],
+    getOwnRanges: () => [],
+    addItem: ops.add,
+    updateItem: ops.update,
+    removeItem: ops.remove,
+  });
+  const state = EditorState.create({ doc, plugins: [createSuggestTrackPlugin(doc), session.plugin] });
+  const view = new EditorView({ mount: document.createElement('div') }, { state });
+  return { view, session, ops };
+}
+
+describe('suggest session teardown guard', () => {
+  it('skips the tracked flush while the owning editor tears down', () => {
+    const mounted = mountFlushSession();
+    const stub = { status: EditorStatus.Created };
+    trackEditorView(mounted.view, stub);
+    // A viewer edit schedules the idle flush; a live editor turns it into ops.
+    mounted.view.dispatch(mounted.view.state.tr.delete(6, 11));
+    mounted.session.flush();
+    expect(mounted.ops.add).toHaveBeenCalled();
+
+    // Milkdown removes editorState before it destroys the view.
+    mounted.ops.add.mockClear();
+    mounted.ops.update.mockClear();
+    mounted.ops.remove.mockClear();
+    mounted.view.dispatch(mounted.view.state.tr.delete(1, 5));
+    stub.status = EditorStatus.OnDestroy;
+    mounted.session.flush();
+
+    expect(mounted.view.isDestroyed).toBe(false);
+    expect(mounted.ops.add).not.toHaveBeenCalled();
+    expect(mounted.ops.update).not.toHaveBeenCalled();
+    expect(mounted.ops.remove).not.toHaveBeenCalled();
+    mounted.session.dispose();
+  });
+
+  it('skips the reconcile while the owning editor tears down', () => {
+    const mounted = mountSession([LEADING, TRAILING]);
+    const stub = { status: EditorStatus.Created };
+    trackEditorView(mounted.view, stub);
+    mounted.setOpenRanges([]);
+
+    stub.status = EditorStatus.OnDestroy;
+    mounted.session.reconcile();
+
+    expect(mounted.view.state.doc.textContent).toBe('Revised prose.');
+    mounted.session.dispose();
   });
 });
