@@ -19,12 +19,19 @@ import { ApproveMergeDialog } from './ApproveMergeDialog';
 import { BulkActions } from './BulkActions';
 import { useOptionalReviewContext } from './review-context';
 import { ReadinessPanel } from './ReadinessPanel';
-import { TranscribeControl } from './TranscribeControl';
+import { describeSaveFailure } from './ReviewSaveBar';
+import { openTranscribeDialog } from './TranscribeHost';
+import { useEditorMode } from './editor-mode';
 import type { UseReviewResult } from './use-review';
 
 const BAR = 'flex flex-col gap-2';
 const PRIMARY_BUTTON =
   'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900';
+const STRIP = 'flex flex-wrap items-center gap-2 rounded-md border border-gray-200 bg-gray-50 p-3';
+const STRIP_TEXT = 'text-sm font-medium text-gray-700';
+const STRIP_BUTTON =
+  'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100';
+const STRIP_ERROR = 'text-xs font-medium text-red-700';
 
 /** Props for {@link ApproveAction}. */
 interface ApproveActionProps {
@@ -119,11 +126,7 @@ function RoundSections({ review, round, route, previous }: RoundSectionsProps): 
         rounds={review.rounds}
         onDecide={review.stageDecision}
       />
-      <TranscribeControl
-        from={review.sessionMeta.from}
-        unsavedCount={review.unsavedCount}
-        onStage={(from) => review.setSessionMeta({ from })}
-      />
+      <TranscribeStrip review={review} />
     </>
   );
 }
@@ -162,6 +165,66 @@ function approveTarget(
   if (route === null || route.pull === undefined || round === undefined) return null;
   if (!roundReadiness(round, threads).ready) return null;
   return { owner: route.owner, repo: route.repo, pull: route.pull, round: round.index };
+}
+
+/**
+ * Attribution strip of the transcribing mode.
+ *
+ * Shows who the feedback is attributed to, reopens the source dialog through
+ * the review host and stops transcribing after committing staged work, so the
+ * attribution never drops unsaved threads.
+ *
+ * @param props - Review state carrying the staged source and its actions.
+ * @returns The strip, or null while the review is not transcribing.
+ */
+function TranscribeStrip({ review }: { review: UseReviewResult }): ReactNode {
+  const { setMode } = useEditorMode();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const from = review.sessionMeta.from;
+
+  if (from === undefined) return null;
+
+  const stop = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (review.unsavedCount > 0) {
+        const result = await review.save();
+        if (!result.ok) {
+          setError(describeSaveFailure(result).join(' '));
+          return;
+        }
+      }
+      review.setSessionMeta({ from: undefined });
+      setMode('editing');
+    } catch {
+      setError('Review save failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div data-testid="transcribe-strip" className={STRIP}>
+      <span className={STRIP_TEXT}>Feedback from {from}</span>
+      <button
+        type="button"
+        className={STRIP_BUTTON}
+        onClick={() => openTranscribeDialog()}
+      >
+        Change
+      </button>
+      <button type="button" className={STRIP_BUTTON} disabled={busy} onClick={() => void stop()}>
+        Stop
+      </button>
+      {error !== null && (
+        <p role="alert" className={STRIP_ERROR}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /**

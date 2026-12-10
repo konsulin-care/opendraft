@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
 import type { ReviewRound, Thread } from '@opendraft/review';
@@ -69,6 +69,23 @@ function reviewState(latest: ReviewRound, threads: readonly Thread[] = []): UseR
     unsavedCount: 0,
     setSessionMeta: vi.fn(),
     stageDecision: vi.fn(),
+    save: vi.fn(async () => ({ ok: true })),
+  } as unknown as UseReviewResult;
+}
+
+/** Review context transcribing from the given source with staged work. */
+function transcribingState(from: string, unsavedCount = 0, order: string[] = []): UseReviewResult {
+  return {
+    ...reviewState(round()),
+    sessionMeta: { from },
+    unsavedCount,
+    save: vi.fn(async () => {
+      order.push('save');
+      return { ok: true };
+    }),
+    setSessionMeta: vi.fn(() => {
+      order.push('clear');
+    }),
   } as unknown as UseReviewResult;
 }
 
@@ -91,23 +108,50 @@ describe('RoundBar review actions', () => {
     expect(screen.queryByRole('button', { name: 'Request review' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('request-review-dialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('bulk-actions')).toBeInTheDocument();
-    expect(screen.getByTestId('transcribe-control')).toBeInTheDocument();
+    expect(screen.queryByTestId('transcribe-control')).toBeNull();
   });
 
-  it('renders the bulk and transcription controls without a review round', () => {
+  it('renders the bulk actions without a review round and without the transcribe control', () => {
     window.history.pushState({}, '', '/octocat/draft');
     contextState.value = emptyReviewState();
     render(<RoundBar />);
 
     expect(screen.queryByRole('button', { name: 'Request review' })).not.toBeInTheDocument();
     expect(screen.getByTestId('bulk-actions')).toBeInTheDocument();
-    expect(screen.getByTestId('transcribe-control')).toBeInTheDocument();
+    expect(screen.queryByTestId('transcribe-control')).toBeNull();
   });
 
   it('no longer imports the request review dialog', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/review/RoundBar.tsx'), 'utf8');
 
     expect(source).not.toContain('RequestReviewDialog');
+  });
+});
+
+describe('RoundBar transcribing attribution', () => {
+  it('shows the staged source with change and stop actions', () => {
+    window.history.pushState({}, '', '/octocat/draft/pull/12');
+    contextState.value = transcribingState('Prof. Siti');
+    render(<RoundBar />);
+
+    const strip = screen.getByTestId('transcribe-strip');
+    expect(strip).toHaveTextContent('Prof. Siti');
+    expect(within(strip).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+    expect(within(strip).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+  });
+
+  it('saves unsaved work before clearing the staged source on stop', async () => {
+    const order: string[] = [];
+    const state = transcribingState('Prof. Siti', 2, order);
+    window.history.pushState({}, '', '/octocat/draft/pull/12');
+    contextState.value = state;
+    render(<RoundBar />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+
+    await waitFor(() => expect(order).toEqual(['save', 'clear']));
+    expect(state.save).toHaveBeenCalledTimes(1);
+    expect(state.setSessionMeta).toHaveBeenCalledWith({ from: undefined });
   });
 });
 
