@@ -6,16 +6,15 @@
  * measures each row after it mounts.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { canDecide } from '@opendraft/review';
 import type { ReviewDecision } from '@opendraft/review';
 
 import { reduceReviewKey } from './review-keys';
-import { matchesThreadQuery } from './thread-search';
-import { buildThreadView, GENERAL_GROUP } from './thread-view';
-import type { ThreadFilter, ThreadGroup, ViewThread } from './thread-view';
+import { GENERAL_GROUP } from './thread-view';
+import type { ThreadGroup, ViewThread } from './thread-view';
 
 /** Key of the header row that precedes manuscript-level threads. */
 export const GENERAL_LABEL = 'General';
@@ -198,16 +197,6 @@ export function rowIndexOfThread(rows: readonly PanelRow[], threadId: string): n
   return rows.findIndex((row) => row.thread?.id === threadId);
 }
 
-interface ModelOptions {
-  threads: readonly ViewThread[];
-  me: string;
-  canPush: boolean;
-  blockOrder: readonly string[];
-  initialFilter: ThreadFilter;
-  focusedThreadId?: string | null;
-  onDecide?: (threadId: string, decision: ReviewDecision) => void;
-  viewportHeight?: number;
-}
 /**
  * Virtualizer bound to the panel scroller with a jsdom-friendly fallback.
  *
@@ -247,53 +236,4 @@ export function usePanelVirtualizer(opts: { rows: readonly PanelRow[]; viewportH
     initialRect: { width: 320, height: opts.viewportHeight ?? DEFAULT_VIEWPORT_HEIGHT },
   });
   return { v, ref };
-}
-
-/**
- * State, filtering, virtualization and focus of the review panel.
- *
- * Collapse state is local to the panel: collapsing a group drops its thread
- * rows, so both the virtualizer and keyboard navigation skip them while the
- * progress counters keep counting every filtered thread.
- *
- * @param opts - Threads, viewer, filter and focus inputs.
- * @returns Filter, rows, virtualizer, focus and collapse controls.
- */
-export function usePanelModel(opts: ModelOptions) {
-  const [filter, setFilter] = useState<ThreadFilter>(opts.initialFilter);
-  const [query, setQuery] = useState('');
-  const searched = useMemo(
-    () => opts.threads.filter((thread) => matchesThreadQuery(thread, query)),
-    [opts.threads, query],
-  );
-  const view = useMemo(
-    () => buildThreadView(searched, { filter, me: opts.me, blockOrder: opts.blockOrder }),
-    [searched, filter, opts.me, opts.blockOrder],
-  );
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set<string>());
-  const toggleGroup = (groupKey: string): void => {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (next.has(groupKey)) next.delete(groupKey);
-      else next.add(groupKey);
-      return next;
-    });
-  };
-  const rows = useMemo(() => buildPanelRows(view.groups, collapsed), [view, collapsed]);
-  const visibleIds = useMemo(
-    () => rows.flatMap((row) => (row.thread === undefined ? [] : [row.thread.id])),
-    [rows],
-  );
-  const { v, ref } = usePanelVirtualizer({ rows, viewportHeight: opts.viewportHeight });
-  const focus = usePanelFocus({
-    visibleIds,
-    focusedThreadId: opts.focusedThreadId,
-    canDecideOn: decider(opts.threads, opts.me, opts.canPush),
-    onDecide: opts.onDecide,
-    scrollToThread: (threadId) => {
-      const index = rowIndexOfThread(rows, threadId);
-      if (index >= 0) v.scrollToIndex(index, { align: 'auto' });
-    },
-  });
-  return { filter, setFilter, query, setQuery, view, rows, v, focus, ref, toggleGroup };
 }

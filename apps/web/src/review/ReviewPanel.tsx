@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { ReviewDecision } from '@opendraft/review';
 
-import { useBlockCollapseByFile } from '../block-editor/use-collapse-state';
 import { useOptionalReviewContext } from './review-context';
 import { ReviewPanelControls } from './ReviewPanelControls';
 import { RoundBar } from './RoundBar';
@@ -11,12 +9,8 @@ import { AuthorAvatar, authorLabel } from './author-avatar';
 import type { ReviewerSession } from './author-avatar';
 import { summarizeThread } from './thread-summary';
 import { threadStateStyle } from './thread-state-style';
-import {
-  buildPanelRows, decider, rowIndexOfThread, usePanelFocus, usePanelVirtualizer,
-} from './review-panel-rows';
 import type { PanelRow } from './review-panel-rows';
-import { matchesThreadQuery } from './thread-search';
-import { buildThreadView, GENERAL_GROUP } from './thread-view';
+import { useReviewPanelModel } from './use-review-panel-model';
 import type { ThreadFilter, ViewThread } from './thread-view';
 
 export interface ReviewPanelProps {
@@ -47,102 +41,6 @@ const ROW_AUTHOR = 'truncate text-sm font-medium';
 const ROW_EXCERPT = 'truncate text-xs';
 const PROGRESS = 'text-xs font-medium text-gray-600';
 const ITEM_STYLE = { position: 'absolute', top: 0, left: 0, right: 0 } as const;
-function usePanelCollapse(projectKey?: string) {
-  const editor = useBlockCollapseByFile(projectKey ?? '');
-  const [local, setLocal] = useState<ReadonlySet<string>>(() => new Set<string>());
-  const [overrides, setOverrides] = useState<ReadonlyMap<string, { value: boolean; editor: boolean }>>(
-    () => new Map(),
-  );
-  const resolve = useCallback(
-    (groupKey: string): boolean => {
-      if (groupKey === GENERAL_GROUP) return local.has(groupKey);
-      const override = overrides.get(groupKey);
-      return override === undefined ? editor.isCollapsedFile(groupKey) : override.value;
-    },
-    [local, overrides, editor.isCollapsedFile],
-  );
-  useEffect(() => {
-    setOverrides((current) => {
-      let next: Map<string, { value: boolean; editor: boolean }> | null = null;
-      for (const [key, entry] of current) {
-        if (editor.isCollapsedFile(key) === entry.editor) continue;
-        next ??= new Map(current);
-        next.delete(key);
-      }
-      return next ?? current;
-    });
-  }, [editor.isCollapsedFile]);
-  const toggleGroup = useCallback(
-    (groupKey: string): void => {
-      if (groupKey === GENERAL_GROUP) {
-        setLocal((current) => {
-          const next = new Set(current);
-          if (next.has(groupKey)) next.delete(groupKey);
-          else next.add(groupKey);
-          return next;
-        });
-        return;
-      }
-      const editorValue = editor.isCollapsedFile(groupKey);
-      setOverrides((current) => {
-        const next = new Map(current);
-        next.set(groupKey, { value: !(current.get(groupKey)?.value ?? editorValue), editor: editorValue });
-        return next;
-      });
-    },
-    [editor.isCollapsedFile],
-  );
-  return { resolve, toggleGroup };
-}
-function useReviewPanelModel(opts: {
-  threads: readonly ViewThread[];
-  me: string;
-  canPush: boolean;
-  blockOrder: readonly string[];
-  projectKey?: string;
-  initialFilter: ThreadFilter;
-  focusedThreadId?: string | null;
-  onDecide?: (threadId: string, decision: ReviewDecision) => void;
-  readOnly?: boolean;
-  viewportHeight?: number;
-}) {
-  const [filter, setFilter] = useState<ThreadFilter>(opts.initialFilter);
-  const [query, setQuery] = useState('');
-  const searched = useMemo(
-    () => opts.threads.filter((entry) => matchesThreadQuery(entry, query)),
-    [opts.threads, query],
-  );
-  const view = useMemo(
-    () => buildThreadView(searched, { filter, me: opts.me, blockOrder: opts.blockOrder }),
-    [searched, filter, opts.me, opts.blockOrder],
-  );
-  const collapse = usePanelCollapse(opts.projectKey);
-  const collapsed = useMemo(() => {
-    const set = new Set<string>();
-    for (const group of view.groups) if (collapse.resolve(group.key)) set.add(group.key);
-    return set;
-  }, [view, collapse.resolve]);
-  const rows = useMemo(() => buildPanelRows(view.groups, collapsed), [view, collapsed]);
-  const visibleIds = useMemo(
-    () => rows.flatMap((row) => (row.thread === undefined ? [] : [row.thread.id])),
-    [rows],
-  );
-  const { v, ref } = usePanelVirtualizer({ rows, viewportHeight: opts.viewportHeight });
-  const focus = usePanelFocus({
-    visibleIds,
-    focusedThreadId: opts.focusedThreadId,
-    canDecideOn: opts.readOnly === true ? () => false : decider(opts.threads, opts.me, opts.canPush),
-    onDecide: opts.readOnly === true ? undefined : opts.onDecide,
-    scrollToThread: (threadId) => {
-      const index = rowIndexOfThread(rows, threadId);
-      if (index >= 0) v.scrollToIndex(index, { align: 'auto' });
-    },
-  });
-  return {
-    filter, setFilter, query, setQuery, view, rows, v, focus, ref,
-    toggleGroup: collapse.toggleGroup,
-  };
-}
 function GroupHeader(props: { row: PanelRow; onToggle: (groupKey: string) => void }) {
   const { row, onToggle } = props;
   const collapsed = row.collapsed === true;
