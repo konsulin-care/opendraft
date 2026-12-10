@@ -19,6 +19,7 @@ interface ThreadSpec {
   start?: number;
   state?: ThreadState;
   outdated?: boolean;
+  retracted?: boolean;
 }
 
 /** Build a view thread with defaults for the fields a test does not care about. */
@@ -38,6 +39,7 @@ function thread(spec: ThreadSpec): ViewThread {
     result.end = spec.start + 1;
   }
   if (spec.outdated !== undefined) result.outdated = spec.outdated;
+  if (spec.retracted !== undefined) result.retracted = spec.retracted;
   return result;
 }
 
@@ -81,6 +83,26 @@ describe('buildThreadView state filtering', () => {
 
     expect(ids(view)).toEqual(['accepted-1', 'rejected-1', 'resolved-1']);
     expect(view.counts).toEqual({ open: 1, total: 4 });
+  });
+});
+
+describe('buildThreadView match predicate', () => {
+  it('lists exactly the matching non-retracted threads, including closed ones', () => {
+    const threads = [
+      thread({ id: 'open-keep', author: 'budi' }),
+      thread({ id: 'closed-keep', author: 'budi', state: 'resolved' }),
+      thread({ id: 'other', author: 'sari' }),
+      thread({ id: 'retracted-keep', author: 'budi', retracted: true }),
+    ];
+
+    const view = buildThreadView(threads, {
+      match: (entry) => entry.author === 'budi',
+      me: 'budi',
+      blockOrder: BLOCK_ORDER,
+    });
+
+    expect(ids(view)).toEqual(['closed-keep', 'open-keep']);
+    expect(view.counts).toEqual({ open: 2, total: 3 });
   });
 });
 

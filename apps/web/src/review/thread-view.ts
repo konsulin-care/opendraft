@@ -29,6 +29,8 @@ export interface ViewThread extends Thread {
 
 /** Options of {@link buildThreadView}. */
 export interface ThreadViewOptions {
+  /** Custom predicate; when given, replaces the legacy `filter`. */
+  match?: (thread: ViewThread) => boolean;
   /** Active filter; defaults to `open`. */
   filter?: ThreadFilter;
   /** Login of the viewer, used by the `mine` filter. */
@@ -270,7 +272,10 @@ export function buildThreadView(
   options: ThreadViewOptions,
 ): ThreadView {
   const filter = options.filter ?? 'open';
-  const visible = threads.filter((thread) => threadVisible(thread, filter, options));
+  const visible = threads.filter((thread) => {
+    if (thread.retracted === true) return false;
+    return options.match !== undefined ? options.match(thread) : threadVisible(thread, filter, options);
+  });
   return {
     groups: groupThreads(visible, options.blockOrder),
     counts: countThreads(threads),
