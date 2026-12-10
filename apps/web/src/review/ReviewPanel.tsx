@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react';
 import type { ReviewDecision } from '@opendraft/review';
 
+import { BulkActions } from './BulkActions';
 import { useOptionalReviewContext } from './review-context';
 import { ReviewPanelControls } from './ReviewPanelControls';
 import { RoundBar } from './RoundBar';
@@ -188,6 +189,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
     threads, me, canPush, blockOrder, projectKey, initialFilter, focusedThreadId,
     onDecide, readOnly, viewportHeight,
   });
+  const shown = model.view.groups.flatMap((group) => group.threads);
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-2" aria-label="Review threads">
       {!readOnly && <RoundBar />}
@@ -195,6 +197,10 @@ export function ReviewPanel(props: ReviewPanelProps) {
         query={model.query} onQueryChange={model.setQuery} options={model.filterOptions} />
       <p data-testid="review-progress" className={PROGRESS}>
         {model.view.counts.open} of {model.view.counts.total} open</p>
+      {!readOnly && review !== null && shown.length > 0 && (
+        <BulkActions threads={shown} onDecide={review.stageDecision}
+          viewer={me} canPush={canPush} />
+      )}
       <PanelList model={model} me={me} reviewer={reviewer} canPush={canPush}
         onSelect={onSelect} onDecide={readOnly ? undefined : onDecide} />
       {!readOnly && <ReviewFooter />}

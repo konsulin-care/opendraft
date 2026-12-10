@@ -3,12 +3,33 @@
  * Review panel toolbar: the filter popover, active-filter chips and how
  * search narrows within the active filter set.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
 import { ReviewPanel } from './ReviewPanel';
 import type { ViewThread } from './thread-view';
+
+/** Mutable value returned by the mocked review context. */
+const contextState = vi.hoisted(() => ({ value: null as unknown }));
+
+vi.mock('./review-context', () => ({
+  useOptionalReviewContext: (): unknown => contextState.value,
+}));
+
+/** Build a review context around a staged-decision spy. */
+function reviewContext(options: { readOnly?: boolean; stageDecision?: ReturnType<typeof vi.fn> } = {}) {
+  return {
+    rounds: [],
+    threads: [],
+    sessionMeta: {},
+    unsavedCount: 0,
+    readOnly: options.readOnly ?? false,
+    setSessionMeta: vi.fn(),
+    stageDecision: options.stageDecision ?? vi.fn(),
+    save: vi.fn(async () => ({ ok: true })),
+  };
+}
 
 /** Base commit shared by the test threads. */
 const BASE = 'a'.repeat(40);
@@ -123,6 +144,55 @@ describe('ReviewPanel filter persistence', () => {
     renderPanel(threads, 'project-toolbar-persist');
     expect(renderedIds()).toEqual(['suggestion-1']);
     expect(chipLabels()).toEqual(['Open', 'Suggestions']);
+  });
+});
+
+describe('ReviewPanel bulk actions', () => {
+  const stageDecision = vi.fn();
+
+  beforeEach(() => {
+    stageDecision.mockClear();
+    contextState.value = reviewContext({ stageDecision });
+  });
+
+  afterEach(() => {
+    contextState.value = null;
+  });
+
+  it('counts and stages only the shown suggestions while the Suggestions filter is active', async () => {
+    renderPanel([
+      thread({ id: 'comment-1', kind: 'comment', author: 'sari', comment: 'Fix the typo' }),
+      thread({ id: 'suggestion-1', kind: 'suggestion', author: 'sari', start: 4 }),
+      thread({ id: 'suggestion-2', kind: 'suggestion', author: 'sari', start: 8 }),
+    ]);
+
+    expect(screen.getByTestId('bulk-actions')).toHaveTextContent('3 shown');
+
+    openFilter();
+    fireEvent.click(screen.getByTestId('filter-kind-suggestion'));
+
+    expect(screen.getByTestId('bulk-actions')).toHaveTextContent('2 shown');
+    fireEvent.click(screen.getByRole('button', { name: 'Accept all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => {
+      expect(stageDecision).toHaveBeenCalledWith('suggestion-1', 'accepted');
+      expect(stageDecision).toHaveBeenCalledWith('suggestion-2', 'accepted');
+    });
+    expect(stageDecision).not.toHaveBeenCalledWith('comment-1', 'accepted');
+  });
+
+  it('is absent on a read-only surface', () => {
+    contextState.value = reviewContext({ readOnly: true });
+    renderPanel([thread({ id: 'comment-1' })]);
+
+    expect(screen.queryByTestId('bulk-actions')).not.toBeInTheDocument();
+  });
+
+  it('is absent when no thread is shown', () => {
+    renderPanel([thread({ id: 'resolved-1', state: 'resolved' })]);
+
+    expect(screen.queryByTestId('bulk-actions')).not.toBeInTheDocument();
   });
 });
 

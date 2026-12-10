@@ -53,18 +53,6 @@ function round(overrides: Partial<ReviewRound> = {}): ReviewRound {
   };
 }
 
-/** Build a minimal review context with no rounds. */
-function emptyReviewState(): UseReviewResult {
-  return {
-    rounds: [],
-    threads: [],
-    sessionMeta: {},
-    unsavedCount: 0,
-    setSessionMeta: vi.fn(),
-    stageDecision: vi.fn(),
-  } as unknown as UseReviewResult;
-}
-
 /** Build a minimal review context around one round. */
 function reviewState(latest: ReviewRound, threads: readonly Thread[] = []): UseReviewResult {
   return {
@@ -99,22 +87,12 @@ afterEach(() => {
 });
 
 describe('RoundBar review actions', () => {
-  it('renders no Request review action while the bulk and transcription controls render', () => {
+  it('renders no Request review action and no bulk-actions section', () => {
     renderBar('/octocat/draft/pull/12', round());
 
     expect(screen.queryByRole('button', { name: 'Request review' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('request-review-dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('bulk-actions')).toBeInTheDocument();
-    expect(screen.queryByTestId('transcribe-control')).toBeNull();
-  });
-
-  it('renders the bulk actions without a review round and without the transcribe control', () => {
-    window.history.pushState({}, '', '/octocat/draft');
-    contextState.value = emptyReviewState();
-    render(<RoundBar />);
-
-    expect(screen.queryByRole('button', { name: 'Request review' })).not.toBeInTheDocument();
-    expect(screen.getByTestId('bulk-actions')).toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-actions')).not.toBeInTheDocument();
     expect(screen.queryByTestId('transcribe-control')).toBeNull();
   });
 

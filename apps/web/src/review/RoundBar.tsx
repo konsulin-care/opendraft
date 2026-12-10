@@ -1,14 +1,13 @@
 /**
  * Review round bar shown above the thread list.
  *
- * Hosts the bulk actions and the transcription strip. Outside a
- * ReviewProvider the bar renders nothing, so the thread panel keeps working in
- * contexts that carry no review state.
+ * Hosts the transcription strip. Outside a ReviewProvider the bar renders
+ * nothing, so the thread panel keeps working in contexts that carry no review
+ * state.
  */
 
 import type { ReactNode } from 'react';
 
-import { BulkActions } from './BulkActions';
 import { useOptionalReviewContext } from './review-context';
 import { openTranscribeDialog } from './TranscribeHost';
 import type { UseReviewResult } from './use-review';
@@ -24,24 +23,15 @@ interface RoundSectionsProps {
 }
 
 /**
- * Bulk and transcription panels above the actions.
+ * Transcription panel above the actions.
  *
- * Both remain available without a review round.
+ * Remains available without a review round.
  *
  * @param props - Review state.
- * @returns The stacked panels.
+ * @returns The transcription strip.
  */
 function RoundSections({ review }: RoundSectionsProps): ReactNode {
-  return (
-    <>
-      <BulkActions
-        threads={review.threads}
-        rounds={review.rounds}
-        onDecide={review.stageDecision}
-      />
-      <TranscribeStrip review={review} />
-    </>
-  );
+  return <TranscribeStrip review={review} />;
 }
 
 /**
@@ -71,7 +61,7 @@ function TranscribeStrip({ review }: { review: UseReviewResult }): ReactNode {
 }
 
 /**
- * Bar above the review thread list with the bulk and transcription controls.
+ * Bar above the review thread list with the transcription control.
  *
  * @returns The bar, or null when no ReviewProvider is mounted.
  */
