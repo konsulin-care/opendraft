@@ -73,12 +73,15 @@ function guardFor(
 }
 
 /**
- * Install the guard while the host is mounted.
+ * Install the guard while the host is mounted, or clear it with null.
  *
- * @param guard - Guard to register.
+ * The guard exists only while a transcription source is staged, so every other
+ * mode change keeps applying synchronously.
+ *
+ * @param guard - Guard to register, or null while no source is staged.
  * @returns Nothing.
  */
-function useModeGuard(guard: ModeGuard): void {
+function useModeGuard(guard: ModeGuard | null): void {
   useEffect(() => {
     registerModeGuard(guard);
     return () => registerModeGuard(null);
@@ -118,7 +121,7 @@ export function TranscribeHost(): ReactNode {
   snapshot.current = { review, mode };
   const guard = useMemo(() => guardFor(snapshot, setErrors), [snapshot, setErrors]);
   const open = useCallback((): void => setManualOpen(true), []);
-  useModeGuard(guard);
+  useModeGuard(from !== undefined ? guard : null);
   useOpener(open);
 
   return (
