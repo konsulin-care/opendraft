@@ -51,14 +51,17 @@ function openPopover(): void {
 }
 
 describe('FilterPopover badge', () => {
-  it('shows the active option count on the filter button', () => {
+  it('shows the funnel icon and active option count on the filter button', () => {
     renderPopover(filter({ status: ['open'], kinds: ['suggestion'] }));
 
-    expect(screen.getByTestId('filter-button')).toHaveTextContent('Filter');
+    const button = screen.getByTestId('filter-button');
+    expect(button).toHaveAttribute('aria-label', 'Filter threads');
+    expect(button.querySelector('.lucide-funnel')).not.toBeNull();
+    expect(button).not.toHaveTextContent('Filter');
     expect(screen.getByTestId('filter-count')).toHaveTextContent('2');
 
-    fireEvent.click(screen.getByTestId('filter-button'));
-    expect(screen.getByTestId('filter-button')).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('hides the badge when no option is active', () => {

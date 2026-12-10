@@ -6,6 +6,7 @@
  * with AND, options inside a group with OR.
  */
 
+import { Funnel } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { ThreadKind } from '@opendraft/review';
@@ -40,7 +41,7 @@ const KIND_OPTIONS: readonly { value: ThreadKind; label: string }[] = [
 ];
 
 const BUTTON =
-  'flex items-center gap-1 rounded-md border border-gray-300 bg-white px-2 py-1 text-sm font-medium text-gray-700 hover:bg-gray-100';
+  'flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-1.5 py-1 text-sm font-medium text-gray-700 hover:bg-gray-100';
 const BADGE =
   'rounded-full bg-black px-1.5 py-0.5 text-xs font-medium leading-none text-white';
 const PANEL =
@@ -267,11 +268,13 @@ export function FilterPopover({ value, onChange, options }: FilterPopoverProps) 
       <button
         type="button"
         data-testid="filter-button"
+        aria-label="Filter threads"
+        title="Filter threads"
         aria-expanded={open}
         className={BUTTON}
         onClick={() => setOpen((current) => !current)}
       >
-        <span>Filter</span>
+        <Funnel className="h-4 w-4" aria-hidden="true" />
         {count > 0 ? (
           <span data-testid="filter-count" className={BADGE}>
             {count}
