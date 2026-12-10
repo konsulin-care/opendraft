@@ -17,6 +17,7 @@ import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import { useReviewSidebar } from './review-sidebar-store';
+import { dispatchToView } from '../block-editor/editor-liveness';
 import type { PendingComment } from './review-sidebar-store';
 
 /** Class the pending range carries. */
@@ -113,8 +114,7 @@ export function createPendingHighlightPlugin(range: PendingRange | null = null):
  * @returns Nothing.
  */
 export function setPendingHighlight(view: EditorView, range: PendingRange | null): void {
-  if (view.isDestroyed) return;
-  view.dispatch(view.state.tr.setMeta(pendingHighlightKey, range));
+  dispatchToView(view, view.state.tr.setMeta(pendingHighlightKey, range));
 }
 
 /**

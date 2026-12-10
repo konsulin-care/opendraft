@@ -8,6 +8,8 @@ import { EditorState } from '@milkdown/kit/prose/state';
 import { Schema } from '@milkdown/kit/prose/model';
 import { EditorView } from '@milkdown/kit/prose/view';
 
+import { EditorStatus } from '@milkdown/kit/core';
+import { trackEditorView } from '../block-editor/editor-liveness';
 import {
   createPendingHighlightPlugin,
   getPendingRange,
@@ -69,5 +71,31 @@ describe('pending highlight', () => {
 
     expect(marks(editor)).toHaveLength(0);
     expect(getPendingRange(editor.state)).toBeNull();
+  });
+
+  it('keeps the highlight while the owning editor tears down', () => {
+    const editor = mount();
+    const stub = { status: EditorStatus.Created };
+    trackEditorView(editor, stub);
+    setPendingHighlight(editor, { from: 1, to: 6 });
+
+    // Milkdown removes editorState before it destroys the view.
+    stub.status = EditorStatus.OnDestroy;
+    setPendingHighlight(editor, null);
+
+    expect(editor.isDestroyed).toBe(false);
+    expect(getPendingRange(editor.state)).toEqual({ from: 1, to: 6 });
+    expect(marks(editor)).toHaveLength(1);
+  });
+
+  it('clears the highlight for a live tracked editor', () => {
+    const editor = mount();
+    trackEditorView(editor, { status: EditorStatus.Created });
+    setPendingHighlight(editor, { from: 1, to: 6 });
+
+    setPendingHighlight(editor, null);
+
+    expect(getPendingRange(editor.state)).toBeNull();
+    expect(marks(editor)).toHaveLength(0);
   });
 });

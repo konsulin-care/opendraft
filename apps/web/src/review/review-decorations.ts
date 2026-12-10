@@ -10,6 +10,7 @@ import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
 import { buildThreadCountDecorations } from './margin-counts';
+import { dispatchToView } from '../block-editor/editor-liveness';
 import type { ParagraphThreadCount } from './margin-counts';
 export { THREAD_COUNT_CLASS } from './margin-counts';
 export type { ParagraphThreadCount } from './margin-counts';
@@ -278,8 +279,7 @@ export function createReviewPlugin(
 }
 /** Dispatch a review meta transaction without touching document or history. */
 function dispatchMeta(view: EditorView, meta: ReviewMeta): void {
-  if (view.isDestroyed) return;
-  view.dispatch(view.state.tr.setMeta(reviewPluginKey, meta));
+  dispatchToView(view, view.state.tr.setMeta(reviewPluginKey, meta));
 }
 /** Replace the review decorations on an editor view. */
 export function setReviewRanges(view: EditorView, ranges: ReviewRange[]): void {
