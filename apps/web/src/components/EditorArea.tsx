@@ -11,6 +11,7 @@ import type { SaveStatus } from './AppHeader';
 import { FolderNotice } from './FolderNotice';
 import { ManuscriptOverview } from './ManuscriptOverview';
 import { ManuscriptView } from './ManuscriptView';
+import { EditorErrorBoundary } from './EditorErrorBoundary';
 import { folderView } from '../project/folder-view';
 
 /** Source-only editor chunk, loaded on demand for file paths. */
@@ -165,5 +166,11 @@ function editorBody(
 export function EditorArea(props: EditorAreaProps) {
   const identity = useReviewIdentity({ source: props.source, session: props.session ?? null });
   const reviewer = reviewerOf(props.session);
-  return <main style={{ flex: 1, overflow: 'hidden' }}>{editorBody(props, identity, reviewer)}</main>;
+  return (
+    <main style={{ flex: 1, overflow: 'hidden' }}>
+      <EditorErrorBoundary resetKey={props.activePath}>
+        {editorBody(props, identity, reviewer)}
+      </EditorErrorBoundary>
+    </main>
+  );
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import type { ProjectSourceGitHub } from '@opendraft/workspace';
@@ -29,7 +29,7 @@ const SESSION: BffSession = {
   expiresAt: '2030-01-01T00:00:00Z',
 };
 
-const captured = vi.hoisted(() => ({ view: null as ManuscriptViewProps | null }));
+const captured = vi.hoisted(() => ({ view: null as ManuscriptViewProps | null, boom: false }));
 
 vi.mock('./ManuscriptEditor', () => ({
   ManuscriptEditor: ({ defaultValue, path }: { defaultValue: string; path: string }) => (
@@ -42,6 +42,7 @@ vi.mock('./ManuscriptEditor', () => ({
 vi.mock('./ManuscriptView', () => ({
   ManuscriptView: (props: ManuscriptViewProps) => {
     captured.view = props;
+    if (captured.boom) throw new Error('block editor exploded');
     return <div data-testid="manuscript-view">{props.dir}</div>;
   },
 }));
@@ -167,5 +168,37 @@ describe('EditorArea review wiring', () => {
       window.localStorage.getItem('review-draft:project-1:manuscripts/paper'),
     ).toBe('{"items":[]}');
     expect(await workspace.listAll()).toEqual([]);
+  });
+});
+
+describe('EditorArea error boundary', () => {
+  afterEach(() => {
+    captured.boom = false;
+    vi.restoreAllMocks();
+  });
+
+  it('renders the notice instead of a blank region when the body throws', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    captured.boom = true;
+
+    renderDir();
+
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.queryByTestId('manuscript-view')).toBeNull();
+  });
+
+  it('renders the body again when the active path changes', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    captured.boom = true;
+    const { rerender } = render(
+      <EditorArea {...props({ activePath: 'manuscripts/paper', isDir: true })} />,
+    );
+    expect(screen.getByRole('alert')).toBeTruthy();
+
+    captured.boom = false;
+    rerender(<EditorArea {...props({ activePath: 'manuscripts/other', isDir: true })} />);
+
+    expect(screen.getByTestId('manuscript-view').textContent).toBe('manuscripts/other');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
