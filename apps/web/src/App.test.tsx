@@ -16,7 +16,12 @@ async function resetProjects(): Promise<void> {
   for (const record of await projectRegistry.list()) await projectRegistry.remove(record.id);
 }
 beforeEach(resetProjects);
-afterEach(resetProjects);
+// Let in-flight boot work (activate/touch) settle before the projects are
+// removed, so a stale registry write cannot surface as an unhandled rejection.
+afterEach(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await resetProjects();
+});
 function isSelected(el: HTMLElement): boolean { return el.getAttribute('aria-selected') === 'true'; }
 async function boot(): Promise<void> {
   render(<App />);
