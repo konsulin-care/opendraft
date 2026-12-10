@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /**
- * BulkActions tests: staging one decision on every eligible thread and
- * reporting the suggestions skipped by an overlapping bulk accept.
+ * BulkActions tests: the thin row, the inline confirm step and reporting the
+ * suggestions skipped by an overlapping bulk accept.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
-import type { ReviewRound, Thread } from '@opendraft/review';
+import type { Thread } from '@opendraft/review';
 
 import { BulkActions } from './BulkActions';
 
@@ -34,63 +34,31 @@ function thread(id: string, overrides: Partial<Thread> = {}): Thread {
   };
 }
 
-/**
- * Build a review round used by the round filter.
- *
- * @returns A round spanning the first day of 2026.
- */
-function round(): ReviewRound {
-  return {
-    index: 1,
-    path: 'manuscripts/x/_review/20260101-000000-zara.yml',
-    author: 'zara',
-    base: BASE,
-    start: '20260101-000000',
-    end: '20260102-000000',
-    reviewers: [],
-    sessions: [],
-    verdicts: {},
-    awaiting: [],
-    overdue: false,
-  };
-}
-
-describe('BulkActions staging', () => {
-  it('stages the chosen decision on every target thread through stageDecision', async () => {
-    const stageDecision = vi.fn();
+describe('BulkActions row', () => {
+  it('shows the shown count and no reviewer, block or round selects', () => {
     render(
       <BulkActions
-        threads={[
-          thread('sari-1'),
-          thread('sari-2', { file: 'blocks/_body.qmd' }),
-          thread('sari-3', { state: 'resolved' }),
-        ]}
-        onDecide={stageDecision}
-        viewer="budi"
-        canPush
+        threads={[thread('sari-1'), thread('sari-2'), thread('sari-3')]}
+        onDecide={vi.fn()}
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve all' }));
-
-    await waitFor(() => {
-      expect(stageDecision).toHaveBeenCalledWith('sari-1', 'resolved');
-      expect(stageDecision).toHaveBeenCalledWith('sari-2', 'resolved');
-    });
-    expect(stageDecision).toHaveBeenCalledTimes(2);
-    expect(stageDecision).not.toHaveBeenCalledWith('sari-3', 'resolved');
+    expect(screen.getByTestId('bulk-actions')).toHaveTextContent('3 shown');
+    expect(screen.queryByLabelText('Reviewer')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Block')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Round')).not.toBeInTheDocument();
   });
 });
 
-describe('BulkActions filtering', () => {
-  it('restricts the targets to the selected reviewer and block', async () => {
+describe('BulkActions confirm', () => {
+  it('names the eligible count and only stages after confirming', async () => {
     const stageDecision = vi.fn();
     render(
       <BulkActions
         threads={[
-          thread('sari-1'),
-          thread('sari-2', { file: 'blocks/_body.qmd' }),
-          thread('budi-1', { author: 'budi' }),
+          thread('sari-1', { kind: 'suggestion' }),
+          thread('sari-2', { kind: 'suggestion', file: 'blocks/_body.qmd' }),
+          thread('sari-3', { kind: 'suggestion', state: 'resolved' }),
         ]}
         onDecide={stageDecision}
         viewer="budi"
@@ -98,23 +66,29 @@ describe('BulkActions filtering', () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText('Reviewer'), {
-      target: { value: 'sari' },
-    });
-    fireEvent.change(screen.getByLabelText('Block'), {
-      target: { value: 'blocks/_body.qmd' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject all' }));
+    expect(screen.getByText(/Reject all/)).toHaveTextContent(
+      'Reject all 2 of 3?',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(stageDecision).not.toHaveBeenCalled();
+    expect(screen.queryByText('Reject all 2 of 3?')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reject all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 
     await waitFor(() => {
-      expect(stageDecision).toHaveBeenCalledTimes(1);
+      expect(stageDecision).toHaveBeenCalledWith('sari-1', 'rejected');
+      expect(stageDecision).toHaveBeenCalledWith('sari-2', 'rejected');
     });
-    expect(stageDecision).toHaveBeenCalledWith('sari-2', 'resolved');
+    expect(stageDecision).toHaveBeenCalledTimes(2);
+    expect(stageDecision).not.toHaveBeenCalledWith('sari-3', 'rejected');
   });
 });
 
 describe('BulkActions skipped suggestions', () => {
-  it('shows the number of skipped overlapping suggestions after a bulk accept', async () => {
+  it('reports the number of skipped overlapping suggestions after a confirmed accept', async () => {
     const stageDecision = vi.fn();
     render(
       <BulkActions
@@ -123,7 +97,6 @@ describe('BulkActions skipped suggestions', () => {
           thread('sari-2', { kind: 'suggestion', start: 3, end: 8 }),
           thread('sari-3', { kind: 'suggestion', start: 10, end: 12 }),
         ]}
-        rounds={[round()]}
         onDecide={stageDecision}
         viewer="budi"
         canPush
@@ -131,13 +104,17 @@ describe('BulkActions skipped suggestions', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Accept all' }));
+    expect(screen.getByText(/Accept all/)).toHaveTextContent(
+      'Accept all 2 of 3?',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 
     await waitFor(() => {
       expect(stageDecision).toHaveBeenCalledWith('sari-1', 'accepted');
       expect(stageDecision).toHaveBeenCalledWith('sari-3', 'accepted');
     });
     expect(stageDecision).not.toHaveBeenCalledWith('sari-2', 'accepted');
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(await screen.findByRole('status')).toHaveTextContent(
       'Skipped 1 overlapping suggestion',
     );
   });
