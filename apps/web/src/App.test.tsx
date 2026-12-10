@@ -118,8 +118,10 @@ async function expectManuscriptRenameMovesFiles(): Promise<void> {
       expect(listing).toContain('manuscripts/my-thesis/');
       expect(listing).not.toContain('manuscripts/untitled-project/');
     }, { timeout: 5000 });
-    expect(await projectRegistry.getLastPath(id)).toMatch(/^manuscripts\/my-thesis\//);
-    expect(await ws.readFile('opendraft.yml')).toContain('manuscripts/my-thesis');
+    await waitFor(async () => {
+      expect(await projectRegistry.getLastPath(id)).toMatch(/^manuscripts\/my-thesis\//);
+      expect(await ws.readFile('opendraft.yml')).toContain('manuscripts/my-thesis');
+    }, { timeout: QUERY_TIMEOUT });
     await waitFor(() => expect(within(drawer).getByRole('treeitem', { name: 'my-thesis' })).toBeDefined(), { timeout: QUERY_TIMEOUT });
   } finally {
     workspaceManager.release(id);
