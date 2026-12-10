@@ -105,7 +105,7 @@ function groupLabels(): string[] {
   return [...document.querySelectorAll('[data-testid="thread-group-label"]')].map((node) => node.textContent ?? '');
 }
 const REVIEWER = { login: 'octocat', id: 583231, name: 'The Octocat' };
-const AVATAR_SRC = 'https://avatars.githubusercontent.com/u/583231?s=24';
+const AVATAR_SRC = 'https://avatars.githubusercontent.com/u/583231?s=20';
 const PROFILE_DIR = 'manuscripts/profile';
 const PROFILE_INTRO = '# Introduction\n\nHello world.\n';
 const PROFILE_ARTICLE = [

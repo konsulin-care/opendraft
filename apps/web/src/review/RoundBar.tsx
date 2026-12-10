@@ -14,7 +14,7 @@ import type { UseReviewResult } from './use-review';
 
 const BAR = 'flex flex-col gap-2';
 const STRIP =
-  'w-full rounded-md bg-amber-50 px-3 py-1.5 text-left text-xs font-medium text-amber-900 hover:bg-amber-100';
+  'w-full rounded-md bg-amber-100 px-3 py-1.5 text-left text-xs font-medium text-amber-800 hover:bg-amber-500/20';
 
 /** Props for {@link RoundSections}. */
 interface RoundSectionsProps {
