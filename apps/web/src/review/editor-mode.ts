@@ -11,7 +11,45 @@
 import { useSyncExternalStore } from 'react';
 
 /** Review mode of the current surface. */
-export type EditorMode = 'editing' | 'suggesting' | 'commenting' | 'reading';
+export type EditorMode = 'editing' | 'suggesting' | 'transcribing' | 'commenting' | 'reading';
+
+/** Modes a writer can pick in a mode selector, in display order. */
+export const WRITE_MODES: readonly EditorMode[] = ['editing', 'suggesting', 'transcribing'];
+
+/** Display label of every mode. */
+const MODE_LABELS: Record<EditorMode, string> = {
+  editing: 'Editing',
+  suggesting: 'Suggesting',
+  transcribing: 'Transcribing',
+  commenting: 'Commenting',
+  reading: 'Reading',
+};
+
+/**
+ * Label a mode for a selector or chip.
+ *
+ * @param mode - Mode to label.
+ * @returns The human-readable label.
+ */
+export function modeLabel(mode: EditorMode): string {
+  return MODE_LABELS[mode];
+}
+
+/**
+ * Whether a mode records the writer's edits as review suggestions.
+ *
+ * Transcribing records someone else's feedback, so it tracks changes exactly
+ * like suggesting does.
+ *
+ * @param mode - Mode to test.
+ * @returns `true` when edits become suggestions.
+ */
+export function isSuggestionMode(mode: EditorMode): boolean {
+  return mode === 'suggesting' || mode === 'transcribing';
+}
+
+/** Gate run before a mode change; resolving `false` aborts the change. */
+export type ModeGuard = (next: EditorMode) => Promise<boolean>;
 
 /** Surface that asks for its default mode. */
 export interface DefaultModeOptions {
@@ -25,8 +63,10 @@ export interface DefaultModeOptions {
 export interface EditorModeState {
   /** Current mode shared by every subscriber. */
   mode: EditorMode;
-  /** Replace the mode. */
+  /** Replace the mode, bypassing the guard. Kept for internal and test use. */
   setMode: (mode: EditorMode) => void;
+  /** Replace the mode after the registered guard allows it. */
+  requestMode: (mode: EditorMode) => Promise<void>;
   /** Flip between editing and suggesting. */
   toggleMode: () => void;
   /** Whether review highlights and bubbles are visible. */
@@ -44,6 +84,7 @@ export interface EditorModeState {
 let currentMode: EditorMode = 'editing';
 let currentShowComments = true;
 let currentDiffBase: Map<string, string> | null = null;
+let modeGuard: ModeGuard | null = null;
 
 const listeners = new Set<() => void>();
 
@@ -129,14 +170,47 @@ export function setEditorMode(mode: EditorMode): void {
 }
 
 /**
- * Flip between editing and suggesting.
+ * Install the guard that runs before every requested mode change.
  *
- * Commenting is read-only, so toggling from it falls back to suggesting.
+ * The review surface registers a guard that commits staged work before the
+ * writer leaves a mode such as transcribing.
+ *
+ * @param guard - Guard to install, or null to change modes unguarded.
+ * @returns Nothing.
+ */
+export function registerModeGuard(guard: ModeGuard | null): void {
+  modeGuard = guard;
+}
+
+/**
+ * Change the shared mode after asking the registered guard.
+ *
+ * Without a guard the change applies synchronously, so callers that never
+ * register one keep their immediate behaviour.
+ *
+ * @param mode - Mode to switch to.
+ * @returns Resolves once the mode change was applied or refused.
+ */
+export async function requestMode(mode: EditorMode): Promise<void> {
+  if (modeGuard === null) {
+    setEditorMode(mode);
+    return;
+  }
+  if (await modeGuard(mode)) {
+    setEditorMode(mode);
+  }
+}
+
+/**
+ * Flip between editing and suggesting through the mode guard.
+ *
+ * Any other mode, transcribing included, toggles back to editing so the
+ * writer never lands in a read-only mode by accident.
  *
  * @returns Nothing.
  */
 export function toggleEditorMode(): void {
-  setEditorMode(currentMode === 'editing' ? 'suggesting' : 'editing');
+  void requestMode(currentMode === 'editing' ? 'suggesting' : 'editing');
 }
 
 /**
@@ -209,6 +283,7 @@ export function useEditorMode(): EditorModeState {
   return {
     mode,
     setMode: setEditorMode,
+    requestMode,
     toggleMode: toggleEditorMode,
     showComments,
     setShowComments: setEditorShowComments,

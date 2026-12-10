@@ -1,12 +1,15 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearDiffBase,
   defaultMode,
   enterReaderMode,
+  registerModeGuard,
+  requestMode,
   setEditorMode,
   setEditorShowComments,
+  toggleEditorMode,
   useEditorMode,
 } from './editor-mode';
 
@@ -90,6 +93,72 @@ describe('useEditorMode', () => {
 
     expect(first.result.current.showComments).toBe(false);
     expect(second.result.current.showComments).toBe(false);
+  });
+});
+
+describe('mode guard', () => {
+  beforeEach(() => {
+    registerModeGuard(null);
+    setEditorMode('editing');
+  });
+
+  it('applies the new mode only after the registered guard resolves true', async () => {
+    const { result } = renderHook(() => useEditorMode());
+    let release: (value: boolean) => void = () => undefined;
+    const guard = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    );
+    registerModeGuard(guard);
+
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.requestMode('transcribing');
+    });
+
+    expect(guard).toHaveBeenCalledWith('transcribing');
+    expect(result.current.mode).toBe('editing');
+
+    act(() => release(true));
+    await act(async () => {
+      await pending;
+    });
+
+    expect(result.current.mode).toBe('transcribing');
+  });
+
+  it('keeps the current mode when the guard resolves false', async () => {
+    const { result } = renderHook(() => useEditorMode());
+    registerModeGuard(async () => false);
+
+    await act(async () => {
+      await result.current.requestMode('transcribing');
+    });
+
+    expect(result.current.mode).toBe('editing');
+  });
+});
+
+describe('mode request without a guard', () => {
+  beforeEach(() => {
+    registerModeGuard(null);
+    setEditorMode('editing');
+  });
+
+  it('applies immediately when no guard is registered', async () => {
+    const { result } = renderHook(() => useEditorMode());
+
+    await act(async () => {
+      await requestMode('transcribing');
+    });
+    expect(result.current.mode).toBe('transcribing');
+
+    act(() => {
+      toggleEditorMode();
+    });
+    expect(result.current.mode).toBe('editing');
   });
 });
 
