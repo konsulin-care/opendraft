@@ -156,6 +156,11 @@ export interface AuthorAvatarProps {
   author: string;
   /** Session of the signed-in viewer, or null when anonymous. */
   session: ReviewerSession | null;
+  /**
+   * Transcribed source name. When set it is the label and no image URL is
+   * derived, so a non-GitHub name never resolves to a GitHub avatar.
+   */
+  name?: string;
   /** Optional extra classes for the outer wrapper. */
   className?: string;
   /** Edge length of the avatar in pixels. */
@@ -174,11 +179,13 @@ export interface AuthorAvatarProps {
 export function AuthorAvatar({
   author,
   session,
+  name,
   className,
   size = DEFAULT_AVATAR_SIZE,
 }: AuthorAvatarProps) {
-  const label = authorLabel(author, session);
-  const url = authorAvatarUrl(author, session, size);
+  const transcribed = name !== undefined && name.trim() !== '';
+  const label = transcribed ? name : authorLabel(author, session);
+  const url = transcribed ? null : authorAvatarUrl(author, session, size);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const showImage = url !== null && failedUrl !== url;
   const dimension = { width: size, height: size };

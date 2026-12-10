@@ -71,6 +71,7 @@ function CompactRow(props: {
 }) {
   const { thread, reviewer, onFocus } = props;
   const style = threadStateStyle(thread.state);
+  const from = thread.from;
   return (
     <button
       type="button"
@@ -80,9 +81,13 @@ function CompactRow(props: {
     >
       <span className={ROW_CONTENT}>
         <span className={ROW_HEADER}>
-          <AuthorAvatar author={thread.author} session={reviewer} size={24} />
+          {from !== undefined ? (
+            <AuthorAvatar author={thread.author} session={reviewer} name={from} size={24} />
+          ) : (
+            <AuthorAvatar author={thread.author} session={reviewer} size={24} />
+          )}
           <span data-testid="thread-author" className={`${ROW_AUTHOR} ${style.text}`}>
-            {authorLabel(thread.author, reviewer)}
+            {from ?? authorLabel(thread.author, reviewer)}
           </span>
         </span>
         <span data-testid="thread-excerpt" className={`${ROW_EXCERPT} ${style.excerpt}`}>

@@ -104,6 +104,13 @@ describe('AuthorAvatar', () => {
     expect(screen.getByTestId(AVATAR_INITIALS_TEST_ID)).toHaveTextContent('A');
   });
 
+  it('renders transcribed initials without an image when a name is given', () => {
+    render(<AuthorAvatar author={LOCAL_HANDLE} session={SESSION} name="Abua Kim" />);
+
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.getByTestId(AVATAR_INITIALS_TEST_ID)).toHaveTextContent('AK');
+  });
+
   it('falls back to an initials circle when the image fails to load', () => {
     render(<AuthorAvatar author="octocat" session={SESSION} />);
 
