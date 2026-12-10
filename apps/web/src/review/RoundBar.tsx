@@ -63,12 +63,15 @@ function TranscribeStrip({ review }: { review: UseReviewResult }): ReactNode {
 /**
  * Bar above the review thread list with the transcription control.
  *
- * @returns The bar, or null when no ReviewProvider is mounted.
+ * Hosts only the transcribe strip, so the bar renders nothing and adds no gap
+ * while no transcription source is staged.
+ *
+ * @returns The bar, or null when no source is staged or no ReviewProvider is mounted.
  */
 export function RoundBar(): ReactNode {
   const review = useOptionalReviewContext();
 
-  if (review === null) return null;
+  if (review === null || review.sessionMeta.from === undefined) return null;
 
   return (
     <div data-testid="round-bar" className={BAR}>

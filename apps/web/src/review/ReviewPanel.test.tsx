@@ -97,8 +97,8 @@ describe('ReviewPanel read-only decisions', () => {
   });
 });
 describe('ReviewPanel round bar', () => {
-  it('renders the round bar for an editor', async () => {
-    await renderPanelInProvider(false); expect(screen.getByTestId('round-bar')).toBeInTheDocument();
+  it('renders no round bar for an editor without a staged transcription source', async () => {
+    await renderPanelInProvider(false); expect(screen.queryByTestId('round-bar')).toBeNull();
   });
   it('hides the round bar on a read-only surface', async () => {
     await renderPanelInProvider(true); expect(screen.queryByTestId('round-bar')).toBeNull();

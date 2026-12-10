@@ -292,9 +292,9 @@ describe('ManuscriptView transcribing mode', () => {
   });
 });
 describe('ManuscriptView editor save and round bars', () => {
-  it('keeps the round bar and the save bar on the editor surface', async () => {
+  it('keeps the save bar and no round bar without transcription on the editor surface', async () => {
     await renderReviewed('budi', { readOnly: false }); await openReviewPanel();
-    expect(await screen.findByTestId('round-bar')).toBeInTheDocument();
     expect(screen.getByTestId('review-save-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('round-bar')).toBeNull();
   });
 });

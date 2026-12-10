@@ -111,12 +111,20 @@ describe('RoundBar review actions', () => {
 });
 
 describe('RoundBar transcribing attribution', () => {
+  it('renders nothing when no transcription source is staged', () => {
+    renderBar('/octocat/draft/pull/12', round());
+
+    expect(screen.queryByTestId('round-bar')).toBeNull();
+    expect(screen.queryByTestId('transcribe-strip')).toBeNull();
+  });
+
   it('shows a slim strip naming the staged source without change or stop actions', () => {
     window.history.pushState({}, '', '/octocat/draft/pull/12');
     contextState.value = transcribingState('Abua');
     render(<RoundBar />);
 
-    const strip = screen.getByTestId('transcribe-strip');
+    const bar = screen.getByTestId('round-bar');
+    const strip = within(bar).getByTestId('transcribe-strip');
     expect(strip).toHaveTextContent('Transcribing feedback from Abua');
     expect(within(strip).queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
     expect(within(strip).queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
