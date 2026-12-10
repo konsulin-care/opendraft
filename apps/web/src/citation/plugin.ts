@@ -17,6 +17,7 @@ import { CitationDropdown } from "./dropdown";
 import { appendReference } from "./file-write";
 import { buildCitekeyDecorations } from "./citekey-decoration";
 import { handleClickEvent, handleMouseOver, handleMouseOut, handlePointerDown, hideTooltip } from "./citekey-interactions";
+import { dispatchToView } from "../block-editor/editor-liveness";
 
 /** PluginKey for the citation plugin. */
 export const citationPluginKey = new PluginKey("citation");
@@ -93,8 +94,7 @@ function createState(onStateChange?: (state: CitationState) => void) {
 /** Create dispatch function for citation actions. */
 function createDispatch(view: EditorView) {
   return (action: CitationAction) => {
-    const tr = view.state.tr.setMeta(citationPluginKey, action);
-    view.dispatch(tr);
+    dispatchToView(view, view.state.tr.setMeta(citationPluginKey, action));
   };
 }
 
@@ -189,8 +189,13 @@ function createView(
         window.removeEventListener("keydown", globalKeyHandler, { capture: true });
         domHandlers.destroy();
         provider.destroy();
-        root.unmount();
-        hideTooltip();
+        // Unmount the React roots outside ProseMirror's plugin-view teardown:
+        // a nested root unmount flushes pending app effects synchronously, and
+        // those effects must not dispatch into an editor without editorState.
+        setTimeout(() => {
+          root.unmount();
+          hideTooltip();
+        }, 0);
         citekeyMap.clear();
       },
     };
