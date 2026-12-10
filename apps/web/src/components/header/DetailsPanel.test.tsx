@@ -194,6 +194,37 @@ describe('DetailsPanel mode row', () => {
       'true',
     );
   });
+});
+
+describe('DetailsPanel transcribing mode', () => {
+  afterEach(() => {
+    setEditorMode('editing');
+    setEditorShowComments(true);
+  });
+
+  it('renders Transcribing and selects it when it is the active mode', () => {
+    const probe = renderHook(() => useEditorMode());
+    renderPanel();
+
+    const group = within(panel()).getByRole('group', { name: 'Mode' });
+    const transcribing = within(group).getByRole('button', { name: 'Transcribing' });
+    expect(transcribing).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(transcribing);
+
+    expect(probe.result.current.mode).toBe('transcribing');
+    expect(within(group).getByRole('button', { name: 'Transcribing' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+});
+
+describe('DetailsPanel comments switch', () => {
+  afterEach(() => {
+    setEditorMode('editing');
+    setEditorShowComments(true);
+  });
 
   it('updates the shared store through the Show comments switch', () => {
     const probe = renderHook(() => useEditorMode());

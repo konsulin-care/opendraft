@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 import type { ProjectSource } from '@opendraft/workspace';
 import type { HeaderStatus } from '../../hooks/draft-header-status';
-import { useEditorMode } from '../../review/editor-mode';
+import { modeLabel, useEditorMode, WRITE_MODES } from '../../review/editor-mode';
 import type { EditorMode } from '../../review/editor-mode';
 import type { SaveStatus } from '../AppHeader';
 import { Surface } from '../surface/Surface';
@@ -34,20 +34,21 @@ export interface DetailsPanelProps {
 }
 
 /** Modes offered by the segmented switch, in display order. */
-const MODE_OPTIONS: ReadonlyArray<{ mode: EditorMode; label: string }> = [
-  { mode: 'editing', label: 'Editing' },
-  { mode: 'suggesting', label: 'Suggesting' },
-];
+const MODE_OPTIONS: ReadonlyArray<{ mode: EditorMode; label: string }> = WRITE_MODES.map((mode) => ({
+  mode,
+  label: modeLabel(mode),
+}));
 
 /**
- * Segmented Editing | Suggesting switch bound to the shared mode store.
+ * Segmented Editing | Suggesting | Transcribing switch bound to the shared
+ * mode store.
  *
- * Commenting (a read-only reader mode) leaves both segments unpressed.
+ * Commenting (a read-only reader mode) leaves every segment unpressed.
  *
  * @returns The segmented switch markup.
  */
 function ModeSwitch() {
-  const { mode, setMode } = useEditorMode();
+  const { mode, requestMode } = useEditorMode();
 
   return (
     <div
@@ -60,7 +61,7 @@ function ModeSwitch() {
           key={option.mode}
           type="button"
           aria-pressed={mode === option.mode}
-          onClick={() => setMode(option.mode)}
+          onClick={() => void requestMode(option.mode)}
           className={`rounded-full px-2 py-0.5 text-xs font-medium ${
             mode === option.mode ? 'bg-green-700 text-white' : 'text-gray-600'
           }`}

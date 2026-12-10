@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { Check, ChevronDown, MessageSquareDiff, PencilLine } from 'lucide-react';
 import type { HeaderStatus } from '../../hooks/draft-header-status';
-import { useEditorMode } from '../../review/editor-mode';
+import { isSuggestionMode, modeLabel, useEditorMode, WRITE_MODES } from '../../review/editor-mode';
 import type { EditorMode } from '../../review/editor-mode';
 import type { SaveStatus } from '../AppHeader';
 
@@ -32,16 +32,6 @@ const MENU =
 
 const MENU_ITEM =
   'flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-100';
-
-/**
- * Pick the chip label for the current review mode.
- *
- * @param mode - Shared review mode.
- * @returns `Suggesting` for suggesting mode, `Editing` otherwise.
- */
-function modeLabel(mode: EditorMode): string {
-  return mode === 'suggesting' ? 'Suggesting' : 'Editing';
-}
 
 /**
  * Close the menu on an outside pointer press or an Escape key.
@@ -210,7 +200,7 @@ interface ChipMenuProps {
 }
 
 /**
- * Render the chip menu: both modes, the Show comments switch and the status.
+ * Render the chip menu: the write modes, the Show comments switch and the status.
  *
  * @param props - See {@link ChipMenuProps}.
  * @returns The menu surface.
@@ -218,7 +208,7 @@ interface ChipMenuProps {
 function ChipMenu({ mode, showComments, status, onSelectMode, onToggleComments }: ChipMenuProps) {
   return (
     <div role="menu" className={MENU}>
-      {(['editing', 'suggesting'] as const).map((item) => (
+      {WRITE_MODES.map((item) => (
         <ModeItem key={item} item={item} current={mode} onSelect={onSelectMode} />
       ))}
       <CommentsSwitch checked={showComments} onToggle={onToggleComments} />
@@ -244,10 +234,10 @@ function ChipMenu({ mode, showComments, status, onSelectMode, onToggleComments }
  * @returns The mode chip and its optional menu.
  */
 export function DraftStateChip({ status, saveStatus }: DraftStateChipProps) {
-  const { mode, setMode, showComments, setShowComments } = useEditorMode();
+  const { mode, requestMode, showComments, setShowComments } = useEditorMode();
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const suggesting = mode === 'suggesting';
+  const suggesting = isSuggestionMode(mode);
   const label = modeLabel(mode);
   const close = (): void => setOpen(false);
   useMenuDismiss(open, close, wrapperRef);
@@ -269,7 +259,7 @@ export function DraftStateChip({ status, saveStatus }: DraftStateChipProps) {
           showComments={showComments}
           status={status}
           onSelectMode={(item) => {
-            setMode(item);
+            void requestMode(item);
             setOpen(false);
           }}
           onToggleComments={() => setShowComments(!showComments)}
