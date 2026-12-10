@@ -12,7 +12,8 @@ import { summarizeThread } from './thread-summary';
 import { threadStateStyle } from './thread-state-style';
 import type { PanelRow } from './review-panel-rows';
 import { useReviewPanelModel } from './use-review-panel-model';
-import type { ThreadFilter, ViewThread } from './thread-view';
+import type { ThreadFilterSet } from './thread-filter';
+import type { ViewThread } from './thread-view';
 
 export interface ReviewPanelProps {
   threads: readonly ViewThread[];
@@ -22,7 +23,7 @@ export interface ReviewPanelProps {
   canPush: boolean;
   blockOrder: readonly string[];
   projectKey?: string;
-  filter?: ThreadFilter;
+  filter?: ThreadFilterSet;
   focusedThreadId?: string | null;
   onSelect?: (threadId: string, file?: string) => void;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
@@ -180,7 +181,7 @@ function PanelList({ model, me, reviewer, canPush, onSelect, onDecide }: ListPro
 }
 export function ReviewPanel(props: ReviewPanelProps) {
   const { threads, me, reviewer = null, canPush, blockOrder, projectKey, onDecide, viewportHeight } = props;
-  const { focusedThreadId, onSelect, filter: initialFilter = 'open' } = props;
+  const { focusedThreadId, onSelect, filter: initialFilter } = props;
   const review = useOptionalReviewContext();
   const readOnly = review?.readOnly === true;
   const model = useReviewPanelModel({
@@ -191,7 +192,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
     <section className="flex min-h-0 flex-1 flex-col gap-2" aria-label="Review threads">
       {!readOnly && <RoundBar />}
       <ReviewPanelControls filter={model.filter} onFilterChange={model.setFilter}
-        query={model.query} onQueryChange={model.setQuery} />
+        query={model.query} onQueryChange={model.setQuery} options={model.filterOptions} />
       <p data-testid="review-progress" className={PROGRESS}>
         {model.view.counts.open} of {model.view.counts.total} open</p>
       <PanelList model={model} me={me} reviewer={reviewer} canPush={canPush}

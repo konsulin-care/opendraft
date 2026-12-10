@@ -9,12 +9,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReviewDecision } from '@opendraft/review';
 
 import { useBlockCollapseByFile } from '../block-editor/use-collapse-state';
+import { useOptionalReviewContext } from './review-context';
+import { filterOptions } from './filter-options';
+import { usePersistedFilter } from './review-filter-store';
 import {
   buildPanelRows, decider, rowIndexOfThread, usePanelFocus, usePanelVirtualizer,
 } from './review-panel-rows';
+import { DEFAULT_FILTER, threadMatchesFilter } from './thread-filter';
+import type { ThreadFilterSet } from './thread-filter';
 import { matchesThreadQuery } from './thread-search';
 import { buildThreadView, GENERAL_GROUP } from './thread-view';
-import type { ThreadFilter, ViewThread } from './thread-view';
+import type { ViewThread } from './thread-view';
 
 /** Options of {@link useReviewPanelModel}. */
 export interface ReviewPanelModelOptions {
@@ -23,7 +28,7 @@ export interface ReviewPanelModelOptions {
   canPush: boolean;
   blockOrder: readonly string[];
   projectKey?: string;
-  initialFilter: ThreadFilter;
+  initialFilter?: ThreadFilterSet;
   focusedThreadId?: string | null;
   onDecide?: (threadId: string, decision: ReviewDecision) => void;
   /** Disable decisions while the sidebar is shown read-only. */
@@ -99,15 +104,25 @@ function usePanelCollapse(projectKey?: string) {
  * @returns Filter, rows, virtualizer, focus and collapse controls.
  */
 export function useReviewPanelModel(opts: ReviewPanelModelOptions) {
-  const [filter, setFilter] = useState<ThreadFilter>(opts.initialFilter);
+  const rounds = useOptionalReviewContext()?.rounds ?? [];
+  const [filter, setFilter] = usePersistedFilter(opts.projectKey, opts.initialFilter ?? DEFAULT_FILTER);
   const [query, setQuery] = useState('');
+  const options = useMemo(
+    () => filterOptions(opts.threads, opts.blockOrder, rounds),
+    [opts.threads, opts.blockOrder, rounds],
+  );
   const searched = useMemo(
     () => opts.threads.filter((entry) => matchesThreadQuery(entry, query)),
     [opts.threads, query],
   );
   const view = useMemo(
-    () => buildThreadView(searched, { filter, me: opts.me, blockOrder: opts.blockOrder }),
-    [searched, filter, opts.me, opts.blockOrder],
+    () =>
+      buildThreadView(searched, {
+        match: (thread) => threadMatchesFilter(thread, filter, { me: opts.me, rounds }),
+        me: opts.me,
+        blockOrder: opts.blockOrder,
+      }),
+    [searched, filter, opts.me, opts.blockOrder, rounds],
   );
   const collapse = usePanelCollapse(opts.projectKey);
   const collapsed = useMemo(() => {
@@ -132,7 +147,7 @@ export function useReviewPanelModel(opts: ReviewPanelModelOptions) {
     },
   });
   return {
-    filter, setFilter, query, setQuery, view, rows, v, focus, ref,
+    filter, setFilter, filterOptions: options, query, setQuery, view, rows, v, focus, ref,
     toggleGroup: collapse.toggleGroup,
   };
 }

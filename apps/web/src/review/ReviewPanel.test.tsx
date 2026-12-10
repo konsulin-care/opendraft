@@ -11,6 +11,7 @@ import { ReviewSidebar } from '../components/ReviewSidebar';
 import { createMemoryDraftStorage } from './draft-store';
 import { ReviewPanel } from './ReviewPanel';
 import { ThreadCard } from './ThreadCard';
+import { DEFAULT_FILTER } from './thread-filter';
 import { ReviewProvider, useReviewContext } from './review-context';
 import { openReviewSidebar, resetReviewSidebar } from './review-sidebar-store';
 import type { ViewThread } from './thread-view';
@@ -126,19 +127,21 @@ describe('ReviewPanel rows, filters and search', () => {
     expect(document.querySelector('[data-thread-id="insert"]')).toHaveTextContent('Insert "y"');
     expect(document.querySelector('[data-thread-id="comment"]')).toHaveTextContent('Fix the typo');
   });
-  it('lists only the threads of the pressed filter chip', () => {
+  it('lists only the threads selected in the filter popover', () => {
     renderPanel([thread({ id: 'comment-1', kind: 'comment' }), thread({ id: 'comment-2', kind: 'comment' }), thread({ id: 'suggestion-1', kind: 'suggestion', file: BLOCK_ORDER[0], start: 4 })]);
     expect(renderedIds().sort()).toEqual(['comment-1', 'comment-2', 'suggestion-1']);
-    fireEvent.click(screen.getByRole('button', { name: 'Suggestions' }));
+    fireEvent.click(screen.getByTestId('filter-button'));
+    fireEvent.click(screen.getByTestId('filter-kind-suggestion'));
     expect(renderedIds()).toEqual(['suggestion-1']);
-    fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
-    expect(renderedIds().sort()).toEqual(['comment-1', 'comment-2']);
+    fireEvent.click(screen.getByTestId('filter-kind-suggestion'));
+    expect(renderedIds().sort()).toEqual(['comment-1', 'comment-2', 'suggestion-1']);
   });
-  it('narrows the list to matching threads within the active filter chip', () => {
+  it('narrows the list to matching threads within the active filter set', () => {
     renderPanel([thread({ id: 'comment-1', kind: 'comment', comment: 'Fix the typo' }), thread({ id: 'comment-2', kind: 'comment', comment: 'Great intro' }), thread({ id: 'suggestion-1', kind: 'suggestion', file: BLOCK_ORDER[0], start: 4, replace: 'Fix the typo' })]);
     const search = screen.getByRole('searchbox', { name: 'Search comments and suggestions' });
     fireEvent.change(search, { target: { value: 'TYPO' } }); expect(renderedIds().sort()).toEqual(['comment-1', 'suggestion-1']);
-    fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
+    fireEvent.click(screen.getByTestId('filter-button'));
+    fireEvent.click(screen.getByTestId('filter-kind-comment'));
     expect(renderedIds()).toEqual(['comment-1']);
     fireEvent.change(search, { target: { value: 'great' } }); expect(renderedIds()).toEqual(['comment-2']);
   });
@@ -170,7 +173,7 @@ describe('ReviewPanel compact row state styling', () => {
     expect(compact.className).not.toMatch(/opacity-60/);
   });
   it('dims closed rows with lighter text and the state stripe', () => {
-    renderPanel([thread({ id: 'rejected', state: 'rejected', file: BLOCK_ORDER[0], start: 0 }), thread({ id: 'accepted', state: 'accepted', file: BLOCK_ORDER[1], start: 1 }), thread({ id: 'resolved', state: 'resolved', file: BLOCK_ORDER[2], start: 2 })], { filter: 'resolved' });
+    renderPanel([thread({ id: 'rejected', state: 'rejected', file: BLOCK_ORDER[0], start: 0 }), thread({ id: 'accepted', state: 'accepted', file: BLOCK_ORDER[1], start: 1 }), thread({ id: 'resolved', state: 'resolved', file: BLOCK_ORDER[2], start: 2 })], { filter: { ...DEFAULT_FILTER, status: [] } });
     const expected: Record<string, string> = { rejected: 'border-l-red-600', accepted: 'border-l-green-600', resolved: 'border-l-gray-400' };
     for (const [id, stripe] of Object.entries(expected)) {
       const row = document.querySelector(`[data-thread-id="${id}"]`) as HTMLElement;
