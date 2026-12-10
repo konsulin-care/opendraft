@@ -123,6 +123,13 @@ describe('RoundBar review actions', () => {
 
     expect(source).not.toContain('RequestReviewDialog');
   });
+
+  it('renders no readiness panel or Revision needed badge with a latest round', () => {
+    renderBar('/octocat/draft/pull/12', round({ verdicts: { budi: 'changes-requested' }, overdue: true }));
+
+    expect(screen.queryByTestId('readiness-panel')).not.toBeInTheDocument();
+    expect(screen.queryByText('Revision needed')).not.toBeInTheDocument();
+  });
 });
 
 describe('RoundBar transcribing attribution', () => {

@@ -1,9 +1,9 @@
 /**
  * Review round bar shown above the thread list.
  *
- * Hosts the readiness summary, bulk actions, transcription control and the
- * approve-and-merge action. Outside a ReviewProvider the bar renders nothing,
- * so the thread panel keeps working in contexts that carry no review state.
+ * Hosts the bulk actions, transcription control and the approve-and-merge
+ * action. Outside a ReviewProvider the bar renders nothing, so the thread
+ * panel keeps working in contexts that carry no review state.
  */
 
 import { useState } from 'react';
@@ -18,7 +18,6 @@ import type { ReaderRoute } from '../reader/route';
 import { ApproveMergeDialog } from './ApproveMergeDialog';
 import { BulkActions } from './BulkActions';
 import { useOptionalReviewContext } from './review-context';
-import { ReadinessPanel } from './ReadinessPanel';
 import { openTranscribeDialog } from './TranscribeHost';
 import type { UseReviewResult } from './use-review';
 
@@ -86,36 +85,19 @@ function ApproveAction({ owner, repo, pull, round }: ApproveActionProps): ReactN
 interface RoundSectionsProps {
   /** Shared review state and actions. */
   review: UseReviewResult;
-  /** Latest round shown by the bar, absent when no round exists yet. */
-  round: ReviewRound | undefined;
-  /** Current reader route, or null outside the browser. */
-  route: ReaderRoute | null;
-  /** Round before the latest, used as the revision base. */
-  previous: ReviewRound | undefined;
 }
 
 /**
- * Readiness, bulk and transcription panels above the actions.
+ * Bulk and transcription panels above the actions.
  *
- * The readiness panel needs a round; bulk actions and transcription remain
- * available without one.
+ * Both remain available without a review round.
  *
- * @param props - Review state, latest round and route context.
+ * @param props - Review state.
  * @returns The stacked panels.
  */
-function RoundSections({ review, round, route, previous }: RoundSectionsProps): ReactNode {
+function RoundSections({ review }: RoundSectionsProps): ReactNode {
   return (
     <>
-      {round !== undefined && (
-        <ReadinessPanel
-          round={round}
-          threads={review.threads}
-          verdict={review.sessionMeta.verdict}
-          onVerdict={(verdict) => review.setSessionMeta({ verdict })}
-          route={route}
-          previousBase={previous?.base}
-        />
-      )}
       <BulkActions
         threads={review.threads}
         rounds={review.rounds}
@@ -201,12 +183,11 @@ export function RoundBar(): ReactNode {
 
   if (review === null) return null;
 
-  const previous = review.rounds[review.rounds.length - 2];
   const approve = approveTarget(route, round, review.threads);
 
   return (
     <div data-testid="round-bar" className={BAR}>
-      <RoundSections review={review} round={round} route={route} previous={previous} />
+      <RoundSections review={review} />
       {approve !== null && <ApproveAction {...approve} />}
     </div>
   );
