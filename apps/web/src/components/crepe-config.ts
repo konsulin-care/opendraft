@@ -27,6 +27,7 @@ import { buildListTableMenu } from '../list-table/list-table-slash-item';
 import { createTestApi, focusBlockEditor, fulfillPendingFocus, registerBlockEditor, type EditorTestApi } from '../caret-mode-switch';
 import type { DebouncedSaver } from './editor/autosave';
 import { previewClickToEdit } from './preview-click-to-edit';
+import { trackEditorView } from '../block-editor/editor-liveness';
 
 /** Code blocks: translucent active line (selection shows through) and a
  *  distinct selection background, via @theme tokens in index.css. */
@@ -263,6 +264,8 @@ export function useEditorWiring(options: EditorWiringOptions): void {
     // one effect, so waitForApi() implies fulfilment has run.
     fulfillPendingFocus(editor, short);
     const surface = editor.action((ctx) => ctx.get(editorViewCtx));
+    // Liveness follows the editor's status: the view can outlive its context.
+    trackEditorView(surface, editor);
     const onFocus = () => focusBlockEditor(editor);
     surface.dom.addEventListener('focusin', onFocus);
     return () => {
