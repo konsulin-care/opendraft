@@ -4,6 +4,7 @@ import type { ReviewDecision } from '@opendraft/review';
 import { useOptionalReviewContext } from './review-context';
 import { ReviewPanelControls } from './ReviewPanelControls';
 import { RoundBar } from './RoundBar';
+import { ReviewFooter } from './ReviewFooter';
 import { ThreadCard } from './ThreadCard';
 import { AuthorAvatar, authorLabel } from './author-avatar';
 import type { ReviewerSession } from './author-avatar';
@@ -195,6 +196,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
         {model.view.counts.open} of {model.view.counts.total} open</p>
       <PanelList model={model} me={me} reviewer={reviewer} canPush={canPush}
         onSelect={onSelect} onDecide={readOnly ? undefined : onDecide} />
+      {!readOnly && <ReviewFooter />}
     </section>
   );
 }

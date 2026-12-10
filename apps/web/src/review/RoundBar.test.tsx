@@ -157,29 +157,9 @@ describe('RoundBar transcribing attribution', () => {
 });
 
 describe('RoundBar approve and merge visibility', () => {
-  it('shows Approve & merge on a pull route when no changes-requested verdict is outstanding', () => {
+  it('no longer renders an Approve & merge button', () => {
     renderBar('/octocat/draft/pull/12', round({ verdicts: { budi: 'approve' } }));
 
-    expect(screen.getByRole('button', { name: 'Approve & merge' })).toBeInTheDocument();
-  });
-
-  it('hides Approve & merge when a changes-requested verdict is outstanding', () => {
-    renderBar('/octocat/draft/pull/12', round({ verdicts: { budi: 'changes-requested' } }));
-
     expect(screen.queryByRole('button', { name: 'Approve & merge' })).not.toBeInTheDocument();
-  });
-
-  it('hides Approve & merge when the route has no pull', () => {
-    renderBar('/octocat/draft', round({ verdicts: { budi: 'approve' } }));
-
-    expect(screen.queryByRole('button', { name: 'Approve & merge' })).not.toBeInTheDocument();
-  });
-
-  it('opens the approve and merge dialog when clicked', () => {
-    renderBar('/octocat/draft/pull/12', round({ verdicts: { budi: 'approve' } }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve & merge' }));
-
-    expect(screen.getByRole('dialog', { name: 'Approve and merge round' })).toBeInTheDocument();
   });
 });
