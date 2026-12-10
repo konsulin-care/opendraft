@@ -17,6 +17,8 @@ export interface TranscribeDialogProps {
   onConfirm: (name: string) => void;
   /** Called when the writer dismisses the dialog. */
   onCancel: () => void;
+  /** Called when the writer stops transcribing an already staged source. */
+  onStop?: () => void;
 }
 
 const PANEL = 'w-full max-w-md rounded-lg border border-gray-200 bg-white p-4 shadow-lg';
@@ -30,15 +32,93 @@ const SECONDARY =
 const PRIMARY =
   'rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50';
 
+/** Props for the source name field. */
+interface SourceFieldProps {
+  /** Current field value. */
+  name: string;
+  /** Apply a new field value. */
+  onChange: (value: string) => void;
+}
+
+/**
+ * Render the source name field.
+ *
+ * @param props - Current name and its change handler.
+ * @returns The labelled input.
+ */
+function SourceField({ name, onChange }: SourceFieldProps): ReactNode {
+  return (
+    <label className={FIELD}>
+      Feedback from
+      <input
+        className={INPUT}
+        value={name}
+        placeholder="e.g. Prof. Siti Rahayu"
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+/** Props for the dialog action row. */
+interface DialogActionsProps {
+  /** Whether a source is already staged. */
+  transcribing: boolean;
+  /** Whether the confirm action is enabled. */
+  canConfirm: boolean;
+  /** Confirm the current source name. */
+  onConfirm: () => void;
+  /** Dismiss the dialog. */
+  onCancel: () => void;
+  /** Stop transcribing the staged source. */
+  onStop?: () => void;
+}
+
+/**
+ * Render the stop, cancel and confirm actions.
+ *
+ * @param props - Transcribing state and the action callbacks.
+ * @returns The action row.
+ */
+function DialogActions({
+  transcribing,
+  canConfirm,
+  onConfirm,
+  onCancel,
+  onStop,
+}: DialogActionsProps): ReactNode {
+  return (
+    <div className={ACTIONS}>
+      {transcribing && (
+        <button type="button" className={SECONDARY} onClick={() => onStop?.()}>
+          Stop transcribing
+        </button>
+      )}
+      <button type="button" className={SECONDARY} onClick={onCancel}>
+        Cancel
+      </button>
+      <button type="button" className={PRIMARY} disabled={!canConfirm} onClick={onConfirm}>
+        {transcribing ? 'Save' : 'Start transcribing'}
+      </button>
+    </div>
+  );
+}
+
 /**
  * Render the explanation and the source name field of transcribing mode.
  *
  * @param props - See {@link TranscribeDialogProps}.
  * @returns The modal dialog.
  */
-export function TranscribeDialog({ from, onConfirm, onCancel }: TranscribeDialogProps): ReactNode {
+export function TranscribeDialog({
+  from,
+  onConfirm,
+  onCancel,
+  onStop,
+}: TranscribeDialogProps): ReactNode {
   const [name, setName] = useState(from ?? '');
   const trimmed = name.trim();
+  const transcribing = from !== undefined;
 
   const confirm = (): void => {
     if (trimmed === '') return;
@@ -61,23 +141,14 @@ export function TranscribeDialog({ from, onConfirm, onCancel }: TranscribeDialog
           behalf of someone without a GitHub account. Everything you stage while transcribing is
           attributed to them when you save: comments, replies, edits, suggestions and your verdict.
         </p>
-        <label className={FIELD}>
-          Feedback from
-          <input
-            className={INPUT}
-            value={name}
-            placeholder="e.g. Prof. Siti Rahayu"
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <div className={ACTIONS}>
-          <button type="button" className={SECONDARY} onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="button" className={PRIMARY} disabled={trimmed === ''} onClick={confirm}>
-            Start transcribing
-          </button>
-        </div>
+        <SourceField name={name} onChange={setName} />
+        <DialogActions
+          transcribing={transcribing}
+          canConfirm={trimmed !== ''}
+          onConfirm={confirm}
+          onCancel={onCancel}
+          {...(onStop !== undefined ? { onStop } : {})}
+        />
       </div>
     </div>
   );

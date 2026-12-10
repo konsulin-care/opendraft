@@ -16,6 +16,7 @@ function open(overrides: Partial<Parameters<typeof TranscribeDialog>[0]> = {}): 
       onConfirm={overrides.onConfirm ?? vi.fn()}
       onCancel={overrides.onCancel ?? vi.fn()}
       {...(overrides.from !== undefined ? { from: overrides.from } : {})}
+      {...(overrides.onStop !== undefined ? { onStop: overrides.onStop } : {})}
     />,
   );
 }
@@ -59,5 +60,30 @@ describe('TranscribeDialog confirm', () => {
 
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('TranscribeDialog stop', () => {
+  it('offers a stop action that calls onStop while a source is staged', () => {
+    const onStop = vi.fn();
+    open({ from: 'Abua', onStop });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop transcribing' }));
+
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('labels the confirm action Save while a source is staged', () => {
+    open({ from: 'Abua' });
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start transcribing' })).not.toBeInTheDocument();
+  });
+
+  it('shows no stop action and keeps Start transcribing without a source', () => {
+    open();
+
+    expect(screen.queryByRole('button', { name: 'Stop transcribing' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start transcribing' })).toBeInTheDocument();
   });
 });

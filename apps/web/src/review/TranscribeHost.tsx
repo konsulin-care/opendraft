@@ -11,9 +11,10 @@ import type { ReactNode, RefObject } from 'react';
 
 import { TranscribeDialog } from './TranscribeDialog';
 import { describeSaveFailure } from './ReviewSaveBar';
-import { registerModeGuard } from './editor-mode';
+import { registerModeGuard, useEditorMode } from './editor-mode';
 import type { EditorMode, ModeGuard } from './editor-mode';
 import { useReviewContext } from './review-context';
+import { stopTranscribing } from './stop-transcribing';
 import type { UseReviewResult } from './use-review';
 import { useTranscribeMode } from './use-transcribe-mode';
 
@@ -110,6 +111,7 @@ function useOpener(open: () => void): void {
  */
 export function TranscribeHost(): ReactNode {
   const review = useReviewContext();
+  const { setMode } = useEditorMode();
   const [manualOpen, setManualOpen] = useState(false);
   const [errors, setErrors] = useState<readonly string[]>([]);
   const { from } = review.sessionMeta;
@@ -141,6 +143,10 @@ export function TranscribeHost(): ReactNode {
           onCancel={() => {
             setManualOpen(false);
             cancel();
+          }}
+          onStop={() => {
+            setManualOpen(false);
+            void stopTranscribing(review, setMode).then(setErrors);
           }}
         />
       )}
