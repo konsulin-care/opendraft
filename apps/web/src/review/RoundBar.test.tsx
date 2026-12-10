@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
 import type { ReviewRound, Thread } from '@opendraft/review';
@@ -27,6 +27,11 @@ vi.mock('./review-context', () => ({
 vi.mock('../reader/github-tags', () => ({
   listTags: async (): Promise<string[]> => [],
 }));
+
+/** Spy on the transcribe dialog opener provided by the host. */
+const openTranscribeDialog = vi.hoisted(() => vi.fn());
+
+vi.mock('./TranscribeHost', () => ({ openTranscribeDialog }));
 
 const BASE = 'a'.repeat(40);
 
@@ -73,19 +78,11 @@ function reviewState(latest: ReviewRound, threads: readonly Thread[] = []): UseR
   } as unknown as UseReviewResult;
 }
 
-/** Review context transcribing from the given source with staged work. */
-function transcribingState(from: string, unsavedCount = 0, order: string[] = []): UseReviewResult {
+/** Review context transcribing from the given source. */
+function transcribingState(from: string): UseReviewResult {
   return {
     ...reviewState(round()),
     sessionMeta: { from },
-    unsavedCount,
-    save: vi.fn(async () => {
-      order.push('save');
-      return { ok: true };
-    }),
-    setSessionMeta: vi.fn(() => {
-      order.push('clear');
-    }),
   } as unknown as UseReviewResult;
 }
 
@@ -129,29 +126,26 @@ describe('RoundBar review actions', () => {
 });
 
 describe('RoundBar transcribing attribution', () => {
-  it('shows the staged source with change and stop actions', () => {
+  it('shows a slim strip naming the staged source without change or stop actions', () => {
     window.history.pushState({}, '', '/octocat/draft/pull/12');
-    contextState.value = transcribingState('Prof. Siti');
+    contextState.value = transcribingState('Abua');
     render(<RoundBar />);
 
     const strip = screen.getByTestId('transcribe-strip');
-    expect(strip).toHaveTextContent('Prof. Siti');
-    expect(within(strip).getByRole('button', { name: 'Change' })).toBeInTheDocument();
-    expect(within(strip).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    expect(strip).toHaveTextContent('Transcribing feedback from Abua');
+    expect(within(strip).queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
+    expect(within(strip).queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
   });
 
-  it('saves unsaved work before clearing the staged source on stop', async () => {
-    const order: string[] = [];
-    const state = transcribingState('Prof. Siti', 2, order);
+  it('opens the transcribe dialog when clicked', () => {
+    openTranscribeDialog.mockClear();
     window.history.pushState({}, '', '/octocat/draft/pull/12');
-    contextState.value = state;
+    contextState.value = transcribingState('Abua');
     render(<RoundBar />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    fireEvent.click(screen.getByTestId('transcribe-strip'));
 
-    await waitFor(() => expect(order).toEqual(['save', 'clear']));
-    expect(state.save).toHaveBeenCalledTimes(1);
-    expect(state.setSessionMeta).toHaveBeenCalledWith({ from: undefined });
+    expect(openTranscribeDialog).toHaveBeenCalledTimes(1);
   });
 });
 
