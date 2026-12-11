@@ -54,6 +54,7 @@ const flushWrites = (): Promise<void> => act(async () => { vi.advanceTimersByTim
 
 /** Simulated viewport width used by the width-aware matchMedia stub. */
 let viewportWidth = 1280;
+// Every test starts wide: jsdom has no matchMedia, so the 375px stub would leak.
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
 
 /** Install a width-aware `window.matchMedia` stub at the given width. */
@@ -72,7 +73,7 @@ function draftCreatesAffiliation(name: string): void {
   fireEvent.change(screen.getByTestId('affiliation-manual-name'), { target: { value: name } }); fireEvent.click(screen.getByTestId('affiliation-manual-save'));
 }
 
-beforeEach(() => { vi.useFakeTimers(); });
+beforeEach(() => { vi.useFakeTimers(); stubMatchMedia(1280); });
 afterEach(() => { vi.useRealTimers(); if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia); });
 
 describe('AuthorsDialog single form', () => {
@@ -263,7 +264,7 @@ describe('AuthorsDialog fixed footer', () => {
   it('backdrop mousedown and Escape call onClose', () => {
     const onClose = vi.fn();
     render(<AuthorsDialog authors={[{ id: 'a', name: { family: 'A' } }]} setAuthors={vi.fn()} onClose={onClose} />);
-    fireEvent.mouseDown(screen.getByTestId('authors-dialog').parentElement as Element);
+    const dialog = screen.getByTestId('authors-dialog'); expect(dialog.className).not.toContain('fixed inset-0'); expect(dialog.parentElement).not.toBeNull(); fireEvent.mouseDown(dialog.parentElement as Element);
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(2);
   });
