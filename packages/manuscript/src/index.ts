@@ -48,8 +48,11 @@ export type {
   MergedSegment,
   MergedText,
   Resolution,
+  TreeMerge,
 } from './merge/types.js';
 export { mergeText, resolveText } from './merge/text-merge.js';
 export type { Decisions } from './merge/text-merge.js';
 export { mergeYaml } from './merge/yaml-merge.js';
 export { mergeBib } from './merge/bib-merge.js';
+export { mergeTree, resolveTree } from './merge/tree-merge.js';
+export type { TreeSide, TreeSides } from './merge/tree-merge.js';

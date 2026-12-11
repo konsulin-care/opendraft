@@ -39,6 +39,14 @@ export interface MergedText {
   segments: MergedSegment[];
 }
 
+/** A three-way merge of every file in the scoped tree. */
+export interface TreeMerge {
+  /** Merged files, sorted by path. */
+  files: MergedText[];
+  /** Paths deleted by the merge, sorted by path. */
+  deleted: string[];
+}
+
 /**
  * Compute the stable id for a conflict hunk.
  *
