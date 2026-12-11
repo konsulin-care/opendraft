@@ -42,3 +42,12 @@ export type { ProtocolBlock, ScaffoldOptions } from './scaffold.js';
 export * from './init-plan.js';
 export { diff3 } from './merge/diff3.js';
 export type { Diff3Segment } from './merge/diff3.js';
+export { hunkId } from './merge/types.js';
+export type {
+  ConflictHunk,
+  MergedSegment,
+  MergedText,
+  Resolution,
+} from './merge/types.js';
+export { mergeText, resolveText } from './merge/text-merge.js';
+export type { Decisions } from './merge/text-merge.js';
