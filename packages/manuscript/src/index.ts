@@ -40,3 +40,5 @@ export type { ConfigState, ProjectDiscovery } from './discover.js';
 export { OPENDRAFT_CONFIG_PATH, SHARED_BIB_PATH, scaffoldProject } from './scaffold.js';
 export type { ProtocolBlock, ScaffoldOptions } from './scaffold.js';
 export * from './init-plan.js';
+export { diff3 } from './merge/diff3.js';
+export type { Diff3Segment } from './merge/diff3.js';
