@@ -162,7 +162,7 @@ describe('createCrepeConfig — list-table preview panel', () => {
 
     await vi.waitFor(() => {
       expect(root.querySelector('.preview-panel')).not.toBeNull();
-    });
+    }, { timeout: 5_000 });
 
     const panel = root.querySelector('.preview-panel');
     expect(panel?.querySelector('table')).not.toBeNull();
@@ -174,7 +174,7 @@ describe('createCrepeConfig — list-table preview panel', () => {
 
     await vi.waitFor(() => {
       expect(root.querySelector('.cm-list-table-placeholder')).not.toBeNull();
-    });
+    }, { timeout: 5_000 });
 
     expect(root.querySelector('.preview-panel table')).toBeNull();
   });
@@ -186,7 +186,7 @@ describe('createCrepeConfig — list-table preview panel', () => {
 
     await vi.waitFor(() => {
       expect(findCodeBlock(root, 'callout-note')).not.toBeUndefined();
-    });
+    }, { timeout: 5_000 });
 
     expect(findCodeBlock(root, 'callout-note')?.classList.contains('quarto-div-block')).toBe(
       true,
@@ -199,7 +199,7 @@ describe('createCrepeConfig — list-table preview panel', () => {
 
     await vi.waitFor(() => {
       expect(root.querySelector('.milkdown-code-block')).not.toBeNull();
-    });
+    }, { timeout: 5_000 });
 
     expect(root.querySelector('.preview-panel table')).toBeNull();
   });

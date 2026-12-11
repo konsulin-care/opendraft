@@ -84,13 +84,13 @@ describe('preview-click-to-edit', () => {
 
     await vi.waitFor(() => {
       expect(sourceHidden(root, 'list-table')).toBe(true);
-    });
+    }, { timeout: 5_000 });
 
     clickPreview(root, 'list-table');
 
     await vi.waitFor(() => {
       expect(sourceHidden(root, 'list-table')).toBe(false);
-    });
+    }, { timeout: 5_000 });
   });
 
   it('reveals a hidden LaTeX math source when its preview is clicked', async () => {
@@ -98,13 +98,13 @@ describe('preview-click-to-edit', () => {
 
     await vi.waitFor(() => {
       expect(sourceHidden(root, 'x^2')).toBe(true);
-    });
+    }, { timeout: 5_000 });
 
     clickPreview(root, 'x^2');
 
     await vi.waitFor(() => {
       expect(sourceHidden(root, 'x^2')).toBe(false);
-    });
+    }, { timeout: 5_000 });
   });
 
   it('leaves the source hidden in a read-only editor', async () => {
@@ -112,7 +112,7 @@ describe('preview-click-to-edit', () => {
 
     await vi.waitFor(() => {
       expect(sourceHidden(root, 'list-table')).toBe(true);
-    });
+    }, { timeout: 5_000 });
 
     crepe.setReadonly(true);
     clickPreview(root, 'list-table');

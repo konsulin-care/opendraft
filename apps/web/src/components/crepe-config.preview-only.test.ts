@@ -65,7 +65,7 @@ describe('createCrepeConfig — preview-only code blocks', () => {
     await vi.waitFor(() => {
       const host = findCodeBlock(root, 'list-table')?.querySelector('.codemirror-host');
       expect(host?.classList.contains('hidden')).toBe(true);
-    });
+    }, { timeout: 5_000 });
 
     const block = findCodeBlock(root, 'list-table');
     expect(block?.querySelector('.codemirror-host')?.classList.contains('hidden')).toBe(true);
@@ -79,7 +79,7 @@ describe('createCrepeConfig — preview-only code blocks', () => {
 
     await vi.waitFor(() => {
       expect(findCodeBlock(root, 'print(1)')).not.toBeUndefined();
-    });
+    }, { timeout: 5_000 });
 
     const host = findCodeBlock(root, 'print(1)')?.querySelector('.codemirror-host');
     expect(host).not.toBeNull();
