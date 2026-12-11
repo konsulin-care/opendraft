@@ -51,3 +51,4 @@ export type {
 } from './merge/types.js';
 export { mergeText, resolveText } from './merge/text-merge.js';
 export type { Decisions } from './merge/text-merge.js';
+export { mergeYaml } from './merge/yaml-merge.js';
