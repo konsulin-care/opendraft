@@ -18,7 +18,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm --filter @opendraft/web build
 
-FROM golang:1.27 AS bff
+FROM golang:1.27.5 AS bff
 WORKDIR /src/apps/bff
 COPY apps/bff/ .
 ARG VERSION=0.0.0-dev

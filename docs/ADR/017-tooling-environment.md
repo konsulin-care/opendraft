@@ -24,7 +24,11 @@ Use **mise** as the single source of truth for tool versions and quality tasks.
 - node: lts, currently Node 26; container images pin the major tag
   (`node:26-slim`) so a new Node major cannot change the build silently
 - pnpm: 12.21.0
-- go: 1.27
+- go: 1.27.5; the patch version is pinned exactly, unlike Node's major tag,
+  because the Go standard library is compiled into the shipped static BFF
+  binary: a stale builder silently ships the vulnerabilities fixed in a later
+  patch. Bumping Go means updating `.mise.toml`, the `go` directive in
+  `apps/bff/go.mod` and the `golang` builder tag in the `Dockerfile` together.
 - lefthook: 2.1.15
 - golangci-lint: 2.15.0
 - govulncheck: 1.10.0
