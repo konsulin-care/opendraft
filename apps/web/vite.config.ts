@@ -55,5 +55,10 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // Each file builds a fresh jsdom document and the Crepe suites
+    // cold-start a full Milkdown/CodeMirror editor inside their first
+    // test (~0.7-1.0s idle, more under a 376-file parallel run).
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 });
