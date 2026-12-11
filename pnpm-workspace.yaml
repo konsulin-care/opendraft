@@ -6,3 +6,10 @@ allowBuilds:
 minimumReleaseAge: 4320
 minimumReleaseAgeStrict: true
 minimumReleaseAgeExcludePrune: true
+overrides:
+  "workbox-build>glob": "^15.0.3"
+allowedDeprecatedVersions:
+  rdf-dataset-ext: "1"
+minimumReleaseAgeExclude:
+  - glob@15.0.3
+  - minimatch@11.0.12
