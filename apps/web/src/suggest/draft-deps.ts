@@ -14,22 +14,26 @@ import { createRepo } from '../github/bff-client';
 import type { BffSession } from '../github/bff-client';
 import type { DraftSectionDeps } from '../hooks/use-draft-section';
 import type { DraftActionContext, DraftSnapshot } from '../hooks/use-draft';
-import type { SendSuggestionInput } from './submit';
-import type { SendUpdateInput } from './submit';
+import type { SendSuggestionInput, SendUpdateInput } from './submit';
 import type { PublishProjectDeps, PublishTarget } from './publish';
+import { readRevisionStat } from './diff-stat';
+import type { DiffStat, RevisionStatOptions } from './diff-stat';
 
 /** Remote branch sweep run once when a project opens. */
-type SweepProject = (
-  project: ProjectRecord,
-  session: BffSession,
-) => Promise<void>;
+type SweepProject = (project: ProjectRecord, session: BffSession) => Promise<void>;
 
 /** Optional injection points for tests and alternate shells. */
-export interface DraftSectionDepsOptions {
+export interface DraftSectionDepsOptions extends RevisionStatOptions {
   /** Publish dependencies; the browser builds them lazily when omitted. */
   publishDeps?: PublishProjectDeps;
   /** Remote branch sweep; the browser sweeps the viewer's own branches lazily. */
   sweep?: SweepProject;
+}
+
+/** Draft section dependencies extended with the revision stat reader. */
+export interface DraftSectionDepsWithRevision extends DraftSectionDeps {
+  /** Compare the base commit's block texts with the active workspace. */
+  revisionStat: (project: ProjectRecord) => Promise<DiffStat | null>;
 }
 
 /** Project ids already swept on this page load. */
@@ -277,7 +281,7 @@ function publishAction(need: RequireSession, options: DraftSectionDepsOptions) {
 export function createDraftSectionDeps(
   session: BffSession | null,
   options: DraftSectionDepsOptions = {},
-): DraftSectionDeps {
+): DraftSectionDepsWithRevision {
   const need: RequireSession = () => {
     if (session === null) throw new Error('Sign in to GitHub first.');
     return session;
@@ -288,5 +292,6 @@ export function createDraftSectionDeps(
     ...draftLifecycle(need),
     ...submitActions(need),
     publish: publishAction(need, options),
+    revisionStat: (project) => readRevisionStat(project, options),
   };
 }

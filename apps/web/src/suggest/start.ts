@@ -210,6 +210,7 @@ async function importDraft(
   deps: StartSuggestionDeps,
 ): Promise<StartSuggestionResult> {
   const { input, target, branch } = args;
+  const fresh = !args.pushed;
   const imported = await importIntoProject(
     {
       name: input.upstream.repo,
@@ -227,9 +228,16 @@ async function importDraft(
     },
     deps,
   );
+  if (fresh) {
+    await deps.registry.setSource(imported.projectId, {
+      ...imported.source,
+      forkBase: imported.source.syncedSha,
+    });
+  }
+
   return {
     projectId: imported.projectId,
-    resumed: args.pushed ? 'remote' : 'fresh',
+    resumed: fresh ? 'fresh' : 'remote',
   };
 }
 
@@ -240,7 +248,8 @@ async function importDraft(
  * `od-<login>/` or legacy `opendraft/<login>/` branch is resumed on the target
  * repository. A fresh draft is cloned into the project's persistent repository
  * on the placeholder branch `od-<login>/untitled-draft`; fork targets are
- * synced best-effort before the draft is created.
+ * synced best-effort before the draft is created. A fresh draft records the
+ * cloned default-branch head as the source `forkBase` diff base.
  *
  * @param input - Upstream repository, viewer, edit plan and repository access.
  * @param deps - Injected GitHub, git, registry and workspace dependencies.

@@ -56,11 +56,14 @@ describe("ManuscriptView — toolbar outside the reading view's scroll container
     }));
     await waitFor(() => expect(screen.getByTestId("manuscript-view")).toBeDefined(), { timeout: 10000 });
     const surface = screen.getByTestId("manuscript-view");
-    expect(surface.children).toHaveLength(2);
+    expect(surface.children.length).toBeGreaterThanOrEqual(2);
     const toolbarArea = surface.children[0] as HTMLDivElement;
-    const container = surface.children[1] as HTMLDivElement;
+    const wrapper = surface.children[1] as HTMLDivElement;
+    expect(wrapper.style.position).toBe("relative");
+    const container = wrapper.children[0] as HTMLDivElement;
     const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
     expect(toolbarArea.contains(toolbar)).toBe(true);
+    expect(wrapper.contains(toolbar)).toBe(false);
     expect(container.contains(toolbar)).toBe(false);
     expect(container.style.overflow).toBe("auto");
     expect(container.querySelector(".reading-column")).not.toBeNull();

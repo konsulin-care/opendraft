@@ -1,5 +1,6 @@
 export type { ValidationResult, ValidationError } from './types.js';
 export { validateOpendraft } from './opendraft.js';
+export { validateReviewSession } from './review.js';
 export { validateManuscript } from './manuscript.js';
 export { validateMetadata, type MetadataType } from './metadata.js';
 export { checkAuthorIntegrity } from './author-integrity.js';

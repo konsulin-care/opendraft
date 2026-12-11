@@ -5,10 +5,11 @@
  * places the main action before the account menu, and follows the shared md
  * contract (compact trigger plus details panel below md).
  */
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import type { BffSession } from '../github/bff-client';
+import { setEditorMode, useEditorMode } from '../review/editor-mode';
 import { ReaderHeader } from './ReaderHeader';
 
 /** Reader path used as the return target in every fixture. */
@@ -107,6 +108,36 @@ describe('ReaderHeader responsive contract', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Published details' })).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe('ReaderHeader offers no writing controls', () => {
+  afterEach(() => {
+    act(() => setEditorMode('editing'));
+  });
+
+  it('renders no mode chip and no mode menu', () => {
+    renderHeader();
+
+    expect(screen.queryByTestId('reader-mode-chip')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('menuitem')).toBeNull();
+  });
+
+  it('renders no Show comments switch', () => {
+    renderHeader();
+
+    expect(screen.queryByText('Show comments')).toBeNull();
+    expect(screen.queryByRole('switch', { name: /Show comments/i })).toBeNull();
+  });
+
+  it('leaves the shared mode untouched when rendered', () => {
+    act(() => setEditorMode('editing'));
+    const probe = renderHook(() => useEditorMode());
+
+    renderHeader({ canWrite: true });
+
+    expect(probe.result.current.mode).toBe('editing');
   });
 });
 

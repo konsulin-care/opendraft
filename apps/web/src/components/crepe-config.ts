@@ -1,10 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { createElement, useEffect, useRef } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { EditorView } from '@codemirror/view';
 import { Crepe } from '@milkdown/crepe';
+import { MessageSquarePlus } from 'lucide-react';
+import { triggerComment } from '../review/comment-command';
 import { codeBlockConfig } from '@milkdown/kit/component/code-block';
 import { editorViewCtx, remarkPluginsCtx, remarkStringifyOptionsCtx, type Editor } from '@milkdown/kit/core';
 import { listenerCtx } from '@milkdown/kit/plugin/listener';
+import { headingIdGenerator } from '@milkdown/kit/preset/commonmark';
 import { $prose, getMarkdown } from '@milkdown/kit/utils';
+import { headingAttributeDecoration, headingId } from '../block-editor/heading-attributes';
 import type { Ctx } from '@milkdown/kit/ctx';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import type { CrossrefLabel } from '@opendraft/manuscript';
@@ -12,6 +17,7 @@ import { createCitationPlugin } from '../citation/plugin';
 import type { CitationState } from '../citation/types';
 import { quartoRemarkPlugin, quartoInlineCodePlugin, quartoChunkOptionPlugin, quartoCodeHandler } from '../quarto-syntax';
 import { citationRemarkPlugin } from '../citation/citation-remark-plugin';
+import { pandocInlineRemarkPlugin } from '../pandoc-inline';
 import { fencedDivRemarkPlugin } from '../fenced-div';
 import { listTablePlaceholder } from '../list-table/list-table-placeholder';
 import { withListTablePreview } from '../list-table/list-table-preview';
@@ -21,6 +27,7 @@ import { buildListTableMenu } from '../list-table/list-table-slash-item';
 import { createTestApi, focusBlockEditor, fulfillPendingFocus, registerBlockEditor, type EditorTestApi } from '../caret-mode-switch';
 import type { DebouncedSaver } from './editor/autosave';
 import { previewClickToEdit } from './preview-click-to-edit';
+import { trackEditorView } from '../block-editor/editor-liveness';
 
 /** Code blocks: translucent active line (selection shows through) and a
  *  distinct selection background, via @theme tokens in index.css. */
@@ -64,6 +71,16 @@ function createBaseCrepe(root: HTMLElement, defaultValue: string): Crepe {
     },
     featureConfigs: {
       [Crepe.Feature.Cursor]: { virtual: false },
+      [Crepe.Feature.Toolbar]: {
+        buildToolbar: (builder) => {
+          builder.addGroup('review', 'Review').addItem('comment', {
+            icon: renderToStaticMarkup(createElement(MessageSquarePlus, { size: 20 })),
+            label: 'Comment',
+            active: () => false,
+            onRun: (ctx) => triggerComment(ctx.get(editorViewCtx)),
+          });
+        },
+      },
       [Crepe.Feature.CodeMirror]: {
         theme: lightCodeBlockTheme,
         extensions: [quartoChunkOptionPlugin, listTablePlaceholder],
@@ -92,9 +109,14 @@ function createBaseCrepe(root: HTMLElement, defaultValue: string): Crepe {
  * @param ctx - Milkdown editor context.
  */
 function configureEditor(ctx: Ctx): void {
+  // Pandoc heading attribute blocks are document text; give the heading
+  // the block's #id (or a slug of the title) without rewriting the text.
+  ctx.set(headingIdGenerator.key, (node) => headingId(node.textContent));
   ctx.update(remarkStringifyOptionsCtx, (options) => ({
     ...options,
     bullet: '-' as const,
+    rule: '-' as const,
+    bulletOrdered: '.' as const,
     // Custom `code` handler emits fence info verbatim (Quarto
     // headers like `{r label, echo=FALSE}` get mangled by the
     // stock handler's unsafe rules) and prints `quarto-div` fenced
@@ -112,6 +134,7 @@ function configureEditor(ctx: Ctx): void {
     // nodes they span, and read the div text from source lines.
     fencedDivRemarkPlugin,
     { plugin: citationRemarkPlugin, options: {} },
+    { plugin: pandocInlineRemarkPlugin, options: {} },
     quartoRemarkPlugin,
     quartoInlineCodePlugin,
     ...ps,
@@ -154,6 +177,9 @@ export function createCrepeConfig(options: CrepeConfigOptions): Crepe {
   });
   crepe.addFeature((editor) => {
     editor.use(previewClickToEdit);
+  });
+  crepe.addFeature((editor) => {
+    editor.use(headingAttributeDecoration);
   });
   crepe.editor.config(configureEditor);
   return crepe;
@@ -238,6 +264,8 @@ export function useEditorWiring(options: EditorWiringOptions): void {
     // one effect, so waitForApi() implies fulfilment has run.
     fulfillPendingFocus(editor, short);
     const surface = editor.action((ctx) => ctx.get(editorViewCtx));
+    // Liveness follows the editor's status: the view can outlive its context.
+    trackEditorView(surface, editor);
     const onFocus = () => focusBlockEditor(editor);
     surface.dom.addEventListener('focusin', onFocus);
     return () => {

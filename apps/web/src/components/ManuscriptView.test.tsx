@@ -1,22 +1,65 @@
 // @vitest-environment jsdom
 /**
- * ManuscriptView tests: the formatting toolbar sitting outside the scroll
- * container as the surface's first child, the metadata panel and block list
- * sharing one reading column inside the overflow-auto scroll container, the
- * empty-state
- * preset picker for an assembly with no blocks, and the always-visible
- * '+ Add section' button that needs no hover to show.
+ * ManuscriptView tests: toolbar placement outside the scroll container, the
+ * shared reading column, the empty-state preset picker, the always-visible
+ * '+ Add section' button, and the virtual-keyboard bar.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
+import { setEditorMode } from '../review/editor-mode';
+import { resetReviewSidebar } from '../review/review-sidebar-store';
 import { ManuscriptView } from './ManuscriptView';
 
 /** Gate controlling when the lazy block-editor module resolves. */
 const blockEditorGate = vi.hoisted(() => ({ pending: null as Promise<void> | null }));
 
+/** Original viewport descriptors restored after each test. */
+const originalDescriptors: Record<string, PropertyDescriptor | undefined> = {
+  innerHeight: Object.getOwnPropertyDescriptor(window, 'innerHeight'),
+  visualViewport: Object.getOwnPropertyDescriptor(window, 'visualViewport'),
+  matchMedia: Object.getOwnPropertyDescriptor(window, 'matchMedia'),
+};
+afterEach(() => {
+  setEditorMode('editing');
+  resetReviewSidebar();
+  vi.unstubAllGlobals();
+  for (const [key, descriptor] of Object.entries(originalDescriptors)) {
+    if (descriptor) {
+      Object.defineProperty(window, key, descriptor);
+    } else {
+      Reflect.deleteProperty(window, key);
+    }
+  }
+});
+
+/** Stub `window.matchMedia` so `(pointer: coarse)` matches or not. */
+function stubMatchMedia(coarse: boolean): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: coarse && query === '(pointer: coarse)', media: query, onchange: null,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    })),
+  );
+}
+
+/** Stub `window.visualViewport` with a fixed height. */
+function stubVisualViewport(height: number): void {
+  const viewport = {
+    height, width: 390, offsetTop: 0, offsetLeft: 0, scale: 1,
+    addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  };
+  Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+}
+
+/** Stub `window.innerHeight` to a fixed value. */
+function stubInnerHeight(value: number): void {
+  Object.defineProperty(window, 'innerHeight', { value, configurable: true, writable: true });
+}
 vi.mock('../block-editor/BlockEditor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../block-editor/BlockEditor')>();
   if (blockEditorGate.pending) await blockEditorGate.pending;
@@ -57,6 +100,12 @@ function blockFile(short: string, title: string): string {
   return `# ${title} {#sec-${short} .deo-section}\n`;
 }
 
+/** Intro-only manuscript fixture files. */
+const INTRO_FILES: Record<string, string> = {
+  [`${DIR}/article.qmd`]: articleWith('intro'),
+  [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
+};
+
 /**
  * Render the view over a freshly seeded workspace.
  *
@@ -82,12 +131,9 @@ describe('ManuscriptView lazy chunks', () => {
     });
     try {
       const ws = new MemoryWorkspace();
-      await ws.writeFile(`${DIR}/article.qmd`, articleWith('intro'));
-      await ws.writeFile(`${DIR}/blocks/_intro.qmd`, blockFile('intro', 'Introduction'));
+      for (const [path, content] of Object.entries(INTRO_FILES)) await ws.writeFile(path, content);
       render(<ManuscriptView workspace={ws} dir={DIR} projectKey={PROJECT} />);
-
       expect(await screen.findByTestId('block-editor-skeleton')).toBeInTheDocument();
-
       release();
       expect(
         await screen.findByRole('button', { name: '+ Add section' }, { timeout: 10000 }),
@@ -117,8 +163,12 @@ describe('ManuscriptView metadata panel placement', () => {
     expect(headings[0].closest('.reading-column')).toBe(column);
     // The column lives in the surface's overflow-auto scroll container.
     const surface = screen.getByTestId('manuscript-view');
-    expect(surface.children).toHaveLength(2);
-    const scrollContainer = surface.children[1] as HTMLDivElement;
+    // Toolbar first, then the wrapper holding the scroll container.
+    expect(surface.children.length).toBeGreaterThanOrEqual(2);
+    expect(surface.children[0].contains(panel)).toBe(false);
+    const wrapper = surface.children[1] as HTMLDivElement;
+    expect(wrapper.style.position).toBe('relative');
+    const scrollContainer = wrapper.children[0] as HTMLDivElement;
     expect(scrollContainer.style.overflow).toBe('auto');
     expect(scrollContainer.contains(column)).toBe(true);
   });
@@ -126,16 +176,16 @@ describe('ManuscriptView metadata panel placement', () => {
 
 describe('ManuscriptView toolbar placement', () => {
   it('renders the formatting toolbar as the first child, outside the scroll container', async () => {
-    await renderView({
-      [`${DIR}/article.qmd`]: articleWith('intro'),
-      [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
-    });
+    await renderView(INTRO_FILES);
     const surface = screen.getByTestId('manuscript-view');
     const toolbar = await screen.findByRole('toolbar', { name: 'Formatting' });
     // The toolbar is the surface's first child, never inside the scroller,
     // so scrolling the reading column never hides it.
     expect(surface.children[0].contains(toolbar)).toBe(true);
-    const scrollContainer = surface.children[1] as HTMLDivElement;
+    const wrapper = surface.children[1] as HTMLDivElement;
+    expect(wrapper.style.position).toBe('relative');
+    expect(wrapper.contains(toolbar)).toBe(false);
+    const scrollContainer = wrapper.children[0] as HTMLDivElement;
     expect(scrollContainer.style.overflow).toBe('auto');
     expect(scrollContainer.contains(toolbar)).toBe(false);
     // The scroll container still holds the reading column content.
@@ -161,10 +211,7 @@ describe('ManuscriptView formatting toolbar', () => {
       JSON.stringify({ v: 2, formattingToolbar: false }),
     );
     try {
-      await renderView({
-        [`${DIR}/article.qmd`]: articleWith('intro'),
-        [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
-      });
+      await renderView(INTRO_FILES);
       expect(
         await screen.findByRole('toolbar', { name: 'Formatting' }),
       ).toBeInTheDocument();
@@ -176,10 +223,7 @@ describe('ManuscriptView formatting toolbar', () => {
 
 describe('ManuscriptView add section button', () => {
   it("shows an always-visible '+ Add section' without hover classes", async () => {
-    await renderView({
-      [`${DIR}/article.qmd`]: articleWith('intro'),
-      [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
-    });
+    await renderView(INTRO_FILES);
     const add = await screen.findByRole('button', { name: '+ Add section' });
     expect(add.className).not.toContain('opacity-0');
     expect(add.className).not.toContain('hidden');
@@ -188,6 +232,30 @@ describe('ManuscriptView add section button', () => {
   });
 });
 
+describe('ManuscriptView virtual keyboard', () => {
+  it('shows the keyboard bar at the visual-viewport offset instead of the formatting toolbar', async () => {
+    stubInnerHeight(800);
+    stubMatchMedia(true);
+    stubVisualViewport(500);
+    await renderView(INTRO_FILES);
+    const keyboardBar = await screen.findByRole('toolbar', { name: 'Keyboard bar' });
+    expect(keyboardBar.style.bottom).toBe('300px');
+    expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
+  });
+});
+
+describe('ManuscriptView reader virtual keyboard', () => {
+  it('renders no keyboard bar on a read-only view even while the shared mode is suggesting', async () => {
+    stubInnerHeight(800);
+    stubMatchMedia(true);
+    stubVisualViewport(500);
+    setEditorMode('suggesting');
+    await renderView(INTRO_FILES, true);
+    expect(await screen.findByRole('heading', { name: 'Introduction' })).toBeInTheDocument();
+    expect(screen.queryByRole('toolbar', { name: 'Keyboard bar' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull();
+  });
+});
 describe('ManuscriptView read-only mode', () => {
   it('renders no editor toolbars and shows ReaderMetadata instead of the metadata panel', async () => {
     await renderView(
@@ -206,10 +274,7 @@ describe('ManuscriptView read-only mode', () => {
   });
 
   it('renders blocks without add-block controls, while the default view is unchanged', async () => {
-    const files = {
-      [`${DIR}/article.qmd`]: articleWith('intro'),
-      [`${DIR}/blocks/_intro.qmd`]: blockFile('intro', 'Introduction'),
-    };
+    const files = INTRO_FILES;
     const ws = new MemoryWorkspace();
     for (const [path, content] of Object.entries(files)) await ws.writeFile(path, content);
     const readOnlyView = render(
@@ -219,7 +284,6 @@ describe('ManuscriptView read-only mode', () => {
     expect(screen.queryByRole('button', { name: '+ Add section' })).toBeNull();
     expect(screen.queryAllByRole('button', { name: 'Insert block here' })).toHaveLength(0);
     readOnlyView.unmount();
-
     await renderView(files);
     expect(await screen.findByRole('button', { name: '+ Add section' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Insert block here' })).toHaveLength(1);

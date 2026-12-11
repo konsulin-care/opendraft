@@ -11,8 +11,10 @@ const STORE_NAME = 'files';
  * Each instance uses a unique database name based on the workspace ID.
  */
 export class IndexedDBWorkspace implements WorkspaceAdapter {
-  private dbPromise: Promise<IDBPDatabase>;
-  private readyPromise: Promise<void>;
+  /** Cached connection promise, or null when there is no live connection. */
+  private dbPromise: Promise<IDBPDatabase> | null = null;
+  /** The connection the cached promise resolves to, or null. */
+  private connection: IDBPDatabase | null = null;
   private workspaceId: string;
 
   /**
@@ -21,33 +23,66 @@ export class IndexedDBWorkspace implements WorkspaceAdapter {
    */
   constructor(workspaceId: string) {
     this.workspaceId = workspaceId;
-    this.dbPromise = this.initDB();
-    this.readyPromise = this.dbPromise.then(() => {});
+    this.dbPromise = this.openConnection();
   }
 
   /** Initialize the IndexedDB database. */
   private async initDB(): Promise<IDBPDatabase> {
-    return openDB(workspaceDbName(this.workspaceId), 1, {
+    const db = await openDB(workspaceDbName(this.workspaceId), 1, {
       upgrade(db) {
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           db.createObjectStore(STORE_NAME);
         }
       },
     });
+    this.connection = db;
+    db.addEventListener('close', () => this.invalidate(db));
+    db.addEventListener('versionchange', () => {
+      db.close();
+      this.invalidate(db);
+    });
+    return db;
   }
 
-  /** Get the database instance. */
+  /**
+   * Open a connection and cache it, clearing the cache when the open fails.
+   * @returns The resolved database connection.
+   */
+  private openConnection(): Promise<IDBPDatabase> {
+    const promise = this.initDB();
+    this.dbPromise = promise;
+    promise.catch(() => {
+      if (this.dbPromise === promise) this.dbPromise = null;
+    });
+    return promise;
+  }
+
+  /**
+   * Forget a connection that was closed, so the next call reopens it.
+   * @param db - The connection reported as closed.
+   */
+  private invalidate(db: IDBPDatabase): void {
+    if (this.connection !== db) return;
+    this.connection = null;
+    this.dbPromise = null;
+  }
+
+  /**
+   * Get a live database connection, reopening it when the previous one closed.
+   * @returns The open database connection.
+   */
   private async getDB(): Promise<IDBPDatabase> {
-    return this.dbPromise;
+    const cached = this.dbPromise;
+    return cached ?? this.openConnection();
   }
 
   /**
    * Wait for the database to be ready.
-   * Resolves when the database connection is established.
-   * Rejects if the database fails to open.
+   * Resolves when the database connection is established, reopening it when
+   * a previous connection was closed. Rejects if the database fails to open.
    */
   async ready(): Promise<void> {
-    return this.readyPromise;
+    await this.getDB();
   }
 
   /** Normalize path by removing leading ./ and ensuring consistent separators. */
@@ -89,11 +124,17 @@ export class IndexedDBWorkspace implements WorkspaceAdapter {
    * Close the underlying IndexedDB connection.
    *
    * Call when the workspace is no longer needed (e.g. navigation or teardown)
-   * so the connection does not block database deletion or upgrade.
+   * so the connection does not block database deletion or upgrade. Later reads
+   * reopen the connection on demand, so a closed workspace stays usable.
    */
   async close(): Promise<void> {
-    const db = await this.getDB();
-    db.close();
+    const pending = this.dbPromise;
+    this.dbPromise = null;
+    this.connection = null;
+    if (pending === null) return;
+    console.debug('[workspace] closing', workspaceDbName(this.workspaceId), new Error().stack);
+    const db = await pending.catch(() => null);
+    db?.close();
   }
 
   /**

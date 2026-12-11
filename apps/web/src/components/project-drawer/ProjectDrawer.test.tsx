@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { useRef, useState } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterAll, describe, it, expect, vi, beforeEach } from 'vitest';
+import { workspaceManager } from '@opendraft/workspace';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { AppHeader } from '../AppHeader';
 import { APP_BAR_HEIGHT } from '../app-bar-layout';
@@ -243,4 +244,16 @@ describe('App drawer wiring', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
+});
+
+// Close the databases this file opened, so an IndexedDB task queued here
+// cannot reject into a later file's worker. The app leaves writes queued at
+// the end of the last test, and closing on top of those aborts them, so let
+// the queue drain first.
+afterAll(async () => {
+  for (let tick = 0; tick < 3; tick += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  await projectRegistry.close();
+  await workspaceManager.closeAll();
 });

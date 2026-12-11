@@ -17,7 +17,8 @@ export class WorkspaceManager {
 
   /**
    * Get or create a workspace instance.
-   * Increments reference count.
+   * Increments reference count. Concurrent calls for the same id share one
+   * instance: the entry is registered before the connection opens.
    * @param workspaceId - Unique workspace identifier.
    * @returns The workspace instance (awaits DB ready).
    */
@@ -29,14 +30,23 @@ export class WorkspaceManager {
     }
 
     const instance = new IndexedDBWorkspace(workspaceId);
-    await instance.ready();
-    this.workspaces.set(workspaceId, { instance, refCount: 1 });
+    const entry: WorkspaceEntry = { instance, refCount: 1 };
+    this.workspaces.set(workspaceId, entry);
+    try {
+      await instance.ready();
+    } catch (error) {
+      if (this.workspaces.get(workspaceId) === entry) {
+        this.workspaces.delete(workspaceId);
+      }
+      throw error;
+    }
     return instance;
   }
 
   /**
    * Release a workspace reference.
-   * Closes the database when reference count reaches zero.
+   * Closes the database when reference count reaches zero. A release for an
+   * unknown workspace is a no-op, so the count can never go negative.
    * @param workspaceId - Workspace to release.
    */
   release(workspaceId: string): void {
@@ -44,10 +54,11 @@ export class WorkspaceManager {
     if (!entry) return;
 
     entry.refCount--;
-    if (entry.refCount === 0) {
-      entry.instance.close();
-      this.workspaces.delete(workspaceId);
-    }
+    if (entry.refCount > 0) return;
+
+    this.workspaces.delete(workspaceId);
+    console.debug('[workspace] release closing', workspaceId, new Error().stack);
+    void entry.instance.close();
   }
 
   /**
@@ -73,6 +84,7 @@ export class WorkspaceManager {
       this.workspaces.delete(workspaceId);
       await entry.instance.close();
     }
+    console.debug('[workspace] destroy', workspaceId, new Error().stack);
     await deleteDB(workspaceDbName(workspaceId));
   }
 

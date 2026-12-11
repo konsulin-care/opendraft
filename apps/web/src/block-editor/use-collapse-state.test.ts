@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { blockCollapseStorageKey, useCollapseState } from './use-collapse-state';
+import { blockCollapseStorageKey, registerBlockFiles, resetCollapseStore, useBlockCollapseByFile, useCollapseState } from './use-collapse-state';
 
 /** Project identifier used by the primary fixture. */
 const PROJECT = 'proj-alpha';
@@ -11,9 +11,10 @@ const OTHER_PROJECT = 'proj-beta';
 /** Block short names known to the editor fixture. */
 const BLOCKS = ['intro', 'methods'];
 
-/** Clear persisted state between tests. */
+/** Clear persisted state and the shared module store between tests. */
 beforeEach(() => {
   localStorage.clear();
+  resetCollapseStore();
 });
 
 /**
@@ -95,6 +96,44 @@ describe('collapse-all and expand-all', () => {
     act(() => result.current.expandAll());
     expect(blocks.every((short) => result.current.isCollapsed(short))).toBe(false);
     expect(storedFor(PROJECT)).toEqual({ intro: false, methods: false, refs: false });
+  });
+});
+
+describe('shared store', () => {
+  it('propagates a toggle to another instance of the same project and persists it', () => {
+    const first = renderHook(() => useCollapseState(PROJECT, BLOCKS));
+    const second = renderHook(() => useCollapseState(PROJECT, BLOCKS));
+
+    act(() => first.result.current.toggle('intro'));
+
+    expect(second.result.current.isCollapsed('intro')).toBe(true);
+    expect(storedFor(PROJECT)).toEqual({ intro: true });
+
+    act(() => second.result.current.toggle('intro'));
+
+    expect(first.result.current.isCollapsed('intro')).toBe(false);
+    expect(storedFor(PROJECT)).toEqual({ intro: false });
+  });
+});
+
+describe('file registry', () => {
+  it('reads and expands collapse state by manuscript-relative block file', () => {
+    registerBlockFiles(PROJECT, { intro: '_intro.qmd', methods: '_methods.qmd' });
+
+    const editor = renderHook(() => useCollapseState(PROJECT, BLOCKS));
+    const byFile = renderHook(() => useBlockCollapseByFile(PROJECT));
+
+    act(() => editor.result.current.toggle('intro'));
+
+    expect(byFile.result.current.isCollapsedFile('blocks/_intro.qmd')).toBe(true);
+    expect(byFile.result.current.isCollapsedFile('blocks/_methods.qmd')).toBe(false);
+    expect(byFile.result.current.version).toBe(1);
+
+    act(() => byFile.result.current.expandFile('blocks/_intro.qmd'));
+
+    expect(byFile.result.current.isCollapsedFile('blocks/_intro.qmd')).toBe(false);
+    expect(editor.result.current.isCollapsed('intro')).toBe(false);
+    expect(storedFor(PROJECT)).toEqual({ intro: false });
   });
 });
 

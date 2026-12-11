@@ -12,14 +12,23 @@ const CONFIG_FILE = 'opendraft.yml';
 /** Directory that contains manuscript sources. */
 const MANUSCRIPTS_DIR = 'manuscripts/';
 
+/** Suffix of the local review draft, which is never committed. */
+const LOCAL_DRAFT_SUFFIX = '/_review/.draft.json';
+
 /**
  * Decide whether a path belongs to a suggestion.
  *
+ * The local review draft under `manuscripts/<id>/_review/.draft.json` is
+ * excluded: it is workspace-only state and must never reach a commit.
+ *
  * @param path - Repository-relative file path.
- * @returns `true` for `opendraft.yml` and anything under `manuscripts/`.
+ * @returns `true` for `opendraft.yml` and anything under `manuscripts/` except the local draft.
  */
 export function isSuggestionPath(path: string): boolean {
-  return path === CONFIG_FILE || path.startsWith(MANUSCRIPTS_DIR);
+  if (path === CONFIG_FILE) {
+    return true;
+  }
+  return path.startsWith(MANUSCRIPTS_DIR) && !path.endsWith(LOCAL_DRAFT_SUFFIX);
 }
 
 /**

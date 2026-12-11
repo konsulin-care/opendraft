@@ -105,3 +105,13 @@ describe('draft open sweep', () => {
     expect(sweep).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('draft revision stat', () => {
+  it('exposes a revision stat without running the open sweep', async () => {
+    const sweep = vi.fn(async () => undefined);
+    const deps = createDraftSectionDeps(SESSION, { sweep });
+
+    await expect(deps.revisionStat(localRecord('local-stat'))).resolves.toBeNull();
+    expect(sweep).not.toHaveBeenCalled();
+  });
+});

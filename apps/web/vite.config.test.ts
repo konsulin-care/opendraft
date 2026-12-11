@@ -95,6 +95,58 @@ describe('vite.config server', () => {
   });
 });
 
+/** One inline entry of the vitest `test.projects` array. */
+interface InlineProject {
+  test?: {
+    name?: string;
+    environment?: string;
+    pool?: string;
+    include?: string[];
+    exclude?: string[];
+  };
+}
+
+/** The node-environment suites that load vite.config.ts themselves. */
+const CONFIG_SUITES = ['vite.config.test.ts', 'vite.pwa.test.ts', 'src/browser-externals.guard.test.ts'];
+
+/**
+ * Read the inline test projects of the resolved web config.
+ * @returns The declared project entries, empty when the config declares none.
+ */
+async function loadProjects(): Promise<InlineProject[]> {
+  const config = await loadWebConfig('serve');
+  return (config as { test?: { projects?: InlineProject[] } }).test?.projects ?? [];
+}
+
+describe('vite.config test projects', () => {
+  it('should expose exactly the web-config and web-app projects', async () => {
+    const projects = await loadProjects();
+
+    expect(projects.map((project) => project.test?.name)).toEqual(['web-config', 'web-app']);
+  });
+
+  it('should run the config-loading suites on forks in the node environment', async () => {
+    const [configProject] = await loadProjects();
+
+    expect(configProject?.test?.environment).toBe('node');
+    expect(configProject?.test?.pool).toBe('forks');
+    expect(configProject?.test?.include).toEqual(CONFIG_SUITES);
+  });
+
+  it('should run the app suites on vm threads in jsdom without the config suites', async () => {
+    const config = await loadWebConfig('serve');
+    const testOptions = (
+      config as { test?: { environment?: string; pool?: string; projects?: InlineProject[] } }
+    ).test;
+    const appProject = testOptions?.projects?.[1]?.test;
+
+    // web-app inherits the root options, so fall back to them when unset.
+    expect(appProject?.environment ?? testOptions?.environment).toBe('jsdom');
+    expect(appProject?.pool ?? testOptions?.pool).toBe('vmThreads');
+    expect(appProject?.exclude).toEqual(expect.arrayContaining(CONFIG_SUITES));
+  });
+});
+
 describe('vite.config build plugins', () => {
   it('should include the visualizer plugin when ANALYZE=1', async () => {
     const names = await buildPluginNamesWithAnalyze('1');

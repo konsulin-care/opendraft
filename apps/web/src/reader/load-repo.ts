@@ -3,9 +3,16 @@
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { MemoryWorkspace, readOnlyWorkspace } from '@opendraft/workspace';
 import { parse } from 'yaml';
-import { loadPublicSnapshot as loadGithubPublicSnapshot, NotFoundError } from './github-public';
+import { defaultBlobCache } from './blob-cache';
+import {
+  loadPublicSnapshot as loadGithubPublicSnapshot,
+  NotFoundError,
+  rawFileUrl,
+} from './github-public';
 import type { PublicSnapshot, ResolvedCommit } from './github-public';
-import type { SaveSnapshotOptions } from './reader-cache';
+import { lazyWorkspace } from './lazy-workspace';
+import type { LazyWorkspaceEntry } from './lazy-workspace';
+import type { CachedSnapshot, SaveSnapshotOptions } from './reader-cache';
 import type { ReaderRoute } from './route';
 
 /** A stage reported while a repository is being loaded. */
@@ -19,21 +26,15 @@ const CONFIG_PATH = 'opendraft.yml';
 
 /** One manuscript listed in `opendraft.yml`. */
 export interface ManuscriptEntry {
-  /** Manuscript id, e.g. `demo`. */
   id: string;
-  /** Repository-relative manuscript directory, e.g. `manuscripts/demo`. */
   path: string;
 }
 
 /** A loaded repository pinned to one commit. */
 export interface LoadedRepo {
-  /** Commit SHA the snapshot is pinned to. */
   sha: string;
-  /** Read-only workspace over the repository files. */
   workspace: WorkspaceAdapter;
-  /** Whether the repository contains `opendraft.yml`. */
   isOpenDraft: boolean;
-  /** Manuscripts declared in `opendraft.yml`; empty without the file. */
   manuscripts: ManuscriptEntry[];
   /** Resolve the current commit and return it when it differs from this snapshot. */
   checkForUpdate?: () => Promise<string | null>;
@@ -41,26 +42,25 @@ export interface LoadedRepo {
 
 /** A snapshot returned by the anonymous or relayed load path. */
 export interface RepoSnapshot {
-  /** Commit SHA the files belong to. */
   sha: string;
-  /** File contents keyed by repository-relative path. */
   files: Map<string, string>;
+  /** Optional tree manifest for lazy public workspaces. */
+  tree?: LazyWorkspaceEntry[];
+  /** Optional lazy blob downloader supplied by the public loader. */
+  fetchBlob?: (path: string, sha: string) => Promise<string>;
 }
 
 /** Injected dependencies of {@link loadRepo}. */
 export interface LoadRepoDeps {
-  /** Resolve a ref (default `HEAD`) to a commit SHA and its root tree. */
   resolveCommit: (owner: string, repo: string, ref?: string) => Promise<ResolvedCommit>;
-  /** Load the reader-visible files of a public repository anonymously. */
   loadPublicSnapshot: (
     owner: string,
     repo: string,
     ref: string | undefined,
     commit: ResolvedCommit,
   ) => Promise<PublicSnapshot>;
-  /** Snapshot cache keyed by owner, repo and commit SHA. */
   cache: {
-    loadSnapshot: (owner: string, repo: string, sha: string) => Promise<Map<string, string> | null>;
+    loadSnapshot: (owner: string, repo: string, sha: string) => Promise<CachedSnapshot | null>;
     // Mirrors reader-cache.saveSnapshot: positional owner/repo/sha/files plus flags.
     /* eslint-disable max-params */
     saveSnapshot: (
@@ -71,35 +71,22 @@ export interface LoadRepoDeps {
       options?: SaveSnapshotOptions,
     ) => Promise<void>;
     /* eslint-enable max-params */
-    /** Load the cached latest SHA for a ref, or null without a complete snapshot. */
     loadLatest?: (owner: string, repo: string, ref: string | undefined) => Promise<string | null>;
-    /** Store the latest SHA pointer for a ref. */
     saveLatest?: (owner: string, repo: string, ref: string | undefined, sha: string) => Promise<void>;
   };
-  /** Current BFF session identity, or null when anonymous. */
   getSession: () => Promise<unknown>;
-  /** Clone a private repository through the authenticated git relay. */
   cloneViaRelay: (owner: string, repo: string, ref?: string) => Promise<RepoSnapshot>;
 }
 
 /** Loader shape emitted by the default GitHub dependency before T14. */
-type LegacyLoadPublicSnapshot = (
-  owner: string,
-  repo: string,
-  ref?: string,
-) => Promise<PublicSnapshot>;
+type LegacyLoadPublicSnapshot = (owner: string, repo: string, ref?: string) => Promise<PublicSnapshot>;
 
 /** Dependencies accepted for compatibility with the pre-T14 default wiring. */
 type LegacyLoadRepoDeps = Omit<LoadRepoDeps, 'loadPublicSnapshot'> & {
   loadPublicSnapshot: LegacyLoadPublicSnapshot;
 };
 
-/**
- * Parse the manuscript list out of an `opendraft.yml` document.
- *
- * @param raw - Raw file contents of `opendraft.yml`.
- * @returns Every well-formed `{ id, path }` entry; empty when unparseable.
- */
+/** Parse well-formed `{ id, path }` entries out of `opendraft.yml`; empty when unparseable. */
 export function parseManuscripts(raw: string): ManuscriptEntry[] {
   let config: unknown;
   try {
@@ -123,43 +110,60 @@ export function parseManuscripts(raw: string): ManuscriptEntry[] {
   return entries;
 }
 
+/** Download one cached-snapshot blob, reusing the shared content-addressed cache. */
+async function fetchCachedBlob(
+  route: ReaderRoute,
+  sha: string,
+  path: string,
+  blobSha: string,
+): Promise<string> {
+  const cached = await defaultBlobCache.get(blobSha);
+  if (cached !== null) return cached;
+
+  const response = await fetch(rawFileUrl(route.owner, route.repo, sha, path));
+  if (!response.ok) throw new Error(`GitHub request failed with status ${response.status}`);
+  const text = await response.text();
+  await defaultBlobCache.set(blobSha, text);
+  return text;
+}
+
 /** Build the read-only workspace plus derived project metadata for a snapshot. */
-async function toLoadedRepo(snapshot: RepoSnapshot): Promise<LoadedRepo> {
-  const inner = new MemoryWorkspace();
-  for (const [path, content] of snapshot.files) {
-    await inner.writeFile(path, content);
+async function toLoadedRepo(snapshot: RepoSnapshot, route?: ReaderRoute): Promise<LoadedRepo> {
+  const cachedTree = (snapshot.files as CachedSnapshot).tree;
+  const tree = snapshot.tree ?? cachedTree;
+  const fetchBlob =
+    snapshot.fetchBlob ??
+    (route ? (path: string, sha: string) => fetchCachedBlob(route, snapshot.sha, path, sha) : undefined);
+  let workspace: WorkspaceAdapter;
+
+  if (tree !== undefined && fetchBlob !== undefined) {
+    workspace = lazyWorkspace({ entries: tree, eager: snapshot.files, fetchBlob });
+  } else {
+    const inner = new MemoryWorkspace();
+    for (const [path, content] of snapshot.files) {
+      await inner.writeFile(path, content);
+    }
+    workspace = readOnlyWorkspace(inner);
   }
 
   const config = snapshot.files.get(CONFIG_PATH);
 
   return {
     sha: snapshot.sha,
-    workspace: readOnlyWorkspace(inner),
+    workspace,
     isOpenDraft: config !== undefined,
     manuscripts: config === undefined ? [] : parseManuscripts(config),
   };
 }
 
-/**
- * Load a public snapshot at an already resolved commit.
- *
- * This adapter is the dependency wired into the reader's default deps; it
- * avoids a second commit lookup because {@link loadRepo} already resolved the
- * ref before deciding between the cache and the network.
- *
- * @param owner - Repository owner login.
- * @param repo - Repository name.
- * @param ref - Ref the route selected; unused once the commit is known.
- * @param commit - Commit resolved by {@link loadRepo}.
- * @returns The public snapshot pinned to the given commit.
- */
+/** Load a public snapshot at an already resolved commit without a second lookup. */
 export function loadPublicSnapshotAtCommit(
   owner: string,
   repo: string,
   ref: string | undefined,
   commit: ResolvedCommit,
 ): Promise<PublicSnapshot> {
-  return loadGithubPublicSnapshot(owner, repo, ref, fetch, { commit });
+  return loadGithubPublicSnapshot(owner, repo, ref, fetch, { commit, blobs: defaultBlobCache });
 }
 
 /** Store the latest-SHA pointer when the cache dependency supports it. */
@@ -187,7 +191,7 @@ async function openLatestSnapshot(
   if (files === null) return null;
 
   onPhase('opening');
-  const loaded = await toLoadedRepo({ sha: latest, files });
+  const loaded = await toLoadedRepo({ sha: latest, files }, route);
   return {
     ...loaded,
     checkForUpdate: async () => {
@@ -215,17 +219,23 @@ async function loadFromNetwork(
     if (cached !== null) {
       onPhase('opening');
       await saveLatestPointer(deps, route, commit.sha);
-      return await toLoadedRepo({ sha: commit.sha, files: cached });
+      return await toLoadedRepo({ sha: commit.sha, files: cached }, route);
     }
 
     downloadStarted = true;
     onPhase('downloading');
     const snapshot = await loadSnapshotForCommit(owner, repo, ref, commit);
     onPhase('saving');
-    await deps.cache.saveSnapshot(owner, repo, snapshot.sha, snapshot.files);
+    if (snapshot.tree !== undefined) {
+      await deps.cache.saveSnapshot(owner, repo, snapshot.sha, snapshot.files, {
+        tree: snapshot.tree,
+      });
+    } else {
+      await deps.cache.saveSnapshot(owner, repo, snapshot.sha, snapshot.files);
+    }
     await saveLatestPointer(deps, route, snapshot.sha);
     onPhase('preparing');
-    return await toLoadedRepo(snapshot);
+    return await toLoadedRepo(snapshot, route);
   } catch (error) {
     if (!(error instanceof NotFoundError)) throw error;
 
@@ -242,19 +252,7 @@ async function loadFromNetwork(
   }
 }
 
-/**
- * Load a repository at a route into a read-only workspace.
- *
- * Resolves the ref first so every load pins to one commit, then answers from
- * the snapshot cache when possible. A `NotFoundError` from the anonymous path
- * falls back to the relay clone when a session exists, and is rethrown for an
- * anonymous viewer. Loading progress is reported through `onPhase`.
- * @param route - Parsed reader route with owner, repo and optional ref.
- * @param deps - Injected GitHub, cache, session and relay dependencies.
- * @param onPhase - Optional callback receiving each loading phase in order.
- * @param options - Loading options; `fresh` ignores the latest-SHA pointer.
- * @returns The pinned commit, read-only workspace and project metadata.
- */
+/** Load a route into a read-only workspace, preferring cache over network. */
 export async function loadRepo(
   route: ReaderRoute,
   deps: LoadRepoDeps | LegacyLoadRepoDeps,
@@ -274,15 +272,7 @@ export async function loadRepo(
   return loadFromNetwork(route, deps, onPhase, loadSnapshotForCommit);
 }
 
-/**
- * Clone a repository through the authenticated git relay.
- * Loads the Buffer polyfill and the git implementation lazily so the
- * anonymous reader path never bundles or executes isomorphic-git.
- * @param owner - Repository owner login.
- * @param repo - Repository name.
- * @param ref - Optional branch or ref to check out.
- * @returns The resolved commit SHA and all working-tree files.
- */
+/** Clone through the authenticated git relay, loading git only when needed. */
 export async function cloneViaRelay(owner: string, repo: string, ref?: string): Promise<RepoSnapshot> {
   await import('../github/buffer-polyfill');
   const { RemoteGit, relayUrl, readWorkingFiles } = await import('@opendraft/git');

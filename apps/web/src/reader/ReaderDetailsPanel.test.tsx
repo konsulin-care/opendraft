@@ -7,9 +7,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import { ReaderDetailsPanel } from './ReaderDetailsPanel';
+import type { Proposal } from '../github/bff-review';
+import { ReaderDetailsPanel, ReaderProposalsProvider } from './ReaderDetailsPanel';
 
 const REPO = 'konsulin-care/citizen-science';
+
+const HEAD = 'a'.repeat(40);
+
+const PROPOSAL: Proposal = {
+  number: 7,
+  title: 'Review session for intro',
+  author: 'ada',
+  headRef: 'od-ada/review-20260101-120000',
+  headLabel: 'ada:od-ada/review-20260101-120000',
+  headSha: HEAD,
+  url: 'https://github.example/konsulin-care/citizen-science/pull/7',
+};
 
 const MANUSCRIPTS = [
   { id: 'alpha', title: 'Alpha study' },
@@ -17,21 +30,26 @@ const MANUSCRIPTS = [
 ];
 
 /** Render the panel with spies and a selected manuscript. */
-function renderPanel(overrides: Partial<Parameters<typeof ReaderDetailsPanel>[0]> = {}) {
+function renderPanel(
+  overrides: Partial<Parameters<typeof ReaderDetailsPanel>[0]> = {},
+  proposals: readonly Proposal[] | null = null,
+) {
   const onSelect = vi.fn();
   const onSelectAll = vi.fn();
   const onClose = vi.fn();
   render(
-    <ReaderDetailsPanel
-      id="reader-details"
-      repo={REPO}
-      manuscripts={MANUSCRIPTS}
-      selectedId="alpha"
-      onSelect={onSelect}
-      onSelectAll={onSelectAll}
-      onClose={onClose}
-      {...overrides}
-    />,
+    <ReaderProposalsProvider proposals={proposals}>
+      <ReaderDetailsPanel
+        id="reader-details"
+        repo={REPO}
+        manuscripts={MANUSCRIPTS}
+        selectedId="alpha"
+        onSelect={onSelect}
+        onSelectAll={onSelectAll}
+        onClose={onClose}
+        {...overrides}
+      />
+    </ReaderProposalsProvider>,
   );
   return { onSelect, onSelectAll, onClose };
 }
@@ -44,6 +62,37 @@ describe('ReaderDetailsPanel repository row', () => {
     expect(link).toHaveAttribute('href', `https://github.com/${REPO}`);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+});
+
+describe('ReaderDetailsPanel open proposals', () => {
+  it('lists open proposals with their review links for a signed-in reader', () => {
+    renderPanel({}, [PROPOSAL]);
+
+    expect(screen.getByText('Open proposals (1)')).toBeDefined();
+    expect(screen.getByText('Review session for intro')).toBeDefined();
+    const review = screen.getByRole('link', { name: 'Review changes' });
+    expect(review).toHaveAttribute(
+      'href',
+      '/konsulin-care/citizen-science/pull/7',
+    );
+  });
+
+  it('shows no proposals section for an anonymous reader', () => {
+    renderPanel();
+
+    expect(screen.queryByText(/Open proposals/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Review changes' })).toBeNull();
+  });
+});
+
+describe('ReaderDetailsPanel mode row', () => {
+  it('renders no mode selector', () => {
+    renderPanel();
+
+    expect(screen.queryByRole('group', { name: 'Mode' })).toBeNull();
+    expect(screen.queryByText('Suggesting')).toBeNull();
+    expect(screen.queryByText('Commenting')).toBeNull();
   });
 });
 

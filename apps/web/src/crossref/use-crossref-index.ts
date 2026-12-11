@@ -99,7 +99,9 @@ export function useCrossrefIndex(
   const key = shorts.join('\n');
 
   useEffect(() => {
-    void loadIndex(ws, dir, handle.index);
+    void loadIndex(ws, dir, handle.index).catch((err: unknown) => {
+      console.warn('crossref index load failed:', err);
+    });
   }, [ws, dir, key, handle]);
 
   const getCrossrefs = useCallback(() => handle.getCrossrefs(), [handle]);

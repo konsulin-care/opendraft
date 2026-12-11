@@ -8,8 +8,12 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { ProjectDiscovery } from '@opendraft/manuscript';
 import { discoverProject } from '@opendraft/manuscript';
 import type { BffSession, SessionState } from '../github/bff-client';
+import { clearDiffBase, setDiffBase } from '../review/editor-mode';
+import { setTrustedSessions } from '../review/load-sessions';
 import type { LoadedRepo, LoadPhase, OnLoadPhase } from './load-repo';
 import type { ReaderRoute } from './route';
+import type { LoadRequest, RouteRepoDeps } from './route-repo';
+import { loadRouteRepo } from './route-repo';
 
 /** Reader state loaded from the route and injected dependencies. */
 export interface ReaderState {
@@ -19,6 +23,8 @@ export interface ReaderState {
   loginEnabled: boolean;
   /** Loaded repository, or null while loading or after a load error. */
   repo: LoadedRepo | null;
+  /** Proposal head commit used as the review session base, or empty without a review. */
+  reviewBase: string;
   /** Load error, or null when the repository loaded. */
   error: unknown;
   /** Whether the repository is still loading. */
@@ -36,25 +42,11 @@ export interface ReaderState {
 }
 
 /** Dependencies the reader state hook needs from the page. */
-interface ReaderStateDeps {
-  /** Load a route while reporting phases, optionally bypassing the cache pointer. */
-  loadRepo: (
-    route: ReaderRoute,
-    onPhase: OnLoadPhase,
-    options: { fresh?: boolean },
-  ) => Promise<LoadedRepo>;
+interface ReaderStateDeps extends RouteRepoDeps {
   /** Read the session state from the BFF. */
   getSessionState: () => Promise<SessionState>;
   /** Clear the session and local private data. */
   logout: () => Promise<void>;
-}
-
-/** State of one requested load: whether it is fresh plus a reload counter. */
-interface LoadRequest {
-  /** Whether the loader should ignore the latest-SHA cache pointer. */
-  fresh: boolean;
-  /** Increments on every refresh to rerun the load effect. */
-  nonce: number;
 }
 
 /** Everything one load writes into component state. */
@@ -62,6 +54,7 @@ interface LoadSnapshot {
   session: BffSession | null;
   loginEnabled: boolean;
   repo: LoadedRepo | null;
+  reviewBase: string;
   error: unknown;
   loading: boolean;
   phase: LoadPhase;
@@ -76,6 +69,7 @@ const INITIAL_SNAPSHOT: LoadSnapshot = {
   session: null,
   loginEnabled: true,
   repo: null,
+  reviewBase: '',
   error: null,
   loading: true,
   phase: 'checking',
@@ -100,19 +94,26 @@ async function loadRepository(context: LoadContext): Promise<void> {
     update({ phase: next, ...(next === 'downloading' ? { firstVisit: true } : {}) });
   };
   try {
-    const [nextState, loaded] = await Promise.all([
+    const [nextState, prepared] = await Promise.all([
       deps.getSessionState(),
-      deps.loadRepo(route, onPhase, { fresh: request.fresh }),
+      loadRouteRepo(route, deps, request, onPhase),
     ]);
     if (isCancelled()) return;
+    if (prepared.diffBase === null) {
+      clearDiffBase();
+    } else {
+      setDiffBase(prepared.diffBase);
+    }
+    setTrustedSessions(prepared.trusted);
     update({
       session: nextState.session,
       loginEnabled: nextState.loginEnabled,
-      repo: loaded,
+      repo: prepared.repo,
+      reviewBase: prepared.reviewBase,
       error: null,
       loading: false,
     });
-    await checkForUpdate(loaded, isCancelled, (sha) => update({ updateAvailable: sha }));
+    await checkForUpdate(prepared.repo, isCancelled, (sha) => update({ updateAvailable: sha }));
   } catch (thrown) {
     if (!isCancelled()) update({ error: thrown, loading: false });
   }
@@ -133,7 +134,16 @@ function useLoadSnapshot(
     return () => {
       cancelled = true;
     };
-  }, [route.owner, route.repo, route.ref, deps, request]);
+  }, [
+    route.owner,
+    route.repo,
+    route.ref,
+    route.compare?.base,
+    route.compare?.head,
+    route.pull,
+    deps,
+    request,
+  ]);
   return { snapshot, setSnapshot };
 }
 

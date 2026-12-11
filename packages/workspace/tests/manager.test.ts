@@ -49,6 +49,45 @@ describe('WorkspaceManager', () => {
   });
 });
 
+describe('WorkspaceManager ref counting', () => {
+  let manager: WorkspaceManager;
+
+  beforeEach(() => {
+    manager = new WorkspaceManager();
+  });
+
+  it('shares one instance between concurrent get() calls', async () => {
+    const [first, second] = await Promise.all([
+      manager.get('concurrent-ws'),
+      manager.get('concurrent-ws'),
+    ]);
+
+    expect(first).toBe(second);
+    manager.release('concurrent-ws');
+    manager.release('concurrent-ws');
+  });
+
+  it('keeps the workspace open while a reference is held', async () => {
+    const ws = await manager.get('held-ws');
+    await ws.writeFile('a.md', 'a');
+    await manager.get('held-ws');
+
+    manager.release('held-ws');
+
+    expect(manager.has('held-ws')).toBe(true);
+    await expect(ws.listAll()).resolves.toEqual(['a.md']);
+    manager.release('held-ws');
+  });
+
+  it('ignores a release for an unknown id', async () => {
+    manager.release('never-opened');
+
+    const ws = await manager.get('never-opened');
+    await expect(ws.listAll()).resolves.toEqual([]);
+    manager.release('never-opened');
+  });
+});
+
 describe('WorkspaceManager.destroy', () => {
   let manager: WorkspaceManager;
 

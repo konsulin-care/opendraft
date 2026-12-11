@@ -1,15 +1,14 @@
 /**
- * Block header: the collapsible block's title row, owning the H1 title,
- * the level-1 warning badge, the word count, the save status and the
- * delete button. The disclosure
- * toggle carries `aria-expanded`. The warning badge reflects the body
- * as loaded: new level-1 headings cannot appear because the body's
- * heading guard demotes them to H2.
+ * Block header: the title row with the H1 title, level-1 warning badge,
+ * word count, save status, optional section comment and delete buttons.
  */
 import { useSyncExternalStore } from 'react';
-import { ChevronDown, Trash2 } from 'lucide-react';
+import { ChevronDown, MessageSquarePlus, Trash2 } from 'lucide-react';
+import { blockFileName } from '@opendraft/schema';
 import type { SaveStatus } from '../components/AppHeader';
 import { InlineEditField } from '../components/InlineEditField';
+import { useOptionalReviewContext } from '../review/review-context';
+import { requestComment } from '../review/review-sidebar-store';
 import { useReadOnly } from './read-only-context';
 
 /** Per-block level-1 warnings reported by mounted bodies, keyed by short name. */
@@ -18,9 +17,7 @@ const level1Warnings = new Map<string, boolean>();
 const level1Listeners = new Set<() => void>();
 
 /**
- * Whether a loaded block body carries a level-1 heading (an ATX `# `
- * line outside a fenced code block). The canonical heading line has
- * already been stripped by the caller.
+ * Whether a loaded body carries a level-1 heading outside a fenced code block.
  *
  * @param body - Loaded block body text.
  * @returns True when the body contains a level-1 heading.
@@ -44,9 +41,7 @@ function bodyHasLevel1(body: string): boolean {
 }
 
 /**
- * Report a block's loaded body so its header can show a warning badge
- * when the body already contains a level-1 heading. Read-only with
- * respect to the workspace: the file itself is never rewritten here.
+ * Report a block's loaded body so the header can warn on a level-1 heading.
  *
  * @param short - Block short name the body belongs to.
  * @param body - Loaded body text with the canonical heading stripped.
@@ -72,11 +67,7 @@ function subscribeLevel1Warning(listener: () => void): () => void {
 }
 
 /** Save-status labels, mirroring the app header indicator. */
-const SAVE_LABEL: Record<SaveStatus, string> = {
-  saved: 'Saved',
-  saving: 'Saving',
-  error: 'Save failed',
-};
+const SAVE_LABEL: Record<SaveStatus, string> = { saved: 'Saved', saving: 'Saving', error: 'Save failed' };
 
 /** Props for {@link BlockHeader}. */
 export interface BlockHeaderProps {
@@ -94,20 +85,11 @@ export interface BlockHeaderProps {
   saveStatus: SaveStatus;
   /** Open the delete confirmation for this block's section. */
   onOverflow?: () => void;
-  /**
-   * Save an edited header title — wired to `useBlocks().setTitle`.
-   * When omitted the header renders a static H1 instead of the
-   * inline-edit field.
-   */
+  /** Save an edited header title; renders a static H1 when omitted. */
   onTitleSave?: (title: string) => void | Promise<void>;
 }
 
-/**
- * Amber badge shown when the loaded body already contains a level-1
- * heading; read-only signal rendered only while the warning is on.
- *
- * @returns The warning badge markup.
- */
+/** Amber badge shown while the loaded body contains a level-1 heading. */
 function Level1Badge() {
   return (
     <span
@@ -120,22 +102,11 @@ function Level1Badge() {
   );
 }
 
-/**
- * Title typography shared by the static heading and the inline editor.
- * The block title outranks every body heading: 26px on small screens and
- * 30px from 640px up, against body H2 at 24px, in the serif title font.
- */
+/** Block-title typography, outranking every body heading. */
 const BLOCK_TITLE_TEXT_CLASS =
   'text-[1.625rem] sm:text-3xl font-bold leading-tight font-(family-name:--crepe-font-title)';
 
-/**
- * Header title: the inline-edit field when a save handler is wired,
- * otherwise the static H1 so consumers without rename support keep
- * their level-1 heading.
- *
- * @param props - Title value and the optional save handler.
- * @returns The title markup.
- */
+/** Header title: inline editor, or a static H1 without a save handler. */
 function HeaderTitle({
   title,
   onTitleSave,
@@ -144,9 +115,7 @@ function HeaderTitle({
   onTitleSave?: (title: string) => void | Promise<void>;
 }) {
   if (onTitleSave === undefined) {
-    return (
-      <h1 className={`flex-1 truncate text-gray-900 ${BLOCK_TITLE_TEXT_CLASS}`}>{title}</h1>
-    );
+    return <h1 className={`flex-1 truncate text-gray-900 ${BLOCK_TITLE_TEXT_CLASS}`}>{title}</h1>;
   }
   return (
     <span className="min-w-0 flex-1">
@@ -161,12 +130,7 @@ function HeaderTitle({
   );
 }
 
-/**
- * Word count and save status shown right of the title.
- *
- * @param props - Word count and autosave state.
- * @returns The word count and status markup.
- */
+/** Word count and save status shown right of the title. */
 function HeaderStatus({ wordCount, saveStatus }: { wordCount: number; saveStatus: SaveStatus }) {
   return (
     <>
@@ -181,28 +145,47 @@ function HeaderStatus({ wordCount, saveStatus }: { wordCount: number; saveStatus
 }
 
 /**
- * Header row of one block: disclosure toggle, H1 title,
- * word count, save status and delete button.
+ * Review state of the enclosing provider, or `null` outside one.
  *
- * @param props - See {@link BlockHeaderProps}.
- * @returns The rendered header markup.
+ * @returns The shared review state, or `null`.
  */
-export function BlockHeader({
-  short,
-  title,
-  collapsed,
-  onToggle,
-  wordCount,
-  saveStatus,
-  onOverflow,
-  onTitleSave,
-}: BlockHeaderProps) {
-  const readOnly = useReadOnly();
-  const hasLevel1Warning = useSyncExternalStore(
-    subscribeLevel1Warning,
-    () => level1Warnings.get(short) ?? false,
-    () => false,
+function useOptionalReview() {
+  return useOptionalReviewContext();
+}
+
+/** Section-level comment button that publishes a file-only pending comment. */
+function SectionCommentButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="Comment on section"
+      onClick={onClick}
+      className="inline-flex items-center justify-center rounded-md p-1 text-gray-500 hover:bg-gray-100"
+    >
+      <MessageSquarePlus aria-hidden="true" className="h-4 w-4" />
+    </button>
   );
+}
+
+/** Props for {@link HeaderRow}. */
+interface HeaderRowProps {
+  title: string;
+  collapsed: boolean;
+  onToggle: () => void;
+  wordCount: number;
+  saveStatus: SaveStatus;
+  onOverflow?: () => void;
+  onTitleSave?: (title: string) => void | Promise<void>;
+  readOnly: boolean;
+  hasLevel1Warning: boolean;
+  reviewVisible: boolean;
+  onComment: () => void;
+}
+
+/** The header toolbar: toggle, title, status, comment, delete. */
+function HeaderRow(props: HeaderRowProps) {
+  const { title, collapsed, onToggle, wordCount, saveStatus, onOverflow, onTitleSave } = props;
+  const { readOnly, hasLevel1Warning, reviewVisible, onComment } = props;
   return (
     <header className="flex items-center gap-2 border-b border-gray-200 px-3 py-2">
       <button
@@ -220,6 +203,7 @@ export function BlockHeader({
       <HeaderTitle title={title} onTitleSave={readOnly ? undefined : onTitleSave} />
       {hasLevel1Warning && <Level1Badge />}
       <HeaderStatus wordCount={wordCount} saveStatus={saveStatus} />
+      {reviewVisible && <SectionCommentButton onClick={onComment} />}
       {!readOnly && (
         <button
           type="button"
@@ -231,5 +215,49 @@ export function BlockHeader({
         </button>
       )}
     </header>
+  );
+}
+
+/**
+ * Header row of one block.
+ *
+ * @param props - See {@link BlockHeaderProps}.
+ * @returns The header markup.
+ */
+export function BlockHeader({
+  short,
+  title,
+  collapsed,
+  onToggle,
+  wordCount,
+  saveStatus,
+  onOverflow,
+  onTitleSave,
+}: BlockHeaderProps) {
+  const readOnly = useReadOnly();
+  const review = useOptionalReview();
+  const hasLevel1Warning = useSyncExternalStore(
+    subscribeLevel1Warning,
+    () => level1Warnings.get(short) ?? false,
+    () => false,
+  );
+  return (
+    <div data-testid="block-header-shell">
+      <HeaderRow
+        title={title}
+        collapsed={collapsed}
+        onToggle={onToggle}
+        wordCount={wordCount}
+        saveStatus={saveStatus}
+        onOverflow={onOverflow}
+        onTitleSave={onTitleSave}
+        readOnly={readOnly}
+        hasLevel1Warning={hasLevel1Warning}
+        reviewVisible={review !== null && !review.readOnly}
+        onComment={() =>
+          requestComment({ file: `blocks/${blockFileName(short)}`, anchor: null, fallback: false })
+        }
+      />
+    </div>
   );
 }

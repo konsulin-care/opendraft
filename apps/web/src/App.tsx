@@ -15,6 +15,11 @@ import { ProjectSidebar } from './components/project-drawer/ProjectSidebar';
 import { useProjects, projectRegistry } from './hooks/useProjects';
 import { useActiveFile } from './hooks/useActiveFile';
 import { useSession } from './hooks/use-session';
+import { useMediaQuery, NARROW_QUERY } from './hooks/use-media-query';
+import { useHorizontalSwipe } from './hooks/use-horizontal-swipe';
+import { swipeAction } from './hooks/swipe-gesture';
+import { useVirtualKeyboard } from './hooks/useVirtualKeyboard';
+import { useReviewSidebar } from './review/review-sidebar-store';
 import { loadFile } from './persistence';
 import { createOpenManuscriptRenamer } from './project/rename-manuscript';
 
@@ -96,6 +101,33 @@ function useWorkspacePaths(workspace: WorkspaceAdapter | null, active: ProjectRe
 
   return paths;
 }
+
+/**
+ * Wire narrow-viewport horizontal swipes to the project drawer and review sidebar.
+ *
+ * @param drawer - Drawer state and its open/close handlers.
+ * @param review - Review-sidebar state and its open/close handlers.
+ * @returns Nothing.
+ */
+function useSwipeNavigation(
+  drawer: ReturnType<typeof useDrawerState>,
+  review: ReturnType<typeof useReviewSidebar>,
+): void {
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const { open: keyboardOpen } = useVirtualKeyboard();
+  useHorizontalSwipe({
+    enabled: narrow,
+    keyboardOpen,
+    onSwipe: (direction) => {
+      const action = swipeAction({ direction, leftOpen: drawer.open, rightOpen: review.open });
+      if (action === 'open-left' && !drawer.open) drawer.toggle();
+      else if (action === 'close-left') drawer.close();
+      else if (action === 'open-right') review.openReviewSidebar();
+      else review.closeReviewSidebar();
+    },
+  });
+}
+
 /** Props for {@link HeaderSection}. */
 interface HeaderSectionProps {
   active: ProjectRecord | null;
@@ -195,19 +227,21 @@ export function App() {
   } = useProjects();
   const { activePath, openFile } = useActiveFile(workspace, active?.id ?? null);
   const paths = useWorkspacePaths(workspace, active);
-  const { session, loginEnabled, logout } = useSession();
-  const owners = useOwners(session);
+  const { session, loginEnabled, logout } = useSession(); const owners = useOwners(session);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
-  const { isDir, contentPath } = resolveContentPath(activePath, paths);
-  const file = useActiveFileContent(workspace, contentPath);
-  const drawer = useDrawerState();
-  const draft = useDraftSection({ project: active, workspace, session, owners, deps: createDraftSectionDeps(session) });
-  const returnTo = `${window.location.pathname}${window.location.search}`;
+  const [pendingReview, setPendingReview] = useState(0); const [reviewRoundCount, setReviewRoundCount] = useState(0);
+  const { isDir, contentPath } = resolveContentPath(activePath, paths); const file = useActiveFileContent(workspace, contentPath);
+  const drawer = useDrawerState(); const review = useReviewSidebar();
+  useSwipeNavigation(drawer, review);
+  const dirName = activePath === null ? null : manuscriptDirName(activePath);
+  const draft = useDraftSection({
+    project: active, workspace, session, owners, pendingReview, reviewRoundCount,
+    manuscriptDir: dirName, deps: createDraftSectionDeps(session),
+  });
 
   if (loading) return <div>Loading workspace...</div>;
   if (error) return <div>Error: {error.message}</div>;
   if (!workspace || !activePath) return <div>Empty workspace</div>;
-  const dirName = manuscriptDirName(activePath);
 
   return (
     <div className="flex h-dvh flex-col">
@@ -216,13 +250,16 @@ export function App() {
         workspace={workspace} openFile={openFile} activePath={activePath}
         switchTo={switchTo} saveStatus={saveStatus} status={draft.status}
         session={session} loginEnabled={loginEnabled} onLogout={logout}
-        returnTo={returnTo} action={draft.action} drawer={drawer}
+        returnTo={`${window.location.pathname}${window.location.search}`} action={draft.action} drawer={drawer}
       />
       <EditorArea
         workspace={workspace} activePath={activePath} isDir={isDir}
         file={file !== null && file.path === contentPath ? file : null}
         projectId={active?.id ?? ''} onSaveStatusChange={setSaveStatus}
         formattingToolbar openFile={openFile}
+        source={active?.source} session={session}
+        onReviewUnsavedChange={setPendingReview}
+        onReviewRoundCountChange={setReviewRoundCount}
       />
       <DrawerSection
         projects={projects} active={active} switchTo={switchTo}

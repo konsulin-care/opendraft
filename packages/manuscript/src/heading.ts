@@ -2,13 +2,14 @@
  * Canonical heading line utilities for block files.
  *
  * A block file opens with a heading
- * `# Title {#sec-<short> .deo-<role>}` (role class optional: custom
+ * `# Title {#sec-<short> .deo-<role> .class}` (role class optional: custom
  * sections carry no class) followed by the section body.
- * `splitHeading` parses that first line into title, anchor and role and
- * returns the remaining body verbatim; a file without such a leading
- * heading comes back body-only with null heading parts. `joinHeading`
- * reassembles heading and body into canonical file text, exactly
- * inverting `splitHeading`.
+ * `splitHeading` parses that first line into title, anchor, role and the
+ * ordered class list and returns the remaining body verbatim; a file
+ * without such a leading heading comes back body-only with null heading
+ * parts. `joinHeading` reassembles heading and body into canonical file
+ * text, exactly inverting `splitHeading`; `retitleHeading` rewrites only
+ * the title and keeps the attribute block byte-identical.
  */
 
 /** Parts of a canonical heading, used when rejoining a block file. */
@@ -19,6 +20,8 @@ export interface BlockHeading {
   anchor: string;
   /** Role without the `deo-` prefix, e.g. `methods`; omit for no class. */
   type?: string | null;
+  /** Ordered class list without the leading dots, role class included. */
+  classes?: string[];
 }
 
 /** A block file split into heading parts and the remaining body. */
@@ -30,15 +33,17 @@ export interface SplitHeading {
   /** Role without the `deo-` prefix; `null` for a heading with no class
    *  or a file with no heading. */
   type: string | null;
+  /** Ordered class list without the leading dots; empty without a heading. */
+  classes: string[];
   /** Text after the heading line; the whole file when there is no heading. */
   body: string;
 }
 
-/** Matches `# <title> {#sec-<short> [ .<class>]}` on a single line. */
-const HEADING_PATTERN = /^# (.+) \{#(sec-[a-z0-9-]+)(?: \.(doco-[a-z0-9-]+|deo-[a-z0-9-]+))?\}$/;
+/** Matches `# <title> {#sec-<short> [ .<class>]*}` on a single line. */
+const HEADING_PATTERN = /^# (.+) \{#(sec-[a-z0-9-]+)((?:\s+\.[^\s{}]+)*)\}$/;
 
 /** Matches a canonical heading line, capturing `# ` and the attribute block. */
-const HEADING_TAIL_PATTERN = /^(# ).+(\{#sec-[a-z0-9-]+(?:\s+\.(?:doco-[a-z0-9-]+|deo-[a-z0-9-]+))?\})$/;
+const HEADING_TAIL_PATTERN = /^(# ).+(\{#sec-[a-z0-9-]+(?:\s+\.[^\s{}]+)*\})$/;
 
 /** Prefix of a `.deo-<type>` role class token. */
 const TYPE_PREFIX = 'deo-';
@@ -65,6 +70,33 @@ function classToType(className: string | undefined): string | null {
 }
 
 /**
+ * Parse the class tail of a heading attribute block.
+ *
+ * @param tail - Whitespace-prefixed `.class` tokens, e.g. ` .a .b`.
+ * @returns Ordered class names without the leading dots; empty for a
+ *          class-less heading.
+ */
+function parseClasses(tail: string): string[] {
+  const trimmed = tail.trim();
+  if (trimmed === '') return [];
+  return trimmed.split(/\s+/).map((token) => token.replace(/^\./, ''));
+}
+
+/**
+ * Pick the role type from an ordered class list.
+ *
+ * @param classes - Class names without dots.
+ * @returns The section type for the first role class, or `null` when no
+ *          class names a role.
+ */
+function typeOfClasses(classes: string[]): string | null {
+  const roleClass = classes.find(
+    (className) => className.startsWith(TYPE_PREFIX) || className === GENERIC_CLASS,
+  );
+  return classToType(roleClass);
+}
+
+/**
  * Split a block file at its canonical leading heading.
  *
  * Only the first line is considered, so H2 and deeper headings anywhere in
@@ -81,11 +113,12 @@ export function splitHeading(text: string): SplitHeading {
   const firstLine = (lineEnd === -1 ? text : text.slice(0, lineEnd)).replace(/\r$/, '');
   const match = HEADING_PATTERN.exec(firstLine);
   if (match === null) {
-    return { title: null, anchor: null, type: null, body: text };
+    return { title: null, anchor: null, type: null, classes: [], body: text };
   }
-  const [, title, anchor, className] = match;
+  const [, title, anchor, tail] = match;
+  const classes = parseClasses(tail);
   const body = lineEnd === -1 ? '' : text.slice(lineEnd + 1);
-  return { title, anchor, type: classToType(className), body };
+  return { title, anchor, type: typeOfClasses(classes), classes, body };
 }
 
 /**
@@ -95,7 +128,9 @@ export function splitHeading(text: string): SplitHeading {
  * `# <title> {#<anchor> .doco-section}` for the generic `'section'`
  * type, `# <title> {#<anchor> .deo-<role>}` for a role, and no class
  * when the role is absent or null — followed by the body verbatim, the
- * exact inverse of `splitHeading`.
+ * exact inverse of `splitHeading`. When `classes` is present, the role
+ * class is emitted first and the remaining classes follow in their
+ * original order, so no class is dropped on a rewrite.
  *
  * @param heading - Heading parts (use literals when the file had no
  *                  leading heading of its own).
@@ -103,21 +138,30 @@ export function splitHeading(text: string): SplitHeading {
  * @returns Canonical block file text.
  */
 export function joinHeading(heading: BlockHeading, body: string): string {
-  let role = '';
-  if (heading.type) {
-    const className = heading.type === GENERIC_TYPE ? GENERIC_CLASS : `${TYPE_PREFIX}${heading.type}`;
-    role = ` .${className}`;
+  const roleClass = heading.type
+    ? heading.type === GENERIC_TYPE
+      ? GENERIC_CLASS
+      : `${TYPE_PREFIX}${heading.type}`
+    : null;
+  const classes = heading.classes ?? [];
+  const ordered: string[] = [];
+  if (roleClass !== null) ordered.push(roleClass);
+  for (const className of classes) {
+    if (className !== roleClass) ordered.push(className);
   }
+  const role = ordered.length === 0 ? '' : ordered.map((className) => ` .${className}`).join('');
   return `# ${heading.title} {#${heading.anchor}${role}}\n${body}`;
 }
 
 /**
  * Rewrite only the heading title of a block file.
  *
- * The attribute block (anchor and class token) is copied byte-for-byte,
- * so a legacy `.deo-section` heading stays `.deo-section` and a class-less
- * heading stays class-less; only the title text changes. Unlike
- * `splitHeading` + `joinHeading`, this never normalizes the class.
+ * The attribute block (anchor and every class token) is copied
+ * byte-for-byte, so a legacy `.deo-section` heading stays `.deo-section`,
+ * a multi-class heading keeps all of its classes and a class-less heading
+ * stays class-less; only the title text changes. Unlike
+ * `splitHeading` + `joinHeading`, this never normalizes or reorders the
+ * classes.
  *
  * @param text - Full block file text.
  * @param title - New heading title.

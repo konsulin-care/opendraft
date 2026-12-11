@@ -6,16 +6,26 @@
  * file while the anchor and file name stay unchanged. Pure render — no
  * Milkdown mount.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
+import { createMemoryDraftStorage } from '../review/draft-store';
+import { ReviewProvider } from '../review/review-context';
+import {
+  open as reviewSidebarOpen,
+  pendingComment,
+  resetReviewSidebar,
+} from '../review/review-sidebar-store';
 import { BlockHeader, reportLoadedBody } from './BlockHeader';
 import type { BlockHeaderProps } from './BlockHeader';
 import { useBlocks } from './use-blocks';
 
 /** Manuscript directory used by the rename fixture. */
 const DIR = 'manuscripts/demo';
+
+/** Base commit SHA shared by review fixtures. */
+const BASE = 'a'.repeat(40);
 
 /**
  * Render the header with fixture props for a block.
@@ -132,6 +142,84 @@ describe('BlockHeader title rename', () => {
       );
     });
     expect(await ws.listFiles(`${DIR}/blocks`)).toEqual(['_intro.qmd']);
+  });
+});
+
+/**
+ * Render the header inside a review provider over a fresh workspace.
+ *
+ * @param readOnly - Whether the provider presents a read-only reader surface.
+ * @returns The render result and the workspace backing the provider.
+ */
+function renderReviewHeader(readOnly = false) {
+  const ws = new MemoryWorkspace();
+  const result = render(
+    <ReviewProvider
+      workspace={ws}
+      manuscriptDir={DIR}
+      login="budi"
+      canPush={false}
+      storage={createMemoryDraftStorage()}
+      base={BASE}
+      readOnly={readOnly}
+    >
+      <BlockHeader
+        short="methods"
+        title="Methods"
+        collapsed={false}
+        onToggle={vi.fn()}
+        wordCount={42}
+        saveStatus="saved"
+      />
+    </ReviewProvider>,
+  );
+  return { ...result, ws };
+}
+
+describe('BlockHeader section comment', () => {
+  beforeEach(resetReviewSidebar);
+  afterEach(resetReviewSidebar);
+
+  it('shows no section Comment button outside a ReviewProvider', () => {
+    renderHeader('methods');
+
+    expect(screen.queryByRole('button', { name: 'Comment on section' })).not.toBeInTheDocument();
+  });
+
+  it('shows a MessageSquarePlus section Comment button inside a ReviewProvider', () => {
+    renderReviewHeader();
+
+    const button = screen.getByRole('button', { name: 'Comment on section' });
+    expect(button.querySelector('svg.lucide-message-square-plus')).toBeInTheDocument();
+  });
+
+  it('adds a section comment with the block file only and no start, end or exact', () => {
+    renderReviewHeader();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Comment on section' }));
+
+    expect(pendingComment()).toEqual({
+      file: 'blocks/_methods.qmd',
+      anchor: null,
+      fallback: false,
+    });
+    expect(reviewSidebarOpen()).toBe(true);
+  });
+
+  it('renders no section Comment button on a read-only surface', () => {
+    renderReviewHeader(true);
+
+    expect(screen.queryByRole('button', { name: 'Comment on section' })).not.toBeInTheDocument();
+  });
+
+  it('renders no inline review composer after the section Comment button is clicked', () => {
+    renderReviewHeader();
+
+    expect(screen.queryByTestId('review-composer')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Comment on section' }));
+
+    expect(screen.queryByTestId('review-composer')).not.toBeInTheDocument();
   });
 });
 

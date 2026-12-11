@@ -55,5 +55,40 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // Shared jsdom gaps (fake IntersectionObserver, Range.getClientRects).
+    setupFiles: ['./src/test-setup.ts'],
+    // Each file builds a fresh jsdom document and the Crepe suites
+    // cold-start a full Milkdown/CodeMirror editor inside their first
+    // test (~0.7-1.0s idle, more under a 376-file parallel run).
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
+    // Reuse one jsdom environment per worker instead of one per file;
+    // it was ~55% of tracked time across 376 files.
+    pool: 'vmThreads',
+    projects: [
+      {
+        test: {
+          // These load vite.config.ts (-> @tailwindcss/node ->
+          // module.registerHooks), which the vm pools cannot provide.
+          name: 'web-config',
+          environment: 'node',
+          pool: 'forks',
+          include: ['vite.config.test.ts', 'vite.pwa.test.ts', 'src/browser-externals.guard.test.ts'],
+        },
+      },
+      {
+        test: {
+          name: 'web-app',
+          include: ['**/*.{test,spec}.?(c|m)[jt]s?(x)'],
+          exclude: [
+            '**/node_modules/**',
+            '**/.git/**',
+            'vite.config.test.ts',
+            'vite.pwa.test.ts',
+            'src/browser-externals.guard.test.ts',
+          ],
+        },
+      },
+    ],
   },
 });

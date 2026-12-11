@@ -1,0 +1,154 @@
+/**
+ * Review thread decorations in the editor and reader.
+ *
+ * A faint warm tint distinguishes review highlights from the (neutral)
+ * text selection. The focused thread is stronger, overlapping threads
+ * darken in capped depth steps, outdated anchors get a dashed underline and
+ * insertion points get a thin caret marker.
+ */
+
+:root {
+  --od-thread-tint: rgba(245, 158, 11, 0.08);
+  --od-thread-tint-depth-2: rgba(245, 158, 11, 0.12);
+  --od-thread-tint-depth-3: rgba(245, 158, 11, 0.16);
+  --od-thread-tint-active: rgba(245, 158, 11, 0.24);
+  --od-thread-anchor: #b45309;
+  --od-thread-outdated: rgba(146, 64, 14, 0.7);
+  --od-suggesting: #16a34a;
+  --od-suggesting-edge: rgba(22, 163, 74, 0.55);
+  --od-suggest-del: #b91c1c;
+  --od-suggest-del-tint: rgba(185, 28, 28, 0.08);
+  --od-suggest-strike: rgba(120, 53, 15, 0.55);
+  --od-suggest-ins: #15803d;
+  --od-suggest-ins-tint: rgba(22, 163, 74, 0.14);
+  --od-suggest-marker: #15803d;
+  --od-pending-comment: rgba(250, 204, 21, 0.28);
+}
+
+.od-thread {
+  background-color: var(--od-thread-tint);
+  border-radius: 2px;
+  transition: background-color 120ms ease-out;
+}
+
+.od-thread--depth-2 {
+  background-color: var(--od-thread-tint-depth-2);
+}
+
+.od-thread--depth-3 {
+  background-color: var(--od-thread-tint-depth-3);
+}
+
+.od-thread--active {
+  background-color: var(--od-thread-tint-active);
+  box-shadow: inset 0 -1px 0 var(--od-thread-anchor);
+}
+
+.od-thread--outdated {
+  text-decoration: underline dashed var(--od-thread-outdated);
+  text-underline-offset: 2px;
+}
+
+.od-thread-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin: 0 1px;
+  vertical-align: text-bottom;
+  background-color: var(--od-thread-anchor);
+  border-radius: 1px;
+}
+
+.od-thread-caret.od-thread--active {
+  width: 3px;
+  background-color: var(--od-thread-anchor);
+}
+
+.od-thread-caret.od-thread--outdated {
+  background-color: var(--od-thread-outdated);
+}
+
+/*
+ * Suggestions: the replaced text is struck through, an expanded suggestion
+ * appends its replacement, and a paragraph break shows a pilcrow marker.
+ */
+.od-suggest-del {
+  text-decoration: line-through;
+  text-decoration-color: var(--od-suggest-del);
+  text-decoration-thickness: 1.5px;
+  border-radius: 2px;
+  background-color: var(--od-suggest-del-tint);
+}
+
+/* Live suggesting: deleted base text renders as a non-editable ghost. */
+.od-suggest-ghost {
+  text-decoration: line-through;
+  text-decoration-color: var(--od-suggest-del);
+  text-decoration-thickness: 1.5px;
+  border-radius: 2px;
+  background-color: var(--od-suggest-del-tint);
+  color: var(--od-suggest-del);
+  user-select: none;
+  cursor: help;
+  opacity: 0.85;
+}
+
+.od-suggest-strike {
+  text-decoration: line-through;
+  text-decoration-color: var(--od-suggest-strike);
+  text-decoration-thickness: 1px;
+}
+
+.od-suggest-ins {
+  color: var(--od-suggest-ins);
+  background-color: var(--od-suggest-ins-tint);
+  border-radius: 2px;
+  white-space: pre-wrap;
+}
+
+.od-suggest-marker {
+  display: inline-block;
+  margin: 0 0.15em;
+  color: var(--od-suggest-marker);
+  font-weight: 600;
+}
+
+/* Pending comment: the range being commented on keeps a subtle yellow tint. */
+.od-pending-comment {
+  background-color: var(--od-pending-comment);
+  border-radius: 2px;
+}
+
+/* Suggesting mode: green text caret is the in-editor mode signal. */
+.od-suggesting,
+.od-suggesting .ProseMirror,
+.od-suggesting [contenteditable='true'] {
+  caret-color: var(--od-suggesting);
+}
+
+/*
+ * Read-only review diffs (proposal heads and "show my changes").
+ * plugin-diff renders its own accept/reject controls; this view is
+ * informational, so the root marker hides them.
+ */
+.od-diff-readonly .milkdown-diff-controls,
+.od-diff-readonly .milkdown-diff-controls-block,
+.od-diff-readonly .milkdown-diff-accept,
+.od-diff-readonly .milkdown-diff-reject {
+  display: none;
+}
+
+.od-diff-readonly .milkdown-diff-added {
+  color: var(--od-suggest-ins);
+  background-color: var(--od-suggest-ins-tint);
+  border-radius: 2px;
+  text-decoration: none;
+}
+
+.od-diff-readonly .milkdown-diff-removed {
+  color: var(--od-suggest-del);
+  background-color: var(--od-suggest-del-tint);
+  border-radius: 2px;
+  text-decoration: line-through;
+  text-decoration-color: var(--od-suggest-del);
+}

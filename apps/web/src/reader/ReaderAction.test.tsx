@@ -57,10 +57,10 @@ describe('ReaderAction label', () => {
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
   });
 
-  it('suggests edits otherwise', () => {
+  it('labels the edit flow Edit for a viewer without push access', () => {
     render(<ReaderAction {...props({ access: READ_ONLY })} />);
 
-    expect(screen.getByRole('button', { name: 'Suggest edits' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
   });
 
   it('calls onConvert for a non-compliant repository and onTrigger otherwise', () => {
@@ -75,7 +75,7 @@ describe('ReaderAction label', () => {
     unmount();
 
     render(<ReaderAction {...props({ onConvert, onTrigger })} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Suggest edits' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(onTrigger).toHaveBeenCalledTimes(1);
   });
 });
@@ -89,9 +89,9 @@ describe('ReaderAction icons', () => {
     expect(container.querySelector('.lucide-pencil')).not.toBeNull();
   });
 
-  it('shows GitPullRequestCreate for Suggest edits and Upload for Convert to OpenDraft', () => {
+  it('shows a Pencil icon for Edit and Upload for Convert to OpenDraft', () => {
     const { unmount } = render(<ReaderAction {...props({ access: READ_ONLY })} />);
-    expect(document.querySelector('.lucide-git-pull-request-create')).not.toBeNull();
+    expect(document.querySelector('.lucide-pencil')).not.toBeNull();
     unmount();
 
     render(<ReaderAction {...props({ kind: 'non-compliant' })} />);
@@ -101,10 +101,10 @@ describe('ReaderAction icons', () => {
   it('hides its visible label below 400px while keeping the accessible name', () => {
     render(<ReaderAction {...props({ access: READ_ONLY })} />);
 
-    const button = screen.getByRole('button', { name: 'Suggest edits' });
-    expect(button).toHaveAttribute('aria-label', 'Suggest edits');
-    expect(button).toHaveAttribute('title', 'Suggest edits');
-    expect(screen.getByText('Suggest edits')).toHaveClass('hidden', 'min-[400px]:inline');
+    const button = screen.getByRole('button', { name: 'Edit' });
+    expect(button).toHaveAttribute('aria-label', 'Edit');
+    expect(button).toHaveAttribute('title', 'Edit');
+    expect(screen.getByText('Edit')).toHaveClass('hidden', 'min-[400px]:inline');
   });
 });
 
@@ -112,7 +112,7 @@ describe('ReaderAction busy states', () => {
   it('is disabled with a spinner while checking and keeps its label', () => {
     render(<ReaderAction {...props({ status: 'checking' })} />);
 
-    const button = screen.getByRole('button', { name: 'Suggest edits' });
+    const button = screen.getByRole('button', { name: 'Edit' });
     expect(button).toBeDisabled();
     expect(screen.getByTestId('reader-action-spinner')).toHaveClass('animate-spin');
   });
@@ -129,7 +129,7 @@ describe('ReaderAction busy states', () => {
     const onTrigger = vi.fn();
     render(<ReaderAction {...props({ status: 'checking', onTrigger })} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Suggest edits' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(onTrigger).not.toHaveBeenCalled();
   });
 });

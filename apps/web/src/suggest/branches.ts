@@ -4,6 +4,7 @@
  * Drafts live under `od-<login>/<slug>`. Legacy suggestions used
  * `opendraft/<login>/`; both prefixes are still recognised when resuming.
  */
+import { formatUtcTimestamp } from '@opendraft/review';
 
 /** Placeholder slug used until the draft gets its real name at first save. */
 export const PLACEHOLDER = 'untitled-draft';
@@ -16,27 +17,6 @@ export const PLACEHOLDER = 'untitled-draft';
  */
 export function suggestionPrefix(login: string): string {
   return `opendraft/${login}/`;
-}
-
-/** Pad a number to at least two digits. */
-function pad(value: number): string {
-  return value.toString().padStart(2, '0');
-}
-
-/**
- * Format a date as a UTC `YYYYMMDD-HHmmss` timestamp.
- *
- * @param date - Date to format.
- * @returns Compact UTC timestamp.
- */
-function formatUtcTimestamp(date: Date): string {
-  const year = date.getUTCFullYear().toString().padStart(4, '0');
-  const month = pad(date.getUTCMonth() + 1);
-  const day = pad(date.getUTCDate());
-  const hours = pad(date.getUTCHours());
-  const minutes = pad(date.getUTCMinutes());
-  const seconds = pad(date.getUTCSeconds());
-  return `${year}${month}${day}-${hours}${minutes}${seconds}`;
 }
 
 /**

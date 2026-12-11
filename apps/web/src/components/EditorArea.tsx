@@ -1,10 +1,17 @@
 import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
-import type { WorkspaceAdapter } from '@opendraft/workspace';
+import type { ProjectSource, WorkspaceAdapter } from '@opendraft/workspace';
+import type { BffSession } from '../github/bff-client';
+import type { ReviewerSession } from '../review/author-avatar';
+import { useReviewIdentity } from '../hooks/use-review-identity';
+import type { ReviewIdentity } from '../review/review-identity';
+import type { DraftStorage } from '../review/draft-store';
+import { createWorkspaceDraftStorage } from '../review/workspace-draft-storage';
 import type { SaveStatus } from './AppHeader';
 import { FolderNotice } from './FolderNotice';
 import { ManuscriptOverview } from './ManuscriptOverview';
 import { ManuscriptView } from './ManuscriptView';
+import { EditorErrorBoundary } from './EditorErrorBoundary';
 import { folderView } from '../project/folder-view';
 
 /** Source-only editor chunk, loaded on demand for file paths. */
@@ -33,6 +40,60 @@ export interface EditorAreaProps {
   formattingToolbar: boolean;
   /** Open a path (used by the folder notice's manuscripts action). */
   openFile: (path: string) => void;
+  /** Source of the active project; local when omitted. */
+  source?: ProjectSource;
+  /** Signed-in session, or null for an anonymous viewer. */
+  session?: BffSession | null;
+  /** Called with the unsaved review count whenever staged work changes. */
+  onReviewUnsavedChange?: (count: number) => void;
+  /** Called with the folded review round count whenever review state changes. */
+  onReviewRoundCountChange?: (count: number) => void;
+}
+
+/** Local draft storage backed by `window.localStorage`. */
+const BROWSER_DRAFT_STORAGE: DraftStorage = {
+  async get(key) {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem(key);
+  },
+  async set(key, value) {
+    if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
+  },
+  async delete(key) {
+    if (typeof window !== 'undefined') window.localStorage.removeItem(key);
+  },
+};
+
+/**
+ * Map the signed-in session to the reviewer profile shown on review surfaces.
+ *
+ * The display name falls back to the login and the avatar is resolved from the
+ * session's numeric user id by the review panel.
+ *
+ * @param session - Signed-in session, or null for an anonymous viewer.
+ * @returns The reviewer profile, or null when anonymous.
+ */
+function reviewerOf(session: BffSession | null | undefined): ReviewerSession | null {
+  if (session === null || session === undefined) return null;
+  return { login: session.login, id: session.id, name: session.name ?? session.login };
+}
+
+/**
+ * Pick the draft storage of a manuscript: the workspace for local projects
+ * (never committed) and browser storage for GitHub projects.
+ *
+ * @param source - Active project source, or undefined.
+ * @param workspace - Workspace of the active project.
+ * @param dir - Manuscript directory owning the draft.
+ * @returns Storage the review draft is persisted in.
+ */
+function draftStorageFor(
+  source: ProjectSource | undefined,
+  workspace: WorkspaceAdapter,
+  dir: string,
+): DraftStorage {
+  return source?.kind === 'github'
+    ? BROWSER_DRAFT_STORAGE
+    : createWorkspaceDraftStorage(workspace, dir);
 }
 
 /**
@@ -45,14 +106,34 @@ export interface EditorAreaProps {
  * @param props - See {@link EditorAreaProps}.
  * @returns The body element, or null while a file is loading.
  */
-function editorBody({
-  workspace, activePath, isDir, file, projectId,
-  onSaveStatusChange, formattingToolbar, openFile,
-}: EditorAreaProps): ReactNode {
+function editorBody(
+  {
+    workspace, activePath, isDir, file, projectId,
+    onSaveStatusChange, formattingToolbar, openFile, source,
+    onReviewUnsavedChange, onReviewRoundCountChange,
+  }: EditorAreaProps,
+  identity: ReviewIdentity,
+  reviewer: ReviewerSession | null,
+): ReactNode {
   if (isDir) {
     const view = folderView(activePath);
     if (view.kind === 'manuscript') {
-      return <ManuscriptView workspace={workspace} dir={view.root} projectKey={projectId} />;
+      return (
+        <ManuscriptView
+          workspace={workspace}
+          dir={view.root}
+          projectKey={projectId}
+          reviewLogin={identity.login}
+          reviewReviewer={reviewer}
+          reviewCanPush={identity.canPush}
+          reviewBase={identity.base}
+          reviewScope={projectId}
+          reviewStorage={draftStorageFor(source, workspace, view.root)}
+          reviewSaveBar={false}
+          {...(onReviewUnsavedChange !== undefined ? { onReviewUnsavedChange } : {})}
+          {...(onReviewRoundCountChange !== undefined ? { onReviewRoundCountChange } : {})}
+        />
+      );
     }
     if (view.kind === 'overview') {
       return <ManuscriptOverview workspace={workspace} openFile={openFile} />;
@@ -83,5 +164,13 @@ function editorBody({
  * @returns The `<main>` region holding the routed body.
  */
 export function EditorArea(props: EditorAreaProps) {
-  return <main style={{ flex: 1, overflow: 'hidden' }}>{editorBody(props)}</main>;
+  const identity = useReviewIdentity({ source: props.source, session: props.session ?? null });
+  const reviewer = reviewerOf(props.session);
+  return (
+    <main style={{ flex: 1, overflow: 'hidden' }}>
+      <EditorErrorBoundary resetKey={props.activePath}>
+        {editorBody(props, identity, reviewer)}
+      </EditorErrorBoundary>
+    </main>
+  );
 }

@@ -52,6 +52,29 @@ function makePublishDeps(overrides: Partial<PublishProjectDeps> = {}) {
   return { deps, setSource };
 }
 
+/** Build a GitHub-backed project record with a base commit. */
+function githubRecord(forkBase?: string): ProjectRecord {
+  return {
+    id: 'project-1',
+    name: 'paper',
+    source: {
+      kind: 'github',
+      owner: 'octocat',
+      repo: 'paper',
+      branch: 'od-octocat/paper',
+      upstream: { owner: 'octocat', repo: 'paper', defaultBranch: 'main' },
+      private: false,
+      pushed: true,
+      syncedSha: 'synced-sha',
+      digest: {},
+      pullNumber: null,
+      ...(forkBase === undefined ? {} : { forkBase }),
+    },
+    createdAt: 1,
+    lastOpenedAt: 1,
+  };
+}
+
 /** Act context handed to a draft action. */
 function context() {
   return { project: record(), resolveConflicts: () => ({}) };
@@ -97,5 +120,45 @@ describe('createDraftSectionDeps publish', () => {
     await expect(
       draft.publish(context(), { owner: 'octocat', repo: 'paper', private: false }),
     ).rejects.toThrow('Sign in to GitHub first.');
+  });
+});
+
+describe('createDraftSectionDeps revision stat', () => {
+  it('compares the forkBase block texts with the active workspace', async () => {
+    const workspace = new MemoryWorkspace();
+    await workspace.writeFile('manuscripts/paper/blocks/intro.qmd', 'one\ntwo\nthree\n');
+    const workspaceFor = vi.fn(async () => workspace);
+    const revisionBase = vi.fn(
+      async () => new Map([['manuscripts/paper/blocks/intro.qmd', 'one\nthree\nfour\n']]),
+    );
+    const draft = createDraftSectionDeps(SESSION, { revisionBase, getWorkspace: workspaceFor });
+    const project = githubRecord('fork-sha');
+
+    const stat = await draft.revisionStat(project);
+
+    expect(revisionBase).toHaveBeenCalledWith(project, 'fork-sha');
+    expect(workspaceFor).toHaveBeenCalledWith('project-1');
+    expect(stat).toEqual({ changed: 1, added: 0, removed: 0, addedLines: 1, removedLines: 1 });
+  });
+
+  it('falls back to the syncedSha when the project has no forkBase', async () => {
+    const revisionBase = vi.fn(async () => new Map<string, string>());
+    const draft = createDraftSectionDeps(SESSION, {
+      revisionBase,
+      getWorkspace: async () => new MemoryWorkspace(),
+    });
+
+    await draft.revisionStat(githubRecord());
+
+    expect(revisionBase).toHaveBeenCalledWith(expect.anything(), 'synced-sha');
+  });
+
+  it('reports no revision stat for a local-only project', async () => {
+    const draft = createDraftSectionDeps(SESSION, {
+      revisionBase: vi.fn(async () => new Map<string, string>()),
+      getWorkspace: async () => new MemoryWorkspace(),
+    });
+
+    await expect(draft.revisionStat(record())).resolves.toBeNull();
   });
 });

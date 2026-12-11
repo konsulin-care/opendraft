@@ -20,6 +20,12 @@ describe('isSuggestionPath', () => {
     expect(isSuggestionPath('manuscripts.md')).toBe(false);
     expect(isSuggestionPath('src/article.md')).toBe(false);
   });
+
+  it('rejects the local review draft file', () => {
+    expect(
+      isSuggestionPath('manuscripts/paper/_review/.draft.json'),
+    ).toBe(false);
+  });
 });
 
 describe('fileDigest', () => {

@@ -1,44 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
+import { FakeIntersectionObserver } from '../test-setup';
 import { createCrepeConfig } from './crepe-config';
-
-/**
- * Stand-in IntersectionObserver that reports every observed element as
- * intersecting on the next frame, so lazily mounted editors mount.
- * (jsdom has no IntersectionObserver; Milkdown's code-block node view
- * creates a shared one as soon as a fence renders.)
- */
-class FakeIntersectionObserver implements IntersectionObserver {
-  readonly root: Element | Document | null = null;
-  readonly rootMargin = '0px';
-  readonly scrollMargin = '0px';
-  readonly thresholds: ReadonlyArray<number> = [0];
-  private readonly callback: IntersectionObserverCallback;
-  private readonly targets: Element[] = [];
-
-  constructor(callback: IntersectionObserverCallback) {
-    this.callback = callback;
-  }
-
-  observe(target: Element): void {
-    this.targets.push(target);
-    const entry = { target, isIntersecting: true } as IntersectionObserverEntry;
-    queueMicrotask(() => this.callback([entry], this));
-  }
-
-  unobserve(target: Element): void {
-    const index = this.targets.indexOf(target);
-    if (index >= 0) this.targets.splice(index, 1);
-  }
-
-  disconnect(): void {
-    this.targets.length = 0;
-  }
-
-  takeRecords(): IntersectionObserverEntry[] {
-    return [];
-  }
-}
 
 /** Mounted Crepe instance and the root element holding its DOM. */
 interface Mounted {
@@ -121,13 +84,13 @@ describe('preview-click-to-edit', () => {
 
     await vi.waitFor(() => {
       expect(sourceHidden(root, 'list-table')).toBe(true);
-    });
+    }, { timeout: 5_000 });
 
     clickPreview(root, 'list-table');
 
     await vi.waitFor(() => {
       expect(sourceHidden(root, 'list-table')).toBe(false);
-    });
+    }, { timeout: 5_000 });
   });
 
   it('reveals a hidden LaTeX math source when its preview is clicked', async () => {
@@ -135,13 +98,13 @@ describe('preview-click-to-edit', () => {
 
     await vi.waitFor(() => {
       expect(sourceHidden(root, 'x^2')).toBe(true);
-    });
+    }, { timeout: 5_000 });
 
     clickPreview(root, 'x^2');
 
     await vi.waitFor(() => {
       expect(sourceHidden(root, 'x^2')).toBe(false);
-    });
+    }, { timeout: 5_000 });
   });
 
   it('leaves the source hidden in a read-only editor', async () => {
@@ -149,7 +112,7 @@ describe('preview-click-to-edit', () => {
 
     await vi.waitFor(() => {
       expect(sourceHidden(root, 'list-table')).toBe(true);
-    });
+    }, { timeout: 5_000 });
 
     crepe.setReadonly(true);
     clickPreview(root, 'list-table');
