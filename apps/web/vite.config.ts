@@ -55,6 +55,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // Shared jsdom gaps (fake IntersectionObserver, Range.getClientRects).
+    setupFiles: ['./src/test-setup.ts'],
     // Each file builds a fresh jsdom document and the Crepe suites
     // cold-start a full Milkdown/CodeMirror editor inside their first
     // test (~0.7-1.0s idle, more under a 376-file parallel run).
