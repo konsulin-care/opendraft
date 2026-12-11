@@ -8,7 +8,7 @@
  * stay literal because the document is the source of truth.
  */
 
-import { ChangeSet } from 'prosemirror-changeset';
+import { ChangeSet } from '@milkdown/kit/prose/changeset';
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
 import type { EditorState } from '@milkdown/kit/prose/state';
 import type { Node as PmNode } from '@milkdown/kit/prose/model';
