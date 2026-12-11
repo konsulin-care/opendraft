@@ -96,6 +96,8 @@ export { openProjectFs, deleteProjectFs } from './indexeddb-fs.js';
 export { commitFilesOnBranch, readWorkingFiles } from './branch-commit.js';
 export { ensureBranch } from './ensure-branch.js';
 export { findMergeBaseDeepening, MergeBaseNotFoundError } from './merge-base.js';
+export { readCommitFiles, listPathAuthors } from './read-tree.js';
+export type { PathAuthor, ListPathAuthorsOptions } from './read-tree.js';
 export { commitTree } from './merge-commit.js';
 export type {
   CommitTreeOptions,
