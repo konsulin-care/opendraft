@@ -12,6 +12,8 @@ import { FolderNotice } from './FolderNotice';
 import { ManuscriptOverview } from './ManuscriptOverview';
 import { ManuscriptView } from './ManuscriptView';
 import { EditorErrorBoundary } from './EditorErrorBoundary';
+import { ConflictFileView } from './conflicts/ConflictFileView';
+import { useFileConflict } from '../conflicts/conflict-context';
 import { folderView } from '../project/folder-view';
 
 /** Source-only editor chunk, loaded on demand for file paths. */
@@ -114,6 +116,7 @@ function editorBody(
   }: EditorAreaProps,
   identity: ReviewIdentity,
   reviewer: ReviewerSession | null,
+  merging: boolean,
 ): ReactNode {
   if (isDir) {
     const view = folderView(activePath);
@@ -141,6 +144,7 @@ function editorBody(
     return <FolderNotice onGoToManuscripts={() => openFile(MANUSCRIPTS_ROOT)} />;
   }
   if (file === null) return null;
+  if (merging) return <ConflictFileView path={file.path} />;
   return (
     <Suspense fallback={null}>
       <ManuscriptEditor
@@ -166,10 +170,11 @@ function editorBody(
 export function EditorArea(props: EditorAreaProps) {
   const identity = useReviewIdentity({ source: props.source, session: props.session ?? null });
   const reviewer = reviewerOf(props.session);
+  const merging = useFileConflict(props.activePath).file !== null;
   return (
     <main style={{ flex: 1, overflow: 'hidden' }}>
       <EditorErrorBoundary resetKey={props.activePath}>
-        {editorBody(props, identity, reviewer)}
+        {editorBody(props, identity, reviewer, merging)}
       </EditorErrorBoundary>
     </main>
   );

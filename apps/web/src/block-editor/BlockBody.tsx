@@ -4,7 +4,7 @@
  * canonical heading, and demotes every body heading-1 to an H2.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { Editor } from '@milkdown/kit/core';
 import { $prose } from '@milkdown/kit/utils';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
@@ -30,6 +30,8 @@ import {
 } from './read-only-context';
 import type { WordCountSink } from './read-only-context';
 import { useBlockReview } from '../review/use-block-review';
+import { useFileConflict } from '../conflicts/conflict-context';
+import { ConflictFileView } from '../components/conflicts/ConflictFileView';
 import { registerDiffView, startDiffReview } from '../review/diff-view';
 import { isSuggestionMode, useEditorMode } from '../review/editor-mode';
 import { useReviewContext } from '../review/review-context';
@@ -50,9 +52,7 @@ function useReviewState(file: string): { revision: number; available: boolean } 
   try {
     const review = useReviewContext();
     return { revision: review.fileRevision(file), available: true };
-  } catch {
-    return { revision: 0, available: false };
-  }
+  } catch { return { revision: 0, available: false }; }
 }
 
 /**
@@ -119,8 +119,7 @@ function buildBlockEditor(
   fileText: string,
   fallbackTitle: string,
 ): CrepeInstance | null {
-  const { ws, short, bibPath } = options;
-  const { rootRef, headingRef, citationStateRef, onWordCountRef, crossrefsRef } = options;
+  const { ws, short, bibPath, rootRef, headingRef, citationStateRef, onWordCountRef, crossrefsRef } = options;
   const root = rootRef.current;
   if (root === null) return null;
   const { heading, body } = captureLoadedHeading(fileText, fallbackTitle, short, GENERIC_TYPE);
@@ -153,8 +152,7 @@ function deferDestroy(crepe: CrepeInstance): Promise<void> {
  * earned mounting; a revision bump rebuilds it from the rewritten raw text.
  */
 function useCrepeEditor(options: CrepeEditorOptions): boolean {
-  const { mounted, fileText, ws, short, bibPath, readOnly, title, diff } = options;
-  const { rootRef, editorRef } = options;
+  const { mounted, fileText, ws, short, bibPath, readOnly, title, diff, rootRef, editorRef } = options;
   const [ready, setReady] = useState(false);
   const titleRef = useRef(title);
   titleRef.current = title;
@@ -203,10 +201,7 @@ function useCrepeEditor(options: CrepeEditorOptions): boolean {
 }
 
 /** Start the read-only diff view once the editor and head text exist. */ // eslint-disable-next-line max-params
-function useDiffView(
-  ready: boolean, base: string | null, head: string | null,
-  editorRef: RefObject<Editor | null>, rootRef: RefObject<HTMLDivElement | null>,
-): void {
+function useDiffView(ready: boolean, base: string | null, head: string | null, editorRef: RefObject<Editor | null>, rootRef: RefObject<HTMLDivElement | null>): void {
   useEffect(() => {
     if (!ready || base === null || head === null) return;
     const editor = editorRef.current, root = rootRef.current;
@@ -217,9 +212,7 @@ function useDiffView(
 function useBodyFlush(short: string, joinedSaver: DebouncedSaver): void {
   useEffect(() => {
     bodyFlushers.set(short, joinedSaver.flush);
-    return () => {
-      bodyFlushers.delete(short);
-    };
+    return () => { bodyFlushers.delete(short); };
   }, [short, joinedSaver]);
 }
 
@@ -242,6 +235,20 @@ function useBlockRefs(props: BlockBodyProps) {
   return { hostRef, rootRef, editorRef, headingRef, citationStateRef, onWordCountRef, onEditorReadyRef, crossrefsRef };
 }
 
+/** Host of a block body: the conflict view when merged, else the editor root. */
+function BlockBodyHost({ hostRef, rootRef, fileName, path, merging, mounted, editorText, review }: {
+  hostRef: RefObject<HTMLDivElement | null>; rootRef: RefObject<HTMLDivElement | null>;
+  fileName: string; path: string; merging: boolean; mounted: boolean;
+  editorText: string | null; review: ReactNode;
+}) {
+  return (
+    <div ref={hostRef} data-testid="block-body-host" data-block-file={fileName}>
+      {merging ? <ConflictFileView path={path} /> : mounted && editorText !== null ? <div ref={rootRef} data-testid="block-body-editor" /> : null}
+      {review}
+    </div>
+  );
+}
+
 /**
  * One lazily mounted visual editor for a block body: loads the block
  * file, mounts Crepe once the block has earned mounting, autosaves user
@@ -254,15 +261,15 @@ export function BlockBody(props: BlockBodyProps) {
   const { ws, dir, short, file, title, collapsed, onSaveStatus } = props;
   const { hostRef, rootRef, editorRef, headingRef, citationStateRef, onWordCountRef, onEditorReadyRef, crossrefsRef } =
     useBlockRefs(props);
-  const mounted = useLazyMount(hostRef, !collapsed);
   const fileName = file ?? blockFileName(short);
   const path = `${dir}/blocks/${fileName}`;
+  const merging = useFileConflict(path).file !== null;
+  const mounted = useLazyMount(hostRef, !collapsed && !merging);
   const readOnly = useReadOnly();
   const suggestingAllowed = useSuggestingAllowed();
   const { mode, diffBase } = useEditorMode();
   const { revision, available } = useReviewState(`blocks/${fileName}`);
-  // A read-only block becomes editable only while Suggesting and a review
-  // provider can intercept every edit; its saver stays inert.
+  // A read-only block is editable only while Suggesting and a review provider can intercept edits.
   const accepting = readOnly && suggestingAllowed && available && isSuggestionMode(mode);
   const diffText = diffBase?.get(`blocks/${fileName}`) ?? null;
   const editorReadOnly = diffText !== null || (readOnly && !accepting);
@@ -289,12 +296,5 @@ export function BlockBody(props: BlockBodyProps) {
     saver: joinedSaver, syncContent: NOOP_SYNC,
     onEditorReady: (api) => onEditorReadyRef.current?.(api),
   });
-  return (
-    <div ref={hostRef} data-testid="block-body-host" data-block-file={fileName}>
-      {mounted && editorText !== null && (
-        <div ref={rootRef} data-testid="block-body-editor" />
-      )}
-      {review.ui}
-    </div>
-  );
+  return <BlockBodyHost hostRef={hostRef} rootRef={rootRef} fileName={fileName} path={path} merging={merging} mounted={mounted} editorText={editorText} review={review.ui} />;
 }
