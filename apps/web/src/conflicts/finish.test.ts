@@ -163,6 +163,7 @@ describe('finishMerge save session', () => {
       expect.objectContaining({
         branch: BRANCH,
         parents: ['local-sha', 'remote-sha'],
+        baseTree: 'remote-sha',
       }),
     );
     const options = vi.mocked(deps.commitTree).mock.calls[0][2];

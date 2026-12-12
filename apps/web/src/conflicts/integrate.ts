@@ -281,6 +281,7 @@ export async function integrateRemote(
   const sha = await deps.commitTree(repo.fs, repo.dir, {
     branch: repo.branch,
     parents: [localSha, remoteSha],
+    baseTree: remoteSha,
     files: resolved,
     message: INTEGRATE_COMMIT_MESSAGE,
     author: deps.author ?? DEFAULT_AUTHOR,

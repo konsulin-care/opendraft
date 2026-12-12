@@ -142,6 +142,7 @@ describe('integrateRemote clean divergence', () => {
       expect.objectContaining({
         branch: BRANCH,
         parents: ['local-sha', 'remote-sha'],
+        baseTree: 'remote-sha',
       }),
     );
     const options = vi.mocked(deps.commitTree).mock.calls[0][2];
@@ -214,6 +215,7 @@ describe('integrateRemote stored decisions', () => {
     expect(deps.commitTree).toHaveBeenCalledTimes(1);
     const options = vi.mocked(deps.commitTree).mock.calls[0][2];
     expect(options.parents).toEqual(['local-sha', 'remote-sha']);
+    expect(options.baseTree).toBe('remote-sha');
     expect(options.files.get(PATH)).toBe(LOCAL_CONFLICT);
     expect(deps.push).toHaveBeenCalledTimes(1);
     expect(result).toEqual({

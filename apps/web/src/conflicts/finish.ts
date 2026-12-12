@@ -199,6 +199,7 @@ export async function finishMerge(
   const sha = await deps.commitTree(repo.fs, repo.dir, {
     branch: session.branch,
     parents: [session.localSha, session.remoteSha],
+    baseTree: session.remoteSha,
     files: resolved,
     message: INTEGRATE_COMMIT_MESSAGE,
     author: deps.author ?? DEFAULT_AUTHOR,
