@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it, afterEach } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { APP_BAR_HEIGHT } from '../app-bar-layout';
+import {
+  REVIEW_SIDEBAR_WIDTH,
+  openReviewSidebar,
+  resetReviewSidebar,
+  setReviewSidebarPresence,
+} from '../../review/review-sidebar-store';
 import { HeaderShell } from './HeaderShell';
 
 describe('HeaderShell slots', () => {
@@ -108,6 +114,45 @@ describe('HeaderShell panel', () => {
     expect(withoutPanel.className).not.toMatch(/\bhidden\b/);
     expect(withoutPanel.className).not.toMatch(/\bmd:block\b/);
     expect(withoutPanel.className).toMatch(/\bblock\b/);
+  });
+});
+
+describe('HeaderShell review sidebar inset', () => {
+  /** Original `window.matchMedia` descriptor restored after each test. */
+  const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  const stubWidth = (width: number): void => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true, writable: true,
+      value: (media: string): MediaQueryList => {
+        const max = /max-width:\s*(\d+)px/.exec(media);
+        return {
+          matches: max !== null && width <= Number(max[1]), media, onchange: null,
+          addEventListener: () => undefined, removeEventListener: () => undefined,
+        } as unknown as MediaQueryList;
+      },
+    });
+  };
+  afterEach(() => {
+    act(() => resetReviewSidebar());
+    if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia);
+  });
+  const openWide = (): void => {
+    stubWidth(1280);
+    act(() => { setReviewSidebarPresence(true); openReviewSidebar(); });
+  };
+  it('reserves the sidebar width while the overlay is open on a wide viewport', () => {
+    openWide(); render(<HeaderShell title="Title" action={<button type="button">ACTION</button>} />);
+    expect(screen.getByTestId('header-row').style.paddingRight).toBe(REVIEW_SIDEBAR_WIDTH);
+  });
+  it('reserves no extra space while the overlay is closed', () => {
+    stubWidth(1280); act(() => setReviewSidebarPresence(true));
+    render(<HeaderShell title="Title" action={<button type="button">ACTION</button>} />);
+    expect(screen.getByTestId('header-row').style.paddingRight).toBe('');
+  });
+  it('reserves no extra space on a narrow viewport', () => {
+    stubWidth(375); act(() => { setReviewSidebarPresence(true); openReviewSidebar(); });
+    render(<HeaderShell title="Title" action={<button type="button">ACTION</button>} />);
+    expect(screen.getByTestId('header-row').style.paddingRight).toBe('');
   });
 });
 
