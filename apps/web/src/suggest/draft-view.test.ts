@@ -38,6 +38,11 @@ function view(state: SuggestionState, pendingSaves = 0) {
   return draftView({ source: github(), state, pendingSaves });
 }
 
+/** Build a view with a pending conflict session and its undecided hunks. */
+function conflictView(state: SuggestionState, pendingConflict: number) {
+  return draftView({ source: github(), state, pendingSaves: 0, pendingConflict });
+}
+
 describe('draftView actions', () => {
   it('publishes a local project with no menu entries', () => {
     expect(draftView({ source: LOCAL, state: 'local-only', pendingSaves: 0 })).toEqual({
@@ -146,6 +151,48 @@ describe('draftView copy review link', () => {
       const entry = view(state).menu.find((item) => item.label === 'Copy review link');
       expect(entry?.disabled).not.toBe(true);
     }
+  });
+});
+
+describe('draftView pending conflict', () => {
+  it('shows the conflict count in the chip of a pending session', () => {
+    expect(conflictView('open', 2).chip).toBe('2 conflicts');
+    expect(conflictView('open', 1).chip).toBe('1 conflict');
+    expect(conflictView('draft', 0).chip).toBe('0 conflicts');
+  });
+
+  it('disables the submit action while a conflict session is pending', () => {
+    expect(conflictView('local-only', 2)).toMatchObject({
+      primary: 'Submit',
+      primaryDisabled: true,
+    });
+    expect(conflictView('draft', 2)).toMatchObject({
+      primary: 'Submit',
+      primaryDisabled: true,
+    });
+  });
+
+  it('disables the update action while a conflict session is pending', () => {
+    for (const state of ['open', 'revision-needed', 'remote-moved'] as const) {
+      expect(conflictView(state, 2)).toMatchObject({
+        primary: 'Send update',
+        primaryDisabled: true,
+      });
+    }
+  });
+
+  it('offers Finish merge once no hunk is undecided', () => {
+    expect(conflictView('open', 0)).toMatchObject({
+      primary: 'Finish merge',
+      chip: '0 conflicts',
+    });
+    expect(conflictView('open', 0).primaryDisabled).toBeUndefined();
+  });
+
+  it('keeps the state chip and primary action when no conflict session is pending', () => {
+    expect(view('open').chip).toBe('Sent for review');
+    expect(view('open').primary).toBe('Send update');
+    expect(view('open').primaryDisabled).toBeUndefined();
   });
 });
 

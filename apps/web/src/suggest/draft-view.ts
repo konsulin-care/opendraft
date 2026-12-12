@@ -19,6 +19,13 @@ export interface DraftViewInput {
   pendingSaves: number;
   /** Number of review items staged in the draft that are not uploaded yet. */
   pendingReview?: number;
+  /**
+   * Number of conflict hunks that still have no decision.
+   *
+   * Omit the field when no conflict session is pending; `0` means a session is
+   * pending but every hunk is decided and the merge can be finished.
+   */
+  pendingConflict?: number;
 }
 
 /** Kind of the main draft action, used to pick its icon. */
@@ -44,6 +51,8 @@ export interface DraftView {
   chip: string;
   /** Kind of the main action, used to pick its icon. */
   kind: DraftActionKind;
+  /** True when the main action cannot run until the pending merge is finished. */
+  primaryDisabled?: boolean;
 }
 
 /** Action and menu derived from one suggestion state. */
@@ -142,6 +151,16 @@ function withPendingReview(chip: string, pendingReview: number): string {
 }
 
 /**
+ * Build the chip of a pending conflict session.
+ *
+ * @param undecided - Number of conflict hunks without a decision.
+ * @returns The chip label, e.g. "2 conflicts".
+ */
+function conflictChip(undecided: number): string {
+  return `${undecided} ${undecided === 1 ? 'conflict' : 'conflicts'}`;
+}
+
+/**
  * Derive whether copying a review link can still hand off a revision.
  *
  * Merged, closed and branch-deleted drafts have nothing left ahead of the
@@ -165,7 +184,8 @@ function canCopyReview(state: SuggestionState): boolean {
  * describes the remote state and adds pending saves and review items when the
  * workspace has unsent changes.
  *
- * @param input - Project source, remote state, pending-save and review counts.
+ * @param input - Project source, remote state, pending-save and review counts,
+ * and the undecided count of a pending conflict session.
  * @returns The primary action, menu entries and status chip.
  */
 export function draftView({
@@ -173,10 +193,19 @@ export function draftView({
   state,
   pendingSaves,
   pendingReview = 0,
+  pendingConflict,
 }: DraftViewInput): DraftView {
-  const chip = withPendingReview(withPendingSaves(chipFor(state), pendingSaves), pendingReview);
+  const pending = pendingConflict === undefined ? null : conflictChip(pendingConflict);
+  const chip = pending ?? withPendingReview(withPendingSaves(chipFor(state), pendingSaves), pendingReview);
   if (source.kind === 'local') {
-    return { primary: 'Publish to GitHub', menu: [], chip, kind: 'publish' };
+    if (pending === null) return { primary: 'Publish to GitHub', menu: [], chip, kind: 'publish' };
+    return {
+      primary: pendingConflict === 0 ? 'Finish merge' : 'Publish to GitHub',
+      menu: [],
+      chip,
+      kind: 'publish',
+      ...(pendingConflict === 0 ? {} : { primaryDisabled: true }),
+    };
   }
 
   const { primary, menu, kind } = actionsFor(state);
@@ -185,6 +214,12 @@ export function draftView({
   const changes = source.forkBase === undefined
     ? withCopy
     : [...withCopy, item('show-changes', 'Show my changes')];
+  if (pending !== null) {
+    if (pendingConflict === 0) {
+      return { primary: 'Finish merge', menu: changes, chip, kind };
+    }
+    return { primary, menu: changes, chip, kind, primaryDisabled: true };
+  }
   return { primary, menu: changes, chip, kind };
 }
 
