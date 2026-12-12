@@ -3,7 +3,6 @@ import { Fragment, createElement, useCallback, useEffect, useState } from 'react
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import type { ProjectRecord, WorkspaceAdapter } from '@opendraft/workspace';
 import type { BffSession, Owner } from '../github/bff-client';
-import { ConflictDialog } from '../components/draft/ConflictDialog';
 import { DraftAction } from '../components/draft/DraftAction';
 import type { DraftActionItem } from '../components/draft/DraftAction';
 import { ReviewLinkDialog } from '../components/draft/ReviewLinkDialog';
@@ -205,7 +204,6 @@ function dialogNodes(props: DialogNodesProps): ReactNode {
   else if (mode !== null && source.kind === 'github') children.push(sendDialog(context, mode, closeDialog));
   const link = reviewLinkDialog(context);
   if (link !== null) children.push(link);
-  if (context.draft.conflicts !== null) children.push(h(ConflictDialog, { key: 'conflicts', paths: context.draft.conflicts, onResolve: context.draft.resolveConflicts }));
   if (gate !== null) children.push(gatePopover(gate, context, closeGate));
   return children.length === 0 ? null : h(Fragment, null, ...children);
 }

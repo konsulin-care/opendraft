@@ -1,26 +1,23 @@
-/** Draft workflow controller: load, derive view, run actions, resolve conflicts. */
+/** Draft workflow controller: load, derive view, run actions and merge hunks. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectRecord } from '@opendraft/workspace';
+import type { Decisions, Resolution, TreeMerge } from '@opendraft/manuscript';
 import type { FsClient } from '../../../../packages/git/node_modules/isomorphic-git/index.js';
+import type { AbortMergeResult, FinishMergeResult } from '../conflicts/finish';
+import type { ConflictSession } from '../conflicts/session-store';
 import { useEditorMode } from '../review/editor-mode';
 import { draftView, type DraftView } from '../suggest/draft-view';
-import type {
-  SaveConflictChoice,
-  SaveConflictResolver,
-  SaveGitHubResult,
-} from '../suggest/save';
+import type { SaveGitHubResult } from '../suggest/save';
 import type { SuggestionStatus } from '../suggest/status';
-import type {
-  SendSuggestionInput,
-  SendSuggestionResult,
-  SendUpdateInput,
-} from '../suggest/submit';
-import { errorMessage, useRunner } from './use-draft-runner';
+import type { SendSuggestionInput, SendSuggestionResult, SendUpdateInput } from '../suggest/submit';
+import { errorMessage, useRunner, useSnapshot, mergedNotice, persistDecision, restartNotice, undecidedCount, uniqueNames } from './use-draft-runner';
 export const DRAFT_NOTICE_TIMEOUT_MS = 4000;
 const SAVED_NOTICE = 'Saved to GitHub';
 export interface DraftSnapshot {
   status: SuggestionStatus;
   pendingSaves?: number;
+  session?: ConflictSession | null;
+  conflictCount?: number;
 }
 export interface PublishDraftInput {
   owner?: string;
@@ -29,26 +26,23 @@ export interface PublishDraftInput {
 }
 export interface DraftActionContext {
   project: ProjectRecord;
-  resolveConflicts: SaveConflictResolver;
 }
-export interface UseDraftDeps {
+export interface ConflictDeps {
+  loadSession?: (project: ProjectRecord) => Promise<ConflictSession | null>;
+  loadDecisions?: (project: ProjectRecord, merge: TreeMerge) => Promise<Decisions>;
+  setDecision?: (project: ProjectRecord, hunkId: string, resolution: Resolution) => Promise<void>;
+  finishMerge?: (context: DraftActionContext) => Promise<FinishMergeResult>;
+  abortMerge?: (context: DraftActionContext) => Promise<AbortMergeResult>;
+}
+export interface UseDraftDeps extends ConflictDeps {
   load: (project: ProjectRecord) => Promise<DraftSnapshot>;
   /** Read manuscript block files at a commit sha for the change preview. */
   readForkBase?: (project: ProjectRecord, sha: string) => Promise<Map<string, string>>;
   save: (context: DraftActionContext) => Promise<SaveGitHubResult>;
-  send: (
-    context: DraftActionContext,
-    input: SendSuggestionInput,
-  ) => Promise<SendSuggestionResult>;
-  update: (
-    context: DraftActionContext,
-    input: SendUpdateInput,
-  ) => Promise<SaveGitHubResult>;
+  send: (context: DraftActionContext, input: SendSuggestionInput) => Promise<SendSuggestionResult>;
+  update: (context: DraftActionContext, input: SendUpdateInput) => Promise<SaveGitHubResult>;
   startNew: (context: DraftActionContext) => Promise<unknown>;
-  publish: (
-    context: DraftActionContext,
-    input: PublishDraftInput,
-  ) => Promise<unknown>;
+  publish: (context: DraftActionContext, input: PublishDraftInput) => Promise<unknown>;
 }
 export interface DraftActions {
   save: () => Promise<void>;
@@ -65,8 +59,12 @@ export interface UseDraftResult extends DraftActions {
   busy: boolean;
   error: string | null;
   notice: string | null;
-  conflicts: string[] | null;
-  resolveConflicts: (choices: Record<string, SaveConflictChoice>) => void;
+  session: ConflictSession | null;
+  decisions: Decisions;
+  conflictCount: number;
+  resolveHunk: (id: string, resolution: Resolution) => Promise<void>;
+  finishMerge: () => Promise<void>;
+  abortMerge: () => Promise<void>;
   showingChanges: boolean;
   showChanges: () => Promise<void>;
 }
@@ -78,69 +76,9 @@ interface ActionEffects {
 function sentNotice(number: number): string {
   return `Suggestion #${number} sent`;
 }
-function useLoadEffect(
-  projectId: string | undefined,
-  refresh: () => Promise<void>,
-  setError: (error: string | null) => void,
-  setLoading: (loading: boolean) => void,
-): void {
-  useEffect(() => {
-    let cancelled = false;
-    const load = async (initial: boolean): Promise<void> => {
-      try {
-        await refresh();
-      } catch (thrown) {
-        if (!cancelled) setError(errorMessage(thrown));
-      } finally {
-        if (initial && !cancelled) setLoading(false);
-      }
-    };
-    setLoading(true);
-    void load(true);
-    const onFocus = (): void => void load(false);
-    window.addEventListener('focus', onFocus);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [projectId, refresh, setError, setLoading]);
-}
-
-function useSnapshot(
-  project: ProjectRecord | null,
-  deps: UseDraftDeps,
-) {
-  const [status, setStatus] = useState<SuggestionStatus | null>(null);
-  const [pendingSaves, setPendingSaves] = useState(0);
-  const [loading, setLoading] = useState(project !== null);
-  const [error, setError] = useState<string | null>(null);
-  const latestDeps = useRef(deps);
-  const latestProject = useRef(project);
-  latestDeps.current = deps;
-  latestProject.current = project;
-  const refresh = useCallback(async (): Promise<void> => {
-    const active = latestProject.current;
-    if (active === null) {
-      setStatus(null);
-      setPendingSaves(0);
-      setLoading(false);
-      return;
-    }
-    const snapshot = await latestDeps.current.load(active);
-    setStatus(snapshot.status);
-    setPendingSaves(snapshot.pendingSaves ?? 0);
-  }, []);
-  useLoadEffect(project?.id, refresh, setError, setLoading);
-  return { status, pendingSaves, loading, error, setError, setPendingSaves, refresh };
-}
-
 function useUi() {
   const [notice, setNotice] = useState<string | null>(null);
-  const [conflicts, setConflicts] = useState<string[] | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pending = useRef<{
-    resolve: (choices: Record<string, SaveConflictChoice>) => void;
-  } | null>(null);
   useEffect(() => () => {
     if (timer.current !== null) clearTimeout(timer.current);
   }, []);
@@ -152,24 +90,7 @@ function useUi() {
       setNotice(null);
     }, DRAFT_NOTICE_TIMEOUT_MS);
   }, []);
-  const resolver = useCallback<SaveConflictResolver>(
-    (paths) =>
-      new Promise((resolve) => {
-        pending.current = { resolve };
-        setConflicts(paths);
-      }),
-    [],
-  );
-  const resolveConflicts = useCallback(
-    (choices: Record<string, SaveConflictChoice>): void => {
-      const waiting = pending.current;
-      pending.current = null;
-      setConflicts(null);
-      waiting?.resolve(choices);
-    },
-    [],
-  );
-  return { notice, setNotice, showNotice, conflicts, resolver, resolveConflicts };
+  return { notice, setNotice, showNotice };
 }
 function createActions(
   deps: UseDraftDeps,
@@ -184,14 +105,13 @@ function createActions(
       if (action === null) return;
       const result = await run(() => deps.save(action));
       if (result?.kind === 'saved') showNotice(SAVED_NOTICE);
+      if (result?.kind === 'merged') showNotice(mergedNotice(result.authors));
       if (result?.kind === 'pending') setPendingSaves(result.pendingSaves);
     },
     send: async (input = {}) => {
       const action = context();
       if (action === null) return;
-      const result = await run(() => deps.send(action, input), {
-        rethrow: true,
-      });
+      const result = await run(() => deps.send(action, input), { rethrow: true });
       if (result?.kind === 'created' || result?.kind === 'updated') {
         showNotice(sentNotice(result.number));
       }
@@ -200,9 +120,7 @@ function createActions(
     update: async (input = {}) => {
       const action = context();
       if (action === null) return;
-      const result = await run(() => deps.update(action, input), {
-        rethrow: true,
-      });
+      const result = await run(() => deps.update(action, input), { rethrow: true });
       if (result?.kind === 'saved') {
         const number = currentStatus()?.number;
         showNotice(number === undefined ? SAVED_NOTICE : sentNotice(number));
@@ -211,11 +129,15 @@ function createActions(
     },
     startNew: async () => {
       const action = context();
-      if (action !== null) await run(() => deps.startNew(action));
+      if (action === null) return;
+      const result = await run(() => deps.startNew(action));
+      const kind = (result as { kind?: unknown } | null)?.kind;
+      if (kind === 'restarted') showNotice(restartNotice(action.project));
     },
     publish: async (input = {}) => {
       const action = context();
-      if (action !== null) await run(() => deps.publish(action, input));
+      if (action === null) return;
+      await run(() => deps.publish(action, input));
     },
   };
 }
@@ -236,6 +158,64 @@ async function readForkBaseFiles(project: ProjectRecord, sha: string): Promise<M
   return files;
 }
 
+function useMergeActions(
+  deps: UseDraftDeps,
+  snapshot: ReturnType<typeof useSnapshot>,
+  ui: ReturnType<typeof useUi>,
+  runner: ReturnType<typeof useRunner>,
+) {
+  const { run, context } = runner;
+  const resolveHunk = useCallback(async (id: string, resolution: Resolution): Promise<void> => {
+    const action = context();
+    if (action === null) return;
+    try {
+      await persistDecision(action.project, id, resolution, deps);
+      snapshot.addDecision(id, resolution);
+    } catch (thrown) {
+      snapshot.setError(errorMessage(thrown));
+    }
+  }, [context, deps, snapshot.addDecision, snapshot.setError]);
+  const finishMerge = useCallback(async (): Promise<void> => {
+    const action = context();
+    if (action === null || deps.finishMerge === undefined) return;
+    const pending = snapshot.session;
+    const result = await run(() => deps.finishMerge!(action));
+    if (result?.kind === 'merged') {
+      const names = uniqueNames(pending?.authors);
+      const count = Object.keys(pending?.authors ?? {}).length || names.length;
+      ui.showNotice(mergedNotice(names, count));
+      snapshot.clearSession();
+    } else if (result?.kind === 'restart') {
+      ui.showNotice(restartNotice(action.project));
+      snapshot.clearSession();
+    } else if (result?.kind === 'unresolved') {
+      snapshot.setError(`Resolve ${result.count} conflicts first`);
+    }
+  }, [context, deps.finishMerge, run, snapshot, ui]);
+  const abortMerge = useCallback(async (): Promise<void> => {
+    const action = context();
+    if (action === null || deps.abortMerge === undefined) return;
+    const result = await run(() => deps.abortMerge!(action));
+    if (result?.kind === 'aborted') snapshot.clearSession();
+  }, [context, deps.abortMerge, run, snapshot]);
+  return { resolveHunk, finishMerge, abortMerge };
+}
+
+function useShowChanges(project: ProjectRecord | null, deps: UseDraftDeps) {
+  const { diffBase, setDiffBase, clearDiffBase } = useEditorMode();
+  const showChanges = useCallback(async (): Promise<void> => {
+    if (diffBase !== null) {
+      clearDiffBase();
+      return;
+    }
+    if (project === null || project.source.kind !== 'github') return;
+    const sha = project.source.forkBase;
+    if (sha === undefined) return;
+    setDiffBase(await (deps.readForkBase ?? readForkBaseFiles)(project, sha));
+  }, [clearDiffBase, deps.readForkBase, diffBase, project, setDiffBase]);
+  return { showChanges, showingChanges: diffBase !== null };
+}
+
 /**
  * Load, run and refresh the draft workflow; see {@link UseDraftResult}.
  *
@@ -251,7 +231,7 @@ export function useDraft(
 ): UseDraftResult {
   const snapshot = useSnapshot(project, deps);
   const ui = useUi();
-  const runner = useRunner(project, ui.resolver, {
+  const runner = useRunner(project, {
     refresh: snapshot.refresh,
     setError: snapshot.setError,
     setNotice: ui.setNotice,
@@ -261,17 +241,8 @@ export function useDraft(
     setPendingSaves: snapshot.setPendingSaves,
     currentStatus: () => snapshot.status,
   });
-  const { diffBase, setDiffBase, clearDiffBase } = useEditorMode();
-  const showChanges = useCallback(async (): Promise<void> => {
-    if (diffBase !== null) {
-      clearDiffBase();
-      return;
-    }
-    if (project === null || project.source.kind !== 'github') return;
-    const sha = project.source.forkBase;
-    if (sha === undefined) return;
-    setDiffBase(await (deps.readForkBase ?? readForkBaseFiles)(project, sha));
-  }, [clearDiffBase, deps.readForkBase, diffBase, project, setDiffBase]);
+  const merge = useMergeActions(deps, snapshot, ui, runner);
+  const { showChanges, showingChanges } = useShowChanges(project, deps);
   const view = draftView({
     source: project?.source ?? { kind: 'local' },
     state: snapshot.status?.state ?? 'local-only',
@@ -280,8 +251,9 @@ export function useDraft(
   });
   return {
     ...actions,
+    ...merge,
     showChanges,
-    showingChanges: diffBase !== null,
+    showingChanges,
     status: snapshot.status,
     pendingSaves: snapshot.pendingSaves,
     view,
@@ -289,8 +261,9 @@ export function useDraft(
     busy: runner.busy,
     error: snapshot.error,
     notice: ui.notice,
-    conflicts: ui.conflicts,
-    resolveConflicts: ui.resolveConflicts,
+    session: snapshot.session,
+    decisions: snapshot.decisions,
+    conflictCount: snapshot.session === null ? 0 : undecidedCount(snapshot.session.merge, snapshot.decisions),
   };
 }
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Draft section tests: the hook exposes the split action, header status and the
- * send, publish and conflict dialogs as project state changes.
+ * send and publish dialogs as project state changes.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -12,7 +12,7 @@ import { preflight } from '../publish/preflight';
 import { createReviewDraftStore, reviewDraftStorageKey } from '../review/draft-store';
 import type { DraftStorage } from '../review/draft-store';
 import type { BffSession, Owner } from '../github/bff-client';
-import type { SaveConflictChoice, SaveGitHubResult } from '../suggest/save';
+import type { SaveGitHubResult } from '../suggest/save';
 import type { PublishRoundResult } from '../suggest/publish-round';
 import type { SendSuggestionResult } from '../suggest/submit';
 import type { DraftSectionDeps, UseDraftSectionInput } from './use-draft-section';
@@ -140,22 +140,22 @@ describe('useDraftSection dialogs', () => {
     expect(await screen.findByRole('dialog', { name: 'Publish to GitHub' })).toBeInTheDocument();
     expect(screen.getByText('Who can see it')).toBeInTheDocument();
   });
-  it('renders the per-file conflict dialog when a save surfaces conflicts', async () => {
-    let choices: Record<string, SaveConflictChoice> | null = null;
-    const deps = makeDeps({
-      save: vi.fn(async (context) => {
-        choices = await context.resolveConflicts(['manuscripts/paper/index.qmd']);
-        return { kind: 'saved' as const, sha: 'next-sha' };
-      }),
-    });
+  it('does not mount a conflict dialog while a conflict session is pending', async () => {
+    const hunk = {
+      id: 'hunk-1', path: 'manuscripts/paper/index.qmd',
+      base: 'Base.', local: 'Mine.', remote: 'Theirs.',
+    };
+    const session = {
+      kind: 'save' as const, baseSha: 'base-sha', localSha: 'local-sha',
+      remoteSha: 'remote-sha', branch: 'od-octocat/untitled-draft',
+      merge: { files: [{ path: hunk.path, segments: [{ kind: 'conflict' as const, hunk }] }], deleted: [] },
+      authors: { [hunk.path]: [{ name: 'Ava', timestamp: '2026-01-01T00:00:00.000Z' }] },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    const deps = makeDeps({ loadSession: vi.fn(async () => session) });
     render(<Section {...makeInput(DRAFT, deps)} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Save to GitHub' }));
-    expect(await screen.findByRole('dialog', { name: 'Resolve conflicts' })).toBeInTheDocument();
-    expect(screen.getByText('manuscripts/paper/index.qmd')).toBeInTheDocument();
-    expect(screen.getByText('Keep my version')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(choices).toEqual({ 'manuscripts/paper/index.qmd': 'theirs' }));
+    await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft'));
+    expect(screen.queryByRole('dialog', { name: 'Resolve conflicts' })).not.toBeInTheDocument();
   });
 });
 describe('useDraftSection review link', () => {
