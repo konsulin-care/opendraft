@@ -24,13 +24,13 @@ export interface FreshnessBannerProps {
 }
 
 const BANNER =
-  'flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 shadow-sm';
-const LABEL = 'text-sm font-medium text-gray-900';
+  'flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500 bg-amber-100 px-3 py-2 shadow-sm';
+const LABEL = 'text-sm font-medium text-amber-800';
 const ACTIONS = 'flex items-center gap-2';
 const UPDATE_BUTTON =
   'min-h-9 rounded-md bg-black px-3 text-sm font-medium text-white hover:bg-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-700 disabled:cursor-not-allowed disabled:opacity-50';
 const RESOLVE_BUTTON =
-  'min-h-9 rounded-md bg-amber-600 px-3 text-sm font-medium text-white hover:bg-amber-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-700';
+  'min-h-9 rounded-md bg-red-600 px-3 text-sm font-medium text-white hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-700';
 
 /**
  * Pick the approved styling for a banner button.
