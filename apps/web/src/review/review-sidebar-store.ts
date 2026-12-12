@@ -9,6 +9,10 @@
 
 import { useSyncExternalStore } from 'react';
 import type { CapturedAnchor } from '@opendraft/review';
+import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
+
+/** Width of the open review sidebar overlay on wide screens. */
+export const REVIEW_SIDEBAR_WIDTH = '20rem';
 
 /** A comment waiting for its text, published by a comment entry surface. */
 export interface PendingComment {
@@ -43,11 +47,13 @@ export interface ReviewSidebarState {
 interface Snapshot {
   open: boolean;
   pending: PendingComment | null;
+  present: boolean;
 }
 
 let currentOpen = false;
 let currentPending: PendingComment | null = null;
-let snapshot: Snapshot = { open: false, pending: null };
+let currentPresent = false;
+let snapshot: Snapshot = { open: false, pending: null, present: false };
 
 const listeners = new Set<() => void>();
 
@@ -81,7 +87,7 @@ function subscribe(listener: () => void): () => void {
  * @returns Nothing.
  */
 function publish(): void {
-  snapshot = { open: currentOpen, pending: currentPending };
+  snapshot = { open: currentOpen, pending: currentPending, present: currentPresent };
   emit();
 }
 
@@ -110,6 +116,32 @@ export function open(): boolean {
  */
 export function pendingComment(): PendingComment | null {
   return currentPending;
+}
+
+/**
+ * Read whether a review sidebar surface is currently mounted.
+ *
+ * @returns True while a manuscript view hosts the sidebar.
+ */
+export function sidebarPresent(): boolean {
+  return currentPresent;
+}
+
+/**
+ * Record whether a review sidebar surface is currently mounted.
+ *
+ * The header inset reads this so a stale open flag from a previous route
+ * never shifts the header while no sidebar is on screen.
+ *
+ * @param value - Whether a sidebar surface is mounted.
+ * @returns Nothing.
+ */
+export function setReviewSidebarPresence(value: boolean): void {
+  if (value === currentPresent) {
+    return;
+  }
+  currentPresent = value;
+  publish();
 }
 
 /**
@@ -179,6 +211,7 @@ export function clearPendingComment(): void {
 export function resetReviewSidebar(): void {
   currentOpen = false;
   currentPending = null;
+  currentPresent = false;
   publish();
 }
 
@@ -199,4 +232,19 @@ export function useReviewSidebar(): ReviewSidebarState {
     requestComment,
     clearPendingComment,
   };
+}
+
+/**
+ * Read the right edge inset the header must reserve for the open sidebar.
+ *
+ * The inset only applies while the overlay is open, a sidebar surface is
+ * mounted and the viewport is wide; a narrow viewport shows a full-width
+ * overlay and leaves the header alone.
+ *
+ * @returns The sidebar width, or undefined when no inset applies.
+ */
+export function useReviewSidebarOverlayInset(): string | undefined {
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const current = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return current.open && current.present && !narrow ? REVIEW_SIDEBAR_WIDTH : undefined;
 }

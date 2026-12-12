@@ -15,7 +15,7 @@ import type { ReviewerSession } from '../review/author-avatar';
 import { ReviewPanel } from '../review/ReviewPanel';
 import type { ReviewSaveDeps } from '../review/save-review';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
-import { openReviewSidebar } from '../review/review-sidebar-store';
+import { openReviewSidebar, setReviewSidebarPresence } from '../review/review-sidebar-store';
 import { ReviewSaveBar } from '../review/ReviewSaveBar';
 import { SuggestingTag } from '../review/SuggestingTag';
 import { TranscribeHost } from '../review/TranscribeHost';
@@ -157,6 +157,10 @@ function ReviewSidebarHost({
 }: ReviewSidebarHostProps): ReactNode {
   const review = useReviewContext();
   const { showComments } = useEditorMode();
+  useEffect(() => {
+    setReviewSidebarPresence(true);
+    return () => setReviewSidebarPresence(false);
+  }, []);
   if (!showComments && !review.readOnly) return null;
   return (
     <ReviewSidebar count={countCurrentOpen(review.threads)} projectKey={projectKey} reviewer={reviewer}>
