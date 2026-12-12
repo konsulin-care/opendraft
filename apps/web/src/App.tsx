@@ -244,7 +244,7 @@ export function App() {
   if (!workspace || !activePath) return <div>Empty workspace</div>;
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="relative flex h-dvh flex-col">
       <HeaderSection
         active={active} source={active?.source} dirName={dirName}
         workspace={workspace} openFile={openFile} activePath={activePath}
