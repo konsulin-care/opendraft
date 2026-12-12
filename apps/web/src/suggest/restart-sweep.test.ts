@@ -2,12 +2,20 @@
  * Restart sweep tests: the remote branch sweep runs last, sees the stored new
  * draft source, and can never fail or preempt a restart.
  */
+import { webcrypto } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import type { ProjectRecord, ProjectSourceGitHub } from '@opendraft/workspace';
+import { mergeTree, resolveTree } from '@opendraft/manuscript';
 import type { BffSession } from '../github/bff-client';
+import {
+  createConflictSessionStore,
+  createMemoryConflictStorage,
+} from '../conflicts/session-store';
 import { restartSuggestion } from './restart';
 import type { RestartDeps } from './restart';
+
+vi.stubGlobal('crypto', webcrypto);
 
 const SESSION: BffSession = {
   login: 'octocat',
@@ -35,53 +43,89 @@ function source(): ProjectSourceGitHub {
   };
 }
 
+/** Build the project record holding the draft source. */
+function record(): ProjectRecord {
+  return {
+    id: 'project-1',
+    name: 'Draft',
+    source: source(),
+    createdAt: 1,
+    lastOpenedAt: 1,
+  };
+}
+
+/** Build the fake repository used by the restart dependencies. */
+function makeRepo() {
+  return {
+    fs: { name: 'project-fs' },
+    dir: '/repo',
+    branch: OLD_BRANCH,
+    files: new Map<string, string>(),
+  };
+}
+
+/** Build an observable registry over the given records. */
+function makeRegistry(
+  records: Map<string, ProjectRecord>,
+): RestartDeps['registry'] {
+  return {
+    get: vi.fn(async (id: string) => records.get(id)),
+    setSource: vi.fn(async (id: string, next: ProjectSourceGitHub) => {
+      const existing = records.get(id);
+      if (!existing) throw new Error(`missing ${id}`);
+      records.set(id, { ...existing, source: next });
+      return { id, source: next };
+    }),
+  };
+}
+
+/** Build the git and registry operations of a restart dependency set. */
+function makeOps(
+  workspace: MemoryWorkspace,
+  records: Map<string, ProjectRecord>,
+  repo: ReturnType<typeof makeRepo>,
+): Omit<RestartDeps, 'syncFork' | 'sweepBranches' | 'clone'> {
+  return {
+    registry: makeRegistry(records),
+    getWorkspace: vi.fn(async () => workspace),
+    openRepo: vi.fn(async () => repo),
+    commitWorkspace: vi.fn(async () => 'wip-sha'),
+    checkoutToWorkspace: vi.fn(async () => undefined),
+    fetch: vi.fn(async () => undefined),
+    remoteHead: vi.fn(async () => 'remote-sha'),
+    headSha: vi.fn(async () => 'wip-sha'),
+    readWorkingFiles: vi.fn(async () => new Map(repo.files)),
+    readCommitFiles: vi.fn(async () => new Map<string, string>()),
+    mergeTree: (sides) => mergeTree(sides),
+    resolveTree: (merge, decisions) => resolveTree(merge, decisions),
+    commitTree: vi.fn(async (_fs, _dir, opts) => {
+      for (const [path, content] of opts.files) {
+        if (content === null) repo.files.delete(path);
+        else repo.files.set(path, content);
+      }
+      return 'replayed-sha';
+    }),
+    listPathAuthors: vi.fn(async () => []),
+    renameBranch: vi.fn(async (_fs, _dir, _oldName, newName) => {
+      repo.branch = newName;
+    }),
+    relayUrl: vi.fn((owner: string, name: string) => `${owner}/${name}.git`),
+    sessionStore: createConflictSessionStore(createMemoryConflictStorage()),
+    session: SESSION,
+  };
+}
+
 /** Build minimal restart dependencies around an in-memory workspace. */
 async function makeDeps(): Promise<{
   deps: RestartDeps;
   records: Map<string, ProjectRecord>;
 }> {
   const workspace = new MemoryWorkspace();
-  const records = new Map<string, ProjectRecord>([
-    [
-      'project-1',
-      {
-        id: 'project-1',
-        name: 'Draft',
-        source: source(),
-        createdAt: 1,
-        lastOpenedAt: 1,
-      },
-    ],
-  ]);
-  const repo = {
-    fs: { name: 'project-fs' },
-    dir: '/repo',
-    branch: OLD_BRANCH,
-  };
+  const records = new Map<string, ProjectRecord>([['project-1', record()]]);
   const deps: RestartDeps = {
-    registry: {
-      get: vi.fn(async (id: string) => records.get(id)),
-      setSource: vi.fn(async (id: string, next: ProjectSourceGitHub) => {
-        records.set(id, { ...records.get(id)!, source: next });
-        return { id, source: next };
-      }),
-    },
-    getWorkspace: vi.fn(async () => workspace),
-    openRepo: vi.fn(async () => repo),
-    commitWorkspace: vi.fn(async () => 'wip-sha'),
-    checkoutToWorkspace: vi.fn(async () => undefined),
-    fetch: vi.fn(async () => undefined),
-    headSha: vi.fn(async () => 'replayed-sha'),
-    readWorkingFiles: vi.fn(async () => new Map([['opendraft.yml', 'v1']])),
-    relayUrl: vi.fn((owner: string, name: string) => `${owner}/${name}.git`),
-    rebaseOnto: vi.fn(async () => ({ tip: 'replayed-sha', backup: 'wip-sha' })),
-    resolveConflicts: vi.fn(() => ({})),
-    renameBranch: vi.fn(async (_fs, _dir, _oldName, newName) => {
-      repo.branch = newName;
-    }),
+    ...makeOps(workspace, records, makeRepo()),
     clone: vi.fn(async () => ({ sha: 'replayed-sha', files: new Map() })),
     syncFork: vi.fn(async () => undefined),
-    session: SESSION,
   };
   return { deps, records };
 }
@@ -121,22 +165,23 @@ describe('restartSuggestion sweep failures', () => {
     });
 
     await expect(restartSuggestion('project-1', deps)).resolves.toMatchObject({
+      kind: 'restarted',
       projectId: 'project-1',
       branch: NEW_BRANCH,
     });
   });
 });
 
-describe('restartSuggestion failed rebase', () => {
+describe('restartSuggestion failed merge', () => {
   it('leaves the stored source unchanged and never calls the sweep', async () => {
     const { deps, records } = await makeDeps();
-    deps.rebaseOnto = vi.fn(async () => {
-      throw new Error('rebase conflict');
+    deps.commitTree = vi.fn(async () => {
+      throw new Error('merge failure');
     });
     deps.sweepBranches = vi.fn(async () => undefined);
 
     await expect(restartSuggestion('project-1', deps)).rejects.toThrow(
-      'rebase conflict',
+      'merge failure',
     );
 
     expect(records.get('project-1')?.source).toMatchObject({

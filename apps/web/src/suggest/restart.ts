@@ -3,10 +3,10 @@
  *
  * A restart keeps the unsent commits: workspace edits are committed as WIP,
  * the upstream default branch is fetched (the fork is synced best-effort first)
- * and the commits after the last pushed commit are replayed onto it. Pulling
- * latest keeps the current branch and pull request and only refreshes the
- * scoped files from the branch head. Every GitHub, git, registry and workspace
- * operation is injected for unit tests.
+ * and the range after the last pushed commit is merged onto it. Pulling latest
+ * keeps the current branch and pull request and only refreshes the scoped files
+ * from the branch head. Every GitHub, git, registry and workspace operation is
+ * injected for unit tests.
  */
 
 import type {
@@ -14,10 +14,12 @@ import type {
   ProjectSourceGitHub,
   WorkspaceAdapter,
 } from '@opendraft/workspace';
-import type { BffSession } from '../github/bff-client';
-import { PLACEHOLDER, draftBranch } from './branches';
+import { restartWithMerge } from './restart-merge';
+import type {
+  RestartMergeDeps,
+  RestartMergeOutcome,
+} from './restart-merge';
 import { fileDigest, isSuggestionPath } from './file-diff';
-import type { SaveConflictResolver, SaveRebaseOptions } from './save';
 
 /** Commit message used for unsent edits when a new draft starts. */
 export const RESTART_COMMIT_MESSAGE =
@@ -52,56 +54,53 @@ export interface RestartRegistry {
   ) => Promise<{ id: string; source: ProjectSourceGitHub }>;
 }
 
-/** Injected dependencies of {@link restartSuggestion} and {@link pullLatest}. */
-export interface RestartDeps {
-  /** Registry used to read and update the project source. */
-  registry: RestartRegistry;
-  /** Open the workspace of a project id. */
-  getWorkspace: (id: string) => Promise<WorkspaceAdapter>;
-  /** Open or clone the persistent repository of a project. */
-  openRepo: (project: ProjectRecord) => Promise<RestartRepo>;
-  /** Commit unsent workspace edits into the repository. */
-  commitWorkspace: (projectId: string, message: string) => Promise<string | null>;
-  /** Copy repository files back into the editor workspace. */
-  checkoutToWorkspace: (projectId: string) => Promise<void>;
-  /** Fetch a remote branch through the git relay. */
-  fetch: (fs: unknown, dir: string, url: string, branch: string) => Promise<void>;
-  /** Resolve the current HEAD commit SHA. */
-  headSha: (fs: unknown, dir: string) => Promise<string>;
-  /** Read every tracked working-tree file. */
-  readWorkingFiles: (fs: unknown, dir: string) => Promise<Map<string, string>>;
-  /** Build the relay URL of a repository. */
-  relayUrl: (owner: string, repo: string) => string;
-  /** Rebase a branch onto another ref, resolving conflicts per path. */
-  rebaseOnto: (opts: SaveRebaseOptions) => Promise<{ tip: string; backup: string }>;
-  /** Per-file conflict resolver. */
-  resolveConflicts: SaveConflictResolver;
-  /** Rename the checked-out local branch. */
-  renameBranch: (
-    fs: unknown,
-    dir: string,
-    oldName: string,
-    newName: string,
-  ) => Promise<void>;
-  /** Clone a repository, optionally at a branch, through the git relay. */
-  clone: (owner: string, repo: string, ref?: string) => Promise<RestartClone>;
-  /** Merge the upstream default branch into a target branch. */
-  syncFork: (owner: string, repo: string, branch: string) => Promise<void>;
-  /** Signed-in viewer whose login names the new draft branch. */
-  session: BffSession;
-  /** Best-effort sweep of the viewer's stale remote branches. */
-  sweepBranches?: (source: ProjectSourceGitHub) => Promise<unknown>;
-}
+/** Merge-only dependencies, wired by the browser repository layer. */
+const MERGE_KEYS = [
+  'remoteHead',
+  'readCommitFiles',
+  'mergeTree',
+  'resolveTree',
+  'commitTree',
+  'listPathAuthors',
+  'sessionStore',
+] as const;
+
+/** Merge dependencies that {@link restartSuggestion} requires at runtime. */
+export type RestartMergeCapability = Pick<
+  RestartMergeDeps,
+  (typeof MERGE_KEYS)[number]
+>;
+
+/**
+ * Injected dependencies of {@link restartSuggestion} and {@link pullLatest}.
+ *
+ * The merge capability is optional in the type so legacy browser wiring keeps
+ * compiling; {@link restartSuggestion} reports a missing wiring at runtime.
+ */
+export type RestartDeps = Omit<
+  RestartMergeDeps,
+  (typeof MERGE_KEYS)[number] | 'registry' | 'openRepo'
+> &
+  Partial<RestartMergeCapability> & {
+    /** Registry used to read and update the project source. */
+    registry: RestartRegistry;
+    /** Open the workspace of a project id. */
+    getWorkspace: (id: string) => Promise<WorkspaceAdapter>;
+    /** Open or clone the persistent repository of a project. */
+    openRepo: (project: ProjectRecord) => Promise<RestartRepo>;
+    /** Commit unsent workspace edits into the repository. */
+    commitWorkspace: (
+      projectId: string,
+      message: string,
+    ) => Promise<string | null>;
+    /** Clone a repository, optionally at a branch, through the git relay. */
+    clone: (owner: string, repo: string, ref?: string) => Promise<RestartClone>;
+    /** Merge the upstream default branch into a target branch. */
+    syncFork: (owner: string, repo: string, branch: string) => Promise<void>;
+  };
 
 /** Result of {@link restartSuggestion} and {@link pullLatest}. */
-export interface RestartResult {
-  /** Project whose source was reset. */
-  projectId: string;
-  /** Branch the project now tracks. */
-  branch: string;
-  /** Commit SHA the workspace files were synced with. */
-  sha: string;
-}
+export type RestartResult = RestartMergeOutcome;
 
 /**
  * Load the GitHub source of a draft project.
@@ -156,6 +155,23 @@ async function replaceScopedFiles(
   }
 }
 
+/**
+ * Narrow restart dependencies to the merge capability.
+ *
+ * @param deps - Injected restart dependencies.
+ * @returns The same dependencies with every merge operation present.
+ * @throws Error when the browser wiring lacks a merge operation.
+ */
+function mergeDeps(deps: RestartDeps): RestartMergeDeps {
+  const missing = MERGE_KEYS.filter((key) => deps[key] === undefined);
+  if (missing.length > 0) {
+    throw new Error(
+      `Restart merge dependencies are missing: ${missing.join(', ')}`,
+    );
+  }
+  return deps as unknown as RestartMergeDeps;
+}
+
 /** Compare repository names the way GitHub does: case-insensitively. */
 function sameRepo(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
@@ -193,14 +209,16 @@ async function syncBestEffort(
  * Start a new draft from the latest upstream default branch.
  *
  * Unsent edits are committed as WIP, the fork is synced best-effort, and the
- * upstream default branch is fetched. Commits after the last pushed commit are
- * replayed onto it, so accepted history never moves. The local branch becomes
- * the placeholder draft branch, the workspace is refreshed and the source is
- * reset to unpushed with no pull request.
+ * upstream default branch is merged into the unpushed range. A clean merge
+ * lands a single-parent commit on the default tip, so accepted history never
+ * moves. Overlapping edits save a restart session instead. The local branch
+ * becomes the placeholder draft branch, the workspace is refreshed and the
+ * source is reset to unpushed with no pull request.
  *
  * @param projectId - Project id of the draft.
  * @param deps - Injected GitHub, git, registry and workspace dependencies.
- * @returns The project id, the new branch and the synced commit SHA.
+ * @returns The project id, the new branch and the synced commit SHA, or a
+ *   conflicted restart waiting for hunk decisions.
  */
 export async function restartSuggestion(
   projectId: string,
@@ -214,43 +232,7 @@ export async function restartSuggestion(
   await deps.commitWorkspace(projectId, RESTART_COMMIT_MESSAGE);
   await syncBestEffort(source, deps);
 
-  const defaultBranch = source.upstream.defaultBranch;
-  const upstreamUrl = deps.relayUrl(source.upstream.owner, source.upstream.repo);
-  await deps.fetch(repo.fs, repo.dir, upstreamUrl, defaultBranch);
-  await deps.rebaseOnto({
-    fs: repo.fs,
-    dir: repo.dir,
-    branch: repo.branch,
-    onto: `origin/${defaultBranch}`,
-    from: source.syncedSha,
-    resolve: deps.resolveConflicts,
-  });
-
-  const sha = await deps.headSha(repo.fs, repo.dir);
-  const branch = draftBranch(deps.session.login, PLACEHOLDER);
-  if (repo.branch !== branch) {
-    await deps.renameBranch(repo.fs, repo.dir, repo.branch, branch);
-  }
-  await deps.checkoutToWorkspace(projectId);
-
-  const files = scoped(await deps.readWorkingFiles(repo.fs, repo.dir));
-  const updated: ProjectSourceGitHub = {
-    ...source,
-    branch,
-    pushed: false,
-    pullNumber: null,
-    syncedSha: sha,
-    digest: fileDigest(files),
-  };
-  await deps.registry.setSource(projectId, updated);
-
-  try {
-    await deps.sweepBranches?.(updated);
-  } catch {
-    // A failed sweep must never leave the restarted draft inconsistent.
-  }
-
-  return { projectId, branch, sha };
+  return restartWithMerge(projectId, source, repo, mergeDeps(deps));
 }
 
 /**
@@ -279,7 +261,12 @@ export async function pullLatest(
     digest: fileDigest(scoped(cloned.files)),
   });
 
-  return { projectId, branch: source.branch, sha: cloned.sha };
+  return {
+    kind: 'restarted',
+    projectId,
+    branch: source.branch,
+    sha: cloned.sha,
+  };
 }
 
 export default restartSuggestion;
