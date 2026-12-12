@@ -47,7 +47,7 @@ export interface RemoteAuthor {
 /** The merge session waiting for the user's decisions. */
 export interface ConflictSession {
   /** Which flow produced the session. */
-  kind: 'save' | 'restart';
+  kind: 'save' | 'restart' | 'update';
   /** Common ancestor commit of the merge. */
   baseSha: string;
   /** Pre-merge HEAD, kept as the abort backup. */
