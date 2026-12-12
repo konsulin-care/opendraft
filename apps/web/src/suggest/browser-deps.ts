@@ -38,7 +38,6 @@ import {
   createMergeContext,
   createProjectRepoDeps,
   createRestartBrowserDeps,
-  createSaveDeps,
   integrateProject,
   mergeShared,
   prepareProjectDraft,
@@ -50,6 +49,7 @@ import { completeRestart } from './restart-merge';
 import type { RestartMergeDeps } from './restart-merge';
 import type { CheckSuggestionDeps } from './status';
 import type { SendSuggestionDeps, SubmitDeps } from './submit';
+import { createSaveDeps } from './save-deps';
 
 export { createSaveDeps };
 

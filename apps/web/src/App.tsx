@@ -9,6 +9,7 @@ import { EditorArea } from './components/EditorArea';
 import { useDraftSection } from './hooks/use-draft-section';
 import type { HeaderStatus } from './hooks/draft-header-status';
 import { createDraftSectionDeps } from './suggest/draft-deps';
+import { DraftFreshness } from './suggest/freshness-deps';
 import { ProjectDrawer, useDrawerState } from './components/project-drawer/ProjectDrawer';
 import { ProjectSwitcher } from './components/project-drawer/ProjectSwitcher';
 import { ProjectSidebar } from './components/project-drawer/ProjectSidebar';
@@ -252,6 +253,7 @@ export function App() {
         session={session} loginEnabled={loginEnabled} onLogout={logout}
         returnTo={`${window.location.pathname}${window.location.search}`} action={draft.action} drawer={drawer}
       />
+      <DraftFreshness project={active} session={session} />
       <EditorArea
         workspace={workspace} activePath={activePath} isDir={isDir}
         file={file !== null && file.path === contentPath ? file : null}
