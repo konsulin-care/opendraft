@@ -156,7 +156,7 @@ async function saveRestartSession(
 async function finalizeRestart(
   projectId: string,
   repo: RestartMergeRepo,
-  sha: string,
+  shas: { commit: string; upstream: string },
   deps: RestartMergeDeps,
 ): Promise<RestartMergeOutcome> {
   const project = await deps.registry.get(projectId);
@@ -176,7 +176,8 @@ async function finalizeRestart(
     branch,
     pushed: false,
     pullNumber: null,
-    syncedSha: sha,
+    syncedSha: shas.upstream,
+    forkBase: shas.upstream,
     digest: fileDigest(files),
   };
   await deps.registry.setSource(projectId, updated);
@@ -187,7 +188,7 @@ async function finalizeRestart(
     // A failed sweep must never leave the restarted draft inconsistent.
   }
 
-  return { kind: 'restarted', projectId, branch, sha };
+  return { kind: 'restarted', projectId, branch, sha: shas.commit };
 }
 
 /**
@@ -242,7 +243,7 @@ export async function restartWithMerge(
     message: RESTART_MERGE_COMMIT_MESSAGE,
     author: deps.author ?? DEFAULT_AUTHOR,
   });
-  return finalizeRestart(projectId, repo, sha, deps);
+  return finalizeRestart(projectId, repo, { commit: sha, upstream: remoteSha }, deps);
 }
 
 /**
@@ -274,7 +275,12 @@ export async function completeRestart(
     message: RESTART_MERGE_COMMIT_MESSAGE,
     author: deps.author ?? DEFAULT_AUTHOR,
   });
-  return finalizeRestart(projectId, { ...repo, branch: session.branch }, sha, deps);
+  return finalizeRestart(
+    projectId,
+    { ...repo, branch: session.branch },
+    { commit: sha, upstream: session.remoteSha },
+    deps,
+  );
 }
 
 export default restartWithMerge;

@@ -224,6 +224,10 @@ describe('restart branch reset', () => {
   it('moves to the placeholder branch and resets the stored source', async () => {
     const workspace = await editedWorkspace();
     const { deps, records, repo } = await makeDeps(workspace);
+    records.set(
+      'project-1',
+      record(source({ syncedSha: LAST_PUSHED, forkBase: LAST_PUSHED })),
+    );
 
     const result = await restartSuggestion('project-1', deps);
 
@@ -233,7 +237,8 @@ describe('restart branch reset', () => {
       branch: NEW_BRANCH,
       pushed: false,
       pullNumber: null,
-      syncedSha: 'commit-sha',
+      syncedSha: REMOTE,
+      forkBase: REMOTE,
     });
     expect(result).toEqual({ kind: 'restarted', projectId: 'project-1', branch: NEW_BRANCH, sha: 'commit-sha' });
     await expect(workspace.readFile(ARTICLE)).resolves.toBe(LOCAL_ARTICLE);

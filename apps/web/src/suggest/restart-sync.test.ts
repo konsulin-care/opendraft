@@ -209,6 +209,8 @@ describe('completeRestart', () => {
       branch: 'od-octocat/untitled-draft',
       pushed: false,
       pullNumber: null,
+      syncedSha: 'remote-sha',
+      forkBase: 'remote-sha',
     });
   });
 });
