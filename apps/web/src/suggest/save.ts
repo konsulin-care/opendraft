@@ -16,6 +16,8 @@ import { author } from '../reader/convert';
 import { fileDigest, isSuggestionPath } from './file-diff';
 import { integrateSave, isNetworkFailure } from './save-integrate';
 import type { IntegrateResult } from './save-integrate';
+import { applyUpstreamUpdate, runUpstreamUpdate } from './save-update';
+import type { UpdateResult } from './update-from-default';
 
 /** Commit message used by the legacy save-to-copy path. */
 export const SAVE_COMMIT_MESSAGE = 'docs: save suggestion changes';
@@ -82,6 +84,8 @@ export interface SaveGitHubDeps extends SaveDeps {
   unpushed: (fs: unknown, dir: string, ref: string) => Promise<string[]>;
   /** Three-way merge integration when the remote moved. */
   integrateRemote: (projectId: string) => Promise<IntegrateResult>;
+  /** Optional merge of the upstream default branch before pushing. */
+  updateFromDefault?: (projectId: string) => Promise<UpdateResult>;
 }
 
 /** Result of {@link saveDraft}. */
@@ -188,15 +192,22 @@ export async function saveDraft(
   const remoteRef = source.pushed ? `origin/${source.branch}` : source.syncedSha;
   const pending = await deps.unpushed(repo.fs, repo.dir, remoteRef);
   if (commit === null && pending.length === 0) {
-    return {
-      kind: 'unchanged',
-      sha: await deps.headSha(repo.fs, repo.dir),
-      pushed: source.pushed,
-    };
+    const update = await runUpstreamUpdate(projectId, repo, deps);
+    if (update.result !== null) return update.result;
+    const sha = await deps.headSha(repo.fs, repo.dir);
+    if (update.updated && source.pushed) {
+      await deps.push(repo.fs, repo.dir, deps.relayUrl(source.owner, source.repo), source.branch);
+      const pushedSha = await deps.headSha(repo.fs, repo.dir);
+      await storeDigest(projectId, { ...source, pushed: true, syncedSha: pushedSha }, repo, deps);
+      return { kind: 'saved', sha: pushedSha };
+    }
+    return { kind: 'unchanged', sha, pushed: source.pushed };
   }
   try {
     const integrated = await integrateSave(projectId, repo, deps);
     if (integrated !== null) return integrated;
+    const update = await applyUpstreamUpdate(projectId, repo, deps);
+    if (update !== null) return update;
     await deps.push(repo.fs, repo.dir, deps.relayUrl(source.owner, source.repo), source.branch);
     const sha = await deps.headSha(repo.fs, repo.dir);
     await storeDigest(projectId, { ...source, pushed: true, syncedSha: sha }, repo, deps);
