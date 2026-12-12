@@ -3,9 +3,13 @@
  * word count, save status, optional section comment and delete buttons.
  */
 import { useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { ChevronDown, MessageSquarePlus, Trash2 } from 'lucide-react';
 import { blockFileName } from '@opendraft/schema';
+import type { Decisions } from '@opendraft/manuscript';
 import type { SaveStatus } from '../components/AppHeader';
+import { useConflictContext } from '../conflicts/conflict-context';
+import type { ConflictSession } from '../conflicts/session-store';
 import { InlineEditField } from '../components/InlineEditField';
 import { useOptionalReviewContext } from '../review/review-context';
 import { requestComment } from '../review/review-sidebar-store';
@@ -89,18 +93,42 @@ export interface BlockHeaderProps {
   onTitleSave?: (title: string) => void | Promise<void>;
 }
 
-/** Amber badge shown while the loaded body contains a level-1 heading. */
-function Level1Badge() {
+/** Amber header badge used for level-1 and conflict warnings. */
+function HeaderBadge({ testId, title, children }: { testId: string; title: string; children: ReactNode }) {
   return (
-    <span
-      data-testid="level-1-warning-badge"
-      title="Body contains a level-1 heading"
-      className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
-    >
-      H1 in body
+    <span data-testid={testId} title={title} className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+      {children}
     </span>
   );
 }
+
+/**
+ * Count the undecided conflict hunks of the file backing a block.
+ *
+ * @param session - Pending merge session, or null when no merge is pending.
+ * @param decisions - Decisions made so far, keyed by hunk id.
+ * @param short - Block short name the header belongs to.
+ * @returns Number of undecided hunks in the block's file.
+ */
+function blockConflictCount(
+  session: ConflictSession | null,
+  decisions: Decisions,
+  short: string,
+): number {
+  if (session === null) return 0;
+  const fileNames = new Set([blockFileName(short), `${short}.qmd`]);
+  for (const file of session.merge.files) {
+    const name = file.path.split('/').pop() ?? file.path;
+    if (!fileNames.has(name)) continue;
+    let count = 0;
+    for (const segment of file.segments) {
+      if (segment.kind === 'conflict' && decisions[segment.hunk.id] === undefined) count += 1;
+    }
+    return count;
+  }
+  return 0;
+}
+
 
 /** Block-title typography, outranking every body heading. */
 const BLOCK_TITLE_TEXT_CLASS =
@@ -178,6 +206,7 @@ interface HeaderRowProps {
   onTitleSave?: (title: string) => void | Promise<void>;
   readOnly: boolean;
   hasLevel1Warning: boolean;
+  conflictCount: number;
   reviewVisible: boolean;
   onComment: () => void;
 }
@@ -185,7 +214,7 @@ interface HeaderRowProps {
 /** The header toolbar: toggle, title, status, comment, delete. */
 function HeaderRow(props: HeaderRowProps) {
   const { title, collapsed, onToggle, wordCount, saveStatus, onOverflow, onTitleSave } = props;
-  const { readOnly, hasLevel1Warning, reviewVisible, onComment } = props;
+  const { readOnly, hasLevel1Warning, conflictCount, reviewVisible, onComment } = props;
   return (
     <header className="flex items-center gap-2 border-b border-gray-200 px-3 py-2">
       <button
@@ -201,7 +230,8 @@ function HeaderRow(props: HeaderRowProps) {
         />
       </button>
       <HeaderTitle title={title} onTitleSave={readOnly ? undefined : onTitleSave} />
-      {hasLevel1Warning && <Level1Badge />}
+      {hasLevel1Warning && <HeaderBadge testId="level-1-warning-badge" title="Body contains a level-1 heading">H1 in body</HeaderBadge>}
+      {conflictCount > 0 && <HeaderBadge testId="conflict-badge" title="File has unresolved merge conflicts">{conflictCount} conflict{conflictCount === 1 ? '' : 's'}</HeaderBadge>}
       <HeaderStatus wordCount={wordCount} saveStatus={saveStatus} />
       {reviewVisible && <SectionCommentButton onClick={onComment} />}
       {!readOnly && (
@@ -236,6 +266,8 @@ export function BlockHeader({
 }: BlockHeaderProps) {
   const readOnly = useReadOnly();
   const review = useOptionalReview();
+  const conflict = useConflictContext();
+  const conflictCount = blockConflictCount(conflict.session, conflict.decisions, short);
   const hasLevel1Warning = useSyncExternalStore(
     subscribeLevel1Warning,
     () => level1Warnings.get(short) ?? false,
@@ -253,6 +285,7 @@ export function BlockHeader({
         onTitleSave={onTitleSave}
         readOnly={readOnly}
         hasLevel1Warning={hasLevel1Warning}
+        conflictCount={conflictCount}
         reviewVisible={review !== null && !review.readOnly}
         onComment={() =>
           requestComment({ file: `blocks/${blockFileName(short)}`, anchor: null, fallback: false })

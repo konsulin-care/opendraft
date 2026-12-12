@@ -3,32 +3,26 @@ import { Fragment, createElement, useCallback, useEffect, useState } from 'react
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import type { ProjectRecord, WorkspaceAdapter } from '@opendraft/workspace';
 import type { BffSession, Owner } from '../github/bff-client';
-import { DraftAction } from '../components/draft/DraftAction';
-import type { DraftActionItem } from '../components/draft/DraftAction';
+import { DraftAction, type DraftActionItem } from '../components/draft/DraftAction';
 import { ReviewLinkDialog } from '../components/draft/ReviewLinkDialog';
-import { SubmitPreviewBar, useSubmitPreview } from '../components/draft/SubmitPreviewBar';
-import type { SubmitPreviewMode } from '../components/draft/SubmitPreviewBar';
-import { PublishDialog } from '../components/publish/PublishDialog';
-import type { PublishDialogDraft, PublishDialogInput } from '../components/publish/PublishDialog';
-import { PublishRepoForm } from '../components/publish/PublishRepoForm';
-import type { PublishRepoInput } from '../components/publish/PublishRepoForm';
+import { SubmitPreviewBar, useSubmitPreview, type SubmitPreviewMode } from '../components/draft/SubmitPreviewBar';
+import { PublishDialog, type PublishDialogDraft, type PublishDialogInput } from '../components/publish/PublishDialog';
+import { PublishRepoForm, type PublishRepoInput } from '../components/publish/PublishRepoForm';
+import { ConflictList } from '../components/conflicts/ConflictList';
+import { ConflictProvider } from '../conflicts/conflict-context';
 import { EditPopover } from '../reader/EditPopover';
 import type { PreflightResult } from '../publish/preflight';
-import { reviewDraftStorageKey } from '../review/draft-store';
-import type { DraftStorage } from '../review/draft-store';
+import { reviewDraftStorageKey, type DraftStorage } from '../review/draft-store';
 import { flushReviewDraft } from '../review/flush-review-draft';
 import { LOCAL_HANDLE } from '../review/review-identity';
 import type { DraftNameStatus } from '../suggest/branches';
 import type { PublishRoundInput, PublishRoundResult } from '../suggest/publish-round';
-import { DRAFT_NOTICE_TIMEOUT_MS, useDraft } from './use-draft';
-import type { UseDraftDeps, UseDraftResult } from './use-draft';
-import { headerStatus } from './draft-header-status';
-import type { HeaderStatus } from './draft-header-status';
+import { DRAFT_NOTICE_TIMEOUT_MS, useDraft, type UseDraftDeps, type UseDraftResult } from './use-draft';
+import { headerStatus, type HeaderStatus } from './draft-header-status';
 
 type DialogMode = 'send' | 'update' | 'publish';
 type Gate = 'sign-in' | 'install';
 const h = createElement;
-
 export interface DraftSectionDeps extends UseDraftDeps {
   openFile?: (path: string) => void;
   runPreflight?: (workspace: WorkspaceAdapter | null) => Promise<PreflightResult>;
@@ -125,6 +119,12 @@ function runAction(context: SectionContext, label: string): void {
   else if (label === 'Publish to GitHub') context.openDialog('publish');
   else if (label === 'Rename draft') context.openDialog('send');
 }
+/** Wrap a node in the conflict context of the active draft. */
+function withConflicts(context: SectionContext, node: ReactNode): ReactNode {
+  const { session, decisions, resolveHunk } = context.draft;
+  return h(ConflictProvider, { session, decisions, resolveHunk, children: node });
+}
+
 function actionNode(context: SectionContext | null): ReactNode {
   if (context === null) return null;
   const { view, busy } = context.draft;
@@ -285,14 +285,15 @@ export function useDraftSection({
     round, roundIndex, manuscript, startRound, closeRound, reportCopy, reportFailure,
   };
   return {
-    action: actionNode(context),
+    action: context === null ? null : withConflicts(context, actionNode(context)),
     status: context === null ? null : headerStatus({
       source: context.project.source, draftLabel: context.draft.view.chip, status: context.draft.status,
       error: context.draft.error, notice: notice ?? context.draft.notice,
     }),
-    dialogs: context === null ? null : dialogNodes({
-      context, mode, gate, running: local.running, result: local.result, closeDialog, closeGate,
-    }),
+    dialogs: context === null ? null : withConflicts(context, h(Fragment, null,
+      h(ConflictList),
+      dialogNodes({ context, mode, gate, running: local.running, result: local.result, closeDialog, closeGate }),
+    )),
   };
 }
 export default useDraftSection;

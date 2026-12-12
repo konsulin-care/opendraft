@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 /**
- * BlockHeader tests: the level-1 warning badge driven by reportLoadedBody
- * and the inline title rename wired to useBlocks().setTitle — editing the
- * header title and saving rewrites only the heading title in the block
- * file while the anchor and file name stay unchanged. Pure render — no
- * Milkdown mount.
+ * BlockHeader tests: level-1 warning badge, title rename, reference chip
+ * removal, section comment and title typography. Pure render — no Milkdown
+ * mount.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
+import type { ConflictHunk } from '@opendraft/manuscript';
+import { ConflictProvider } from '../conflicts/conflict-context';
+import type { ConflictSession } from '../conflicts/session-store';
 import { createMemoryDraftStorage } from '../review/draft-store';
 import { ReviewProvider } from '../review/review-context';
 import {
@@ -46,7 +47,46 @@ function renderHeader(short: string, overrides: Partial<BlockHeaderProps> = {}) 
   };
   return render(<BlockHeader {...props} />);
 }
+describe('BlockHeader conflict badge', () => {
+  const PATH = `${DIR}/blocks/_methods.qmd`;
+  const HUNK: ConflictHunk = {
+    id: 'methods-hunk',
+    path: PATH,
+    base: 'Original.',
+    local: 'Mine.',
+    remote: 'Theirs.',
+  };
+  const session: ConflictSession = {
+    kind: 'save',
+    baseSha: 'base',
+    localSha: 'local',
+    remoteSha: 'remote',
+    branch: 'draft',
+    merge: { deleted: [], files: [{ path: PATH, segments: [{ kind: 'conflict', hunk: HUNK }] }] },
+    authors: {},
+    createdAt: '2026-01-01T00:00:00.000Z',
+  };
 
+  it('shows a conflict badge while the block file has undecided hunks', () => {
+    render(
+      <ConflictProvider session={session} decisions={{}}>
+        <BlockHeader short="methods" title="Methods" collapsed={false} onToggle={vi.fn()} wordCount={42} saveStatus="saved" />
+      </ConflictProvider>,
+    );
+
+    expect(screen.getByTestId('conflict-badge')).toHaveTextContent('1 conflict');
+  });
+
+  it('hides the conflict badge once every hunk of the file is decided', () => {
+    render(
+      <ConflictProvider session={session} decisions={{ [HUNK.id]: { kind: 'local' } }}>
+        <BlockHeader short="methods" title="Methods" collapsed={false} onToggle={vi.fn()} wordCount={42} saveStatus="saved" />
+      </ConflictProvider>,
+    );
+
+    expect(screen.queryByTestId('conflict-badge')).not.toBeInTheDocument();
+  });
+});
 describe('BlockHeader level-1 warning badge', () => {
   it('renders the badge when the reported body contains a level-1 heading', () => {
     reportLoadedBody('methods', 'Some intro.\n\n# Legacy heading\n\nMore text.');
