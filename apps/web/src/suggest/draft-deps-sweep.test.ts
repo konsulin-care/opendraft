@@ -100,7 +100,7 @@ describe('draft open sweep', () => {
 
     expect(snapshot).toEqual({
       status: { state: 'draft' },
-      pendingSaves: undefined,
+      conflictCount: 0,
     });
     expect(sweep).toHaveBeenCalledTimes(1);
   });

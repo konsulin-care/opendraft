@@ -10,7 +10,7 @@ import type { ProjectRecord, WorkspaceAdapter } from '@opendraft/workspace';
 import type { FsClient } from '../../../../packages/git/node_modules/isomorphic-git/index.js';
 import type { HttpClient } from '../../../../packages/git/node_modules/isomorphic-git/http/web/index.js';
 import type { AbortMergeResult, FinishMergeResult } from '../conflicts/finish';
-import { createConflictSessionStore } from '../conflicts/session-store';
+import { createConflictSessionStore, createMemoryConflictStorage } from '../conflicts/session-store';
 import { createWorkspaceConflictStorage } from '../conflicts/workspace-conflict-storage';
 import { createRepo } from '../github/bff-client';
 import type { BffSession } from '../github/bff-client';
@@ -73,10 +73,10 @@ function undecidedCount(merge: TreeMerge, decisions: Decisions): number {
   return count;
 }
 
-/** Open the conflict store of a project's workspace. */
+/** Open the conflict store of a project's workspace, or a memory store without IndexedDB. */
 async function conflictStore(projectId: string) {
-  const workspace = await workspaceManager.get(projectId);
-  return createConflictSessionStore(createWorkspaceConflictStorage(workspace));
+  if (typeof indexedDB === 'undefined') return createConflictSessionStore(createMemoryConflictStorage());
+  return createConflictSessionStore(createWorkspaceConflictStorage(await workspaceManager.get(projectId)));
 }
 
 /**
