@@ -182,7 +182,6 @@ describe('sendSuggestion', () => {
     });
   });
 });
-
 describe('sendSuggestion title', () => {
   it('uses the trimmed input title for both the commit message and the pull request', async () => {
     const { deps, messages } = await makeDeps(record(source()));
@@ -192,7 +191,6 @@ describe('sendSuggestion title', () => {
       { title: '  Fix the config  ', note: 'Please review.' },
       deps,
     );
-
     expect(messages).toEqual(['Fix the config']);
     expect(deps.createPullRequest).toHaveBeenCalledWith('konsulin-care', 'draft', {
       title: 'Fix the config',
@@ -217,7 +215,6 @@ describe('sendSuggestion title', () => {
     });
   });
 });
-
 describe('sendSuggestion retry', () => {
   it('reuses an existing pull request after a failed creation instead of opening a duplicate', async () => {
     const existing = { number: 7, url: PR_URL, state: 'open' as const };
@@ -237,12 +234,10 @@ describe('sendSuggestion retry', () => {
     expect(result).toEqual({ kind: 'updated', number: 7, url: PR_URL });
   });
 });
-
 describe('sendSuggestion pull request lookup', () => {
   it('qualifies the head with the owner when the branch lives on the upstream', async () => {
     const { deps } = await makeDeps(record(source({ owner: 'konsulin-care' })));
     await sendSuggestion('project-1', { note: 'Please review.' }, deps);
-
     expect(deps.findSuggestionPull).toHaveBeenCalledWith('konsulin-care', 'draft', UPPER_HEAD);
     expect(deps.createPullRequest).toHaveBeenCalledWith('konsulin-care', 'draft', {
       title: SEND_MESSAGE, body: 'Please review.', head: UPPER_HEAD, base: 'main',
@@ -268,16 +263,20 @@ describe('sendSuggestion pull request lookup', () => {
     await expect(sendSuggestion('project-1', { note: 'More' }, deps)).rejects.toThrow('no commits between');
   });
 });
-
+describe('sendSuggestion conflict', () => {
+  it('returns conflicted with the count and never looks up or creates a pull request', async () => {
+    const { deps } = await makeDeps(record(source()));
+    vi.mocked(deps.integrateRemote).mockResolvedValue({ kind: 'conflicted', count: 3 });
+    const result = await sendSuggestion('project-1', { note: 'More' }, deps);
+    expect(result).toEqual({ kind: 'conflicted', count: 3 });
+    expect(deps.findSuggestionPull).not.toHaveBeenCalled();
+    expect(deps.createPullRequest).not.toHaveBeenCalled();
+  });
+});
 describe('sendUpdate', () => {
   it('pushes with the "What\'s new?" text and never creates a pull request', async () => {
     const { deps, messages } = await makeDeps(record(source({ pullNumber: 5 })));
-
-    const result = await sendUpdate(
-      'project-1',
-      { message: "What's new?" },
-      deps,
-    );
+    const result = await sendUpdate('project-1', { message: "What's new?" }, deps);
 
     expect(messages).toEqual(["What's new?"]);
     expect(result).toEqual({ kind: 'saved', sha: 'new-sha' });
@@ -287,7 +286,6 @@ describe('sendUpdate', () => {
 
   it('falls back to the automatic commit message when no text is given', async () => {
     const { deps, messages } = await makeDeps(record(source({ pullNumber: 5 })));
-
     const result = await sendUpdate('project-1', {}, deps);
 
     expect(messages).toEqual(['Update opendraft.yml']);
