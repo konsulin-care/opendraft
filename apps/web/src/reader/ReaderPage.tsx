@@ -198,7 +198,7 @@ function ReaderLayout(props: ReaderLayoutProps) {
   const { contentRoute, handlers, discovery, discoveryError, canWrite, convert } = props;
   return (
     <ReaderProposalsProvider proposals={props.proposals}>
-      <div className="flex min-h-dvh flex-col">
+      <div className="relative flex h-dvh flex-col" data-testid="reader-shell">
       <ReaderHeader
         session={state.session}
         returnTo={readerPath(route)}
@@ -212,7 +212,7 @@ function ReaderLayout(props: ReaderLayoutProps) {
         action={headerAction}
         canWrite={canWrite}
       />
-      <main className="flex flex-1 flex-col gap-4 p-4">
+      <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4" data-testid="reader-main">
         <ReaderContent route={contentRoute} state={state} register={handlers.handleRegister}
           discovery={discovery} discoveryError={discoveryError} canWrite={canWrite} />
       </main>
