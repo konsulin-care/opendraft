@@ -59,11 +59,14 @@ function record(value: ProjectSourceGitHub): ProjectRecord {
 interface FakeRepo extends RestartRepo {
   files: Map<string, string>;
 }
+/** Commit trees keyed by sha, as the fake git object database. */
+type Trees = Map<string, Map<string, string>>;
 function baseFiles(): Map<string, string> {
   return new Map([
     ['opendraft.yml', 'project: old\n'],
     [ARTICLE, BASE_ARTICLE],
     ['manuscripts/paper/remove.md', '# Remove\n'],
+    ['README.md', '# Old readme\n'],
   ]);
 }
 async function editedWorkspace(): Promise<MemoryWorkspace> {
@@ -108,10 +111,7 @@ function makeRegistry(
   };
 }
 
-function makeCommitWorkspace(
-  workspace: MemoryWorkspace,
-  repo: FakeRepo,
-): RestartDeps['commitWorkspace'] {
+function makeCommitWorkspace(workspace: MemoryWorkspace, repo: FakeRepo): RestartDeps['commitWorkspace'] {
   return vi.fn(async () => {
     for (const path of await workspace.listAll()) {
       if (!isSuggestionPath(path)) continue;
@@ -122,8 +122,9 @@ function makeCommitWorkspace(
   });
 }
 
-function makeCommitTree(repo: FakeRepo): ReturnType<typeof vi.fn<CommitTree>> {
+function makeCommitTree(repo: FakeRepo, trees: Trees): ReturnType<typeof vi.fn<CommitTree>> {
   return vi.fn<CommitTree>(async (_fs, _dir, opts) => {
+    if (opts.baseTree !== undefined) repo.files = new Map(trees.get(opts.baseTree) ?? []);
     for (const [path, content] of opts.files) {
       if (content === null) repo.files.delete(path);
       else repo.files.set(path, content);
@@ -139,10 +140,7 @@ type GitOps = Pick<
   | 'renameBranch' | 'relayUrl' | 'session'
 >;
 
-function makeGitOps(
-  repo: FakeRepo,
-  trees: Map<string, Map<string, string>>,
-): GitOps {
+function makeGitOps(repo: FakeRepo, trees: Trees): GitOps {
   return {
     openRepo: vi.fn(async () => repo),
     fetch: vi.fn(async () => undefined),
@@ -152,9 +150,7 @@ function makeGitOps(
     readCommitFiles: vi.fn(async (_fs, _dir, oid) => trees.get(oid) ?? new Map()),
     mergeTree: (sides) => mergeTree(sides),
     resolveTree: (merge, decisions) => resolveTree(merge, decisions),
-    listPathAuthors: vi.fn(async () => [
-      { name: 'Ava', timestamp: 1_700_000_000 },
-    ]),
+    listPathAuthors: vi.fn(async () => [{ name: 'Ava', timestamp: 1_700_000_000 }]),
     renameBranch: vi.fn(async (_fs, _dir, _oldName, newName) => {
       repo.branch = newName;
     }),
@@ -163,10 +159,7 @@ function makeGitOps(
   };
 }
 
-async function makeDeps(
-  workspace: MemoryWorkspace,
-  options: MakeDepsOptions = {},
-): Promise<{
+async function makeDeps(workspace: MemoryWorkspace, options: MakeDepsOptions = {}): Promise<{
   deps: RestartDeps;
   records: Map<string, ProjectRecord>;
   repo: FakeRepo;
@@ -183,12 +176,13 @@ async function makeDeps(
   const store = createConflictSessionStore(createMemoryConflictStorage());
   const remote = new Map(baseFiles());
   remote.set(ADDED, '# Upstream addition\n');
+  remote.set('README.md', '# Upstream readme\n');
   if (options.conflict === true) remote.set(ARTICLE, '# Latest upstream\n');
-  const trees = new Map<string, Map<string, string>>([
+  const trees: Trees = new Map([
     [LAST_PUSHED, baseFiles()],
     [REMOTE, remote],
   ]);
-  const commitTree = makeCommitTree(repo);
+  const commitTree = makeCommitTree(repo, trees);
   const deps: RestartDeps = {
     ...makeGitOps(repo, trees),
     registry: makeRegistry(records),
@@ -207,28 +201,22 @@ async function makeDeps(
 describe('clean restart', () => {
   it('commits a single-parent merge on the latest default branch with only unsent edits', async () => {
     const workspace = await editedWorkspace();
-    const { deps, commitTree } = await makeDeps(workspace);
+    const { deps, repo, commitTree } = await makeDeps(workspace);
 
     await restartSuggestion('project-1', deps);
 
-    expect(deps.commitWorkspace).toHaveBeenCalledWith(
-      'project-1',
-      RESTART_COMMIT_MESSAGE,
-    );
+    expect(deps.commitWorkspace).toHaveBeenCalledWith('project-1', RESTART_COMMIT_MESSAGE);
     expect(deps.syncFork).toHaveBeenCalledWith('octocat', 'draft', 'main');
-    expect(deps.fetch).toHaveBeenCalledWith(
-      { name: 'project-fs' },
-      '/repo',
-      'konsulin-care/draft.git',
-      'main',
-    );
+    expect(deps.fetch).toHaveBeenCalledWith({ name: 'project-fs' }, '/repo', 'konsulin-care/draft.git', 'main');
     expect(commitTree).toHaveBeenCalledTimes(1);
     const options = commitTree.mock.calls[0][2];
     expect(options.branch).toBe(OLD_BRANCH);
     expect(options.parents).toEqual([REMOTE]);
+    expect(options.baseTree).toBe(REMOTE);
     expect(options.files.get(ARTICLE)).toBe(LOCAL_ARTICLE);
     expect(options.files.get('opendraft.yml')).toBe('project: edited\n');
     expect(options.files.get(ADDED)).toBe('# Upstream addition\n');
+    expect(repo.files.get('README.md')).toBe('# Upstream readme\n');
   });
 });
 
@@ -239,12 +227,7 @@ describe('restart branch reset', () => {
 
     const result = await restartSuggestion('project-1', deps);
 
-    expect(deps.renameBranch).toHaveBeenCalledWith(
-      { name: 'project-fs' },
-      '/repo',
-      OLD_BRANCH,
-      NEW_BRANCH,
-    );
+    expect(deps.renameBranch).toHaveBeenCalledWith({ name: 'project-fs' }, '/repo', OLD_BRANCH, NEW_BRANCH);
     expect(repo.branch).toBe(NEW_BRANCH);
     expect(records.get('project-1')?.source).toMatchObject({
       branch: NEW_BRANCH,
@@ -252,26 +235,16 @@ describe('restart branch reset', () => {
       pullNumber: null,
       syncedSha: 'commit-sha',
     });
-    expect(result).toEqual({
-      kind: 'restarted',
-      projectId: 'project-1',
-      branch: NEW_BRANCH,
-      sha: 'commit-sha',
-    });
+    expect(result).toEqual({ kind: 'restarted', projectId: 'project-1', branch: NEW_BRANCH, sha: 'commit-sha' });
     await expect(workspace.readFile(ARTICLE)).resolves.toBe(LOCAL_ARTICLE);
-    await expect(workspace.readFile(ADDED)).resolves.toBe(
-      '# Upstream addition\n',
-    );
+    await expect(workspace.readFile(ADDED)).resolves.toBe('# Upstream addition\n');
   });
 });
 
 describe('restart with overlapping edits', () => {
   it('saves a restart session and leaves the branch and source unchanged', async () => {
     const workspace = await editedWorkspace();
-    const { deps, records, repo, store, commitTree } = await makeDeps(
-      workspace,
-      { conflict: true },
-    );
+    const { deps, records, repo, store, commitTree } = await makeDeps(workspace, { conflict: true });
 
     const result = await restartSuggestion('project-1', deps);
 
@@ -294,7 +267,6 @@ describe('restart with overlapping edits', () => {
     expect(conflicts).toHaveLength(1);
     expect(session!.authors[ARTICLE]).toEqual([
       { name: 'Ava', timestamp: new Date(1_700_000_000_000).toISOString() },
-    ]);
-    expect(records.get('project-1')?.source).toEqual(source());
+    ]);    expect(records.get('project-1')?.source).toEqual(source());
   });
 });

@@ -196,6 +196,7 @@ describe('completeRestart', () => {
       expect.objectContaining({
         branch: 'od-octocat/paper',
         parents: ['remote-sha'],
+        baseTree: 'remote-sha',
       }),
     );
     expect(result).toEqual({

@@ -58,34 +58,13 @@ export interface RestartMergeDeps {
   remoteHead: (fs: unknown, dir: string, branch: string) => Promise<string | null>;
   headSha: (fs: unknown, dir: string) => Promise<string>;
   readWorkingFiles: (fs: unknown, dir: string) => Promise<Map<string, string>>;
-  readCommitFiles: (
-    fs: unknown,
-    dir: string,
-    oid: string,
-    filter: (path: string) => boolean,
-  ) => Promise<Map<string, string>>;
+  readCommitFiles: (fs: unknown, dir: string, oid: string, filter: (path: string) => boolean) => Promise<Map<string, string>>;
   mergeTree: (sides: RestartTreeSides) => Promise<TreeMerge>;
-  resolveTree: (
-    merge: TreeMerge,
-    decisions: Decisions,
-  ) => Map<string, string | null> | null;
-  commitTree: (
-    fs: unknown,
-    dir: string,
-    opts: CommitTreeOptions,
-  ) => Promise<string>;
-  listPathAuthors: (
-    fs: unknown,
-    dir: string,
-    opts: { base: string; tip: string; path: string },
-  ) => Promise<PathAuthor[]>;
+  resolveTree: (merge: TreeMerge, decisions: Decisions) => Map<string, string | null> | null;
+  commitTree: (fs: unknown, dir: string, opts: CommitTreeOptions) => Promise<string>;
+  listPathAuthors: (fs: unknown, dir: string, opts: { base: string; tip: string; path: string }) => Promise<PathAuthor[]>;
   checkoutToWorkspace: (projectId: string) => Promise<void>;
-  renameBranch: (
-    fs: unknown,
-    dir: string,
-    oldName: string,
-    newName: string,
-  ) => Promise<void>;
+  renameBranch: (fs: unknown, dir: string, oldName: string, newName: string) => Promise<void>;
   relayUrl: (owner: string, repo: string) => string;
   sessionStore: SessionStore;
   sweepBranches?: (source: ProjectSourceGitHub) => Promise<unknown>;
@@ -258,6 +237,7 @@ export async function restartWithMerge(
   const sha = await deps.commitTree(repo.fs, repo.dir, {
     branch: repo.branch,
     parents: [remoteSha],
+    baseTree: remoteSha,
     files: resolved,
     message: RESTART_MERGE_COMMIT_MESSAGE,
     author: deps.author ?? DEFAULT_AUTHOR,
@@ -289,6 +269,7 @@ export async function completeRestart(
   const sha = await deps.commitTree(repo.fs, repo.dir, {
     branch: session.branch,
     parents: [session.remoteSha],
+    baseTree: session.remoteSha,
     files,
     message: RESTART_MERGE_COMMIT_MESSAGE,
     author: deps.author ?? DEFAULT_AUTHOR,
