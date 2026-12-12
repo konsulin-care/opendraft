@@ -9,6 +9,8 @@ import type { ProjectRecord, ProjectSourceGitHub } from '@opendraft/workspace';
 import { BffError } from '../github/bff-client';
 import type { BffSession } from '../github/bff-client';
 import { createDraftSectionDeps } from './draft-deps';
+import type { ConflictActions } from './draft-deps';
+import type { CheckSuggestionDeps } from './status';
 import { PUBLISH_BRANCH } from './publish';
 import type { PublishProjectDeps } from './publish';
 
@@ -79,6 +81,93 @@ function githubRecord(forkBase?: string): ProjectRecord {
 function context() {
   return { project: record(), resolveConflicts: () => ({}) };
 }
+
+/**
+ * Build conflict actions whose work is recorded instead of run.
+ *
+ * @param conflictCount - Undecided hunks reported by the pending session.
+ * @returns The fake actions and their spies.
+ */
+function conflictActions(conflictCount = 0) {
+  const finishMerge = vi.fn(async () => ({ kind: 'merged' as const, sha: 'merge-sha' }));
+  const abortMerge = vi.fn(async () => ({ kind: 'aborted' as const }));
+  const purgeConflicts = vi.fn(async () => undefined);
+  const loadConflictCount = vi.fn(async () => conflictCount);
+  const deps: ConflictActions = {
+    finishMerge,
+    abortMerge,
+    purgeConflicts,
+    loadConflictCount,
+  };
+  return { deps, finishMerge, abortMerge, purgeConflicts, loadConflictCount };
+}
+
+/**
+ * Build suggestion check dependencies for one pull request state.
+ *
+ * @param state - Pull request state the fake GitHub reports.
+ * @returns Check dependencies and the source they expect.
+ */
+function checkDeps(state: 'open' | 'merged' | 'closed'): CheckSuggestionDeps {
+  return {
+    listSuggestionBranches: vi.fn(async () => [
+      { name: 'od-octocat/paper', sha: 'synced-sha' },
+    ]),
+    findSuggestionPull: vi.fn(async () => ({
+      number: 7,
+      url: 'https://github.com/octocat/paper/pull/7',
+      state,
+    })),
+  };
+}
+
+describe('createDraftSectionDeps conflict session', () => {
+  it('reports the unresolved hunk count of the pending session', async () => {
+    const conflicts = conflictActions(3);
+    const draft = createDraftSectionDeps(SESSION, {
+      checkDeps: checkDeps('open'),
+      conflictDeps: conflicts.deps,
+    });
+
+    const snapshot = await draft.load(githubRecord());
+
+    expect(snapshot.conflictCount).toBe(3);
+    expect(snapshot.status.state).toBe('open');
+    expect(conflicts.loadConflictCount).toHaveBeenCalledWith('project-1');
+  });
+
+  it.each(['merged', 'closed'] as const)(
+    'purges the session and decisions when the pull request is %s',
+    async (state) => {
+      const conflicts = conflictActions(2);
+      const draft = createDraftSectionDeps(SESSION, {
+        checkDeps: checkDeps(state),
+        conflictDeps: conflicts.deps,
+      });
+
+      const snapshot = await draft.load(githubRecord());
+
+      expect(conflicts.purgeConflicts).toHaveBeenCalledWith('project-1');
+      expect(conflicts.loadConflictCount).not.toHaveBeenCalled();
+      expect(snapshot.conflictCount).toBe(0);
+      expect(snapshot.status.state).toBe(state);
+    },
+  );
+
+  it('runs finish and abort against the active project session', async () => {
+    const conflicts = conflictActions();
+    const draft = createDraftSectionDeps(SESSION, {
+      checkDeps: checkDeps('open'),
+      conflictDeps: conflicts.deps,
+    });
+
+    await draft.finishMerge(context());
+    await draft.abortMerge(context());
+
+    expect(conflicts.finishMerge).toHaveBeenCalledWith('project-1');
+    expect(conflicts.abortMerge).toHaveBeenCalledWith('project-1');
+  });
+});
 
 describe('createDraftSectionDeps publish', () => {
   it('creates the repository, commits the first files and resolves with the own-project source', async () => {

@@ -1,15 +1,19 @@
 /**
  * Browser wiring for the suggestion flow.
  *
- * Every factory lazily loads the git implementation, its Buffer polyfill and
- * the isomorphic-git HTTP client, so the reader path never pays for git until
- * a suggestion actually starts. GitHub, registry and workspace operations are
- * bound to the BFF client, the suggestion client, the shared project registry
- * and the shared workspace manager.
+ * Every factory lazily loads git so the reader path never pays for it until a
+ * suggestion starts. The merge helpers live here so the repository wiring can
+ * keep its own module under the size limit.
  */
-
 import { workspaceManager } from '@opendraft/workspace';
 import type { ProjectSourceGitHub } from '@opendraft/workspace';
+import type { FsClient } from '../../../../packages/git/node_modules/isomorphic-git/index.js';
+import { createConflictSessionStore } from '../conflicts/session-store';
+import type { SessionStore } from '../conflicts/session-store';
+import { createWorkspaceConflictStorage } from '../conflicts/workspace-conflict-storage';
+import type { IntegrateDeps } from '../conflicts/integrate';
+import { abortMerge, finishMerge } from '../conflicts/finish';
+import type { AbortMergeResult, FinishDeps, FinishMergeResult } from '../conflicts/finish';
 import type {
   BffSession,
   ForkResult,
@@ -31,36 +35,35 @@ import { createWaitForFork } from './fork-ready-deps';
 import { applyDraftName } from './name-draft';
 import { openProjectRepo } from './project-repo';
 import {
+  createMergeContext,
   createProjectRepoDeps,
   createRestartBrowserDeps,
   createSaveDeps,
+  integrateProject,
+  mergeShared,
   prepareProjectDraft,
 } from './repo-deps';
-import type { CheckSuggestionDeps } from './status';
+import type { MergeContext } from './repo-deps';
 import type { RestartDeps } from './restart';
 import type { StartSuggestionDeps } from './start';
-
-export { createSaveDeps };
+import { completeRestart } from './restart-merge';
+import type { RestartMergeDeps } from './restart-merge';
+import type { CheckSuggestionDeps } from './status';
 import type { SendSuggestionDeps, SubmitDeps } from './submit';
 
+export { createSaveDeps };
+
 type GitModule = typeof import('@opendraft/git');
+type IsoGit =
+  typeof import('../../../../packages/git/node_modules/isomorphic-git/index.js').default;
 type GitRemoteOptions = ConstructorParameters<GitModule['RemoteGit']>[0];
 type GitHttp = GitRemoteOptions['http'];
 type GitFs = Parameters<GitModule['commitFilesOnBranch']>[0];
-
-/** Loaded git implementation and its HTTP client. */
 interface BrowserGit {
-  /** Isomorphic-git wrapper exports. */
   git: GitModule;
-  /** HTTP client used by the git remote. */
   http: GitHttp;
 }
 
-/**
- * Load the Buffer polyfill, git implementation and isomorphic-git HTTP client.
- *
- * @returns The git module and its HTTP client.
- */
 async function loadGit(): Promise<BrowserGit> {
   await import('../github/buffer-polyfill');
   const git = await import('@opendraft/git');
@@ -70,21 +73,10 @@ async function loadGit(): Promise<BrowserGit> {
   return { git, http };
 }
 
-/**
- * Open the workspace of a project through the shared workspace manager.
- *
- * @param id - Project id.
- * @returns The project workspace.
- */
 function getWorkspace(id: string) {
   return workspaceManager.get(id);
 }
 
-/**
- * Build registry operations that narrow the stored source to GitHub.
- *
- * @returns Registry operations used by the suggestion modules.
- */
 function projectStore() {
   return {
     list: () => projectRegistry.list(),
@@ -98,14 +90,6 @@ function projectStore() {
   };
 }
 
-/**
- * Build the list of suggestion branches of a repository.
- *
- * @param owner - Repository owner login.
- * @param repo - Repository name.
- * @param prefix - Branch prefix, e.g. `opendraft/ada/`.
- * @returns Matching branch names with their head SHA.
- */
 function listSuggestionBranches(
   owner: string,
   repo: string,
@@ -114,14 +98,6 @@ function listSuggestionBranches(
   return fetchSuggestionBranches(owner, repo, prefix);
 }
 
-/**
- * Find the pull request whose head matches a suggestion branch.
- *
- * @param owner - Repository owner login.
- * @param repo - Repository name.
- * @param head - Head ref, optionally `owner:branch`.
- * @returns The matching pull request, or null when none exists.
- */
 function findSuggestionPull(
   owner: string,
   repo: string,
@@ -130,25 +106,10 @@ function findSuggestionPull(
   return fetchSuggestionPull(owner, repo, head);
 }
 
-/**
- * Fork a repository into the signed-in viewer's account.
- *
- * @param owner - Upstream repository owner login.
- * @param repo - Upstream repository name.
- * @returns Owner, name and default branch of the fork.
- */
 function forkRepository(owner: string, repo: string): Promise<ForkResult> {
   return forkRepo(owner, repo);
 }
 
-/**
- * Open a pull request between a head and a base branch.
- *
- * @param owner - Upstream repository owner login.
- * @param repo - Upstream repository name.
- * @param input - Title, head, base and body of the pull request.
- * @returns Pull request number and browser URL.
- */
 function createPull(
   owner: string,
   repo: string,
@@ -157,11 +118,7 @@ function createPull(
   return createPullRequest(owner, repo, input);
 }
 
-/**
- * Build the dependencies of {@link startSuggestion} for the browser.
- *
- * @returns Registry, GitHub, persistent repository and branch dependencies.
- */
+/** Build the dependencies of {@link startSuggestion}. */
 export async function createStartDeps(): Promise<StartSuggestionDeps> {
   return {
     registry: projectStore(),
@@ -175,14 +132,6 @@ export async function createStartDeps(): Promise<StartSuggestionDeps> {
   };
 }
 
-/**
- * Rename a draft's local branch and store its new name.
- *
- * @param projectId - Project id of the draft.
- * @param name - Human readable draft name.
- * @param session - Signed-in viewer naming the draft.
- * @returns The new local draft branch name.
- */
 async function applyDraftNameFor(
   projectId: string,
   name: string,
@@ -200,49 +149,30 @@ async function applyDraftNameFor(
     registry: projectStore(),
     login: session.login,
     repo: {
-      renameBranch: (oldName, newName) =>
-        local.renameBranch(oldName, newName),
+      renameBranch: (oldName, newName) => local.renameBranch(oldName, newName),
     },
   });
 }
 
-/**
- * Build the dependencies of {@link submitSuggestion} for the browser.
- *
- * @param session - Signed-in viewer used as the commit author.
- * @returns Save dependencies plus draft naming and pull request operations.
- */
+/** Build the dependencies of {@link submitSuggestion}. */
 export async function createSubmitDeps(
   session: BffSession,
 ): Promise<SubmitDeps & SendSuggestionDeps> {
   const save = await createSaveDeps(session);
   return {
     ...save,
-    applyName: (projectId, name) =>
-      applyDraftNameFor(projectId, name, session),
+    applyName: (projectId, name) => applyDraftNameFor(projectId, name, session),
     findSuggestionPull,
     createPullRequest: createPull,
   };
 }
 
-/**
- * Build the dependencies of {@link checkSuggestion} for the browser.
- *
- * Status checks only read GitHub state, so they never load the git bundle.
- *
- * @returns Branch listing and pull request lookup dependencies.
- */
+/** Build the dependencies of {@link checkSuggestion}. */
 export async function createCheckDeps(): Promise<CheckSuggestionDeps> {
   return { listSuggestionBranches, findSuggestionPull };
 }
 
-/**
- * Sweep the signed-in viewer's stale remote draft branches.
- *
- * @param source - Repository and current branch of the draft.
- * @param session - Signed-in viewer whose branch prefixes are swept.
- * @returns The deleted and kept branch names.
- */
+/** Sweep the signed-in viewer's stale remote draft branches. */
 export async function sweepOwnBranches(
   source: ProjectSourceGitHub,
   session: BffSession,
@@ -255,15 +185,115 @@ export async function sweepOwnBranches(
   return sweepBranches(source, session.login, deps);
 }
 
-/**
- * Build the dependencies of {@link restartSuggestion} and {@link pullLatest}.
- *
- * @param session - Signed-in viewer whose login names the new branch.
- * @returns Registry, GitHub, git and clock dependencies.
- */
-export async function createRestartDeps(session: BffSession): Promise<RestartDeps> {
+/** Build the dependencies of {@link restartSuggestion} and {@link pullLatest}. */
+export async function createRestartDeps(
+  session: BffSession,
+  projectId?: string,
+): Promise<RestartDeps> {
   return {
-    ...(await createRestartBrowserDeps(session)),
+    ...(await createRestartBrowserDeps(session, projectId)),
     sweepBranches: (source) => sweepOwnBranches(source, session),
   };
+}
+
+/** Open the conflict store of a project's workspace. */
+export async function projectConflictStore(projectId: string): Promise<SessionStore> {
+  const workspace = await workspaceManager.get(projectId);
+  return createConflictSessionStore(createWorkspaceConflictStorage(workspace));
+}
+
+/** Resolve a remote-tracking branch head, or null when it does not exist. */
+export async function remoteBranchHead(
+  iso: IsoGit,
+  fs: unknown,
+  dir: string,
+  branch: string,
+): Promise<string | null> {
+  try {
+    return await iso.resolveRef({
+      fs: fs as FsClient,
+      dir,
+      ref: `refs/remotes/origin/${branch}`,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Reset a local branch to a commit and check it out. */
+export async function resetBranch(
+  iso: IsoGit,
+  fs: unknown,
+  dir: string,
+  target: { branch: string; sha: string },
+): Promise<void> {
+  const ref = `refs/heads/${target.branch}`;
+  await iso.writeRef({ fs: fs as FsClient, dir, ref, value: target.sha, force: true });
+  await iso.checkout({ fs: fs as FsClient, dir, ref: target.branch, force: true });
+}
+
+// eslint-disable-next-line max-params -- mirrors the positional git helper
+function findBase(
+  fs: unknown,
+  dir: string,
+  a: string,
+  b: string,
+  deepen: (round: number) => Promise<void>,
+): ReturnType<IntegrateDeps['findMergeBaseDeepening']> {
+  return import('@opendraft/git').then(({ findMergeBaseDeepening }) =>
+    findMergeBaseDeepening(fs as FsClient, dir, a, b, deepen),
+  );
+}
+
+/** Find the merge base of two commits, deepening a shallow clone as needed. */
+// eslint-disable-next-line max-params -- mirrors the positional git helper
+export function findMergeBaseDeepening(
+  fs: unknown,
+  dir: string,
+  a: string,
+  b: string,
+  deepen: (round: number) => Promise<void>,
+): ReturnType<IntegrateDeps['findMergeBaseDeepening']> {
+  return findBase(fs, dir, a, b, deepen);
+}
+
+async function finishDepsFor(
+  ctx: MergeContext,
+  projectId: string,
+  session: BffSession,
+): Promise<FinishDeps> {
+  const shared = await mergeShared(ctx, projectId);
+  return {
+    ...shared,
+    integrateRemote: (id) => integrateProject(ctx, id),
+    completeRestart: (id, files) =>
+      completeRestart(id, files, { ...shared, session } as RestartMergeDeps),
+  };
+}
+
+/** Finish a pending merge and push it. */
+export async function finishProjectMerge(
+  session: BffSession,
+  projectId: string,
+): Promise<FinishMergeResult> {
+  const ctx = await createMergeContext(session);
+  return finishMerge(projectId, await finishDepsFor(ctx, projectId, session));
+}
+
+/** Abort a pending merge, restoring the pre-merge branch. */
+export async function abortProjectMerge(
+  session: BffSession,
+  projectId: string,
+): Promise<AbortMergeResult> {
+  const ctx = await createMergeContext(session);
+  return abortMerge(projectId, await finishDepsFor(ctx, projectId, session));
+}
+
+/** Build the restart merge dependencies bound to one project. */
+export async function restartMergeDeps(
+  ctx: MergeContext,
+  projectId: string,
+  session: BffSession,
+): Promise<RestartMergeDeps> {
+  return { ...(await mergeShared(ctx, projectId)), session };
 }
