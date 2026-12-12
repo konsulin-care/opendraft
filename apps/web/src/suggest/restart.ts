@@ -62,6 +62,7 @@ const MERGE_KEYS = [
   'resolveTree',
   'commitTree',
   'listPathAuthors',
+  'findMergeBaseDeepening',
   'sessionStore',
 ] as const;
 

@@ -1,8 +1,8 @@
+/* eslint-disable max-params -- injected git helpers mirror positional git signatures */
 /**
- * Three-way merge glue for starting a new draft.
- *
- * A clean merge lands a single parent commit on the default tip; overlapping
- * edits save a restart session that {@link completeRestart} finishes later.
+ * Three-way merge glue for starting a new draft. A clean merge lands a single
+ * parent commit on the default tip; overlapping edits save a restart session
+ * that {@link completeRestart} finishes later.
  */
 import type {
   Decisions,
@@ -60,6 +60,8 @@ export interface RestartMergeDeps {
   readWorkingFiles: (fs: unknown, dir: string) => Promise<Map<string, string>>;
   readCommitFiles: (fs: unknown, dir: string, oid: string, filter: (path: string) => boolean) => Promise<Map<string, string>>;
   mergeTree: (sides: RestartTreeSides) => Promise<TreeMerge>;
+  findMergeBaseDeepening: (fs: unknown, dir: string, a: string, b: string, deepen: (round: number) => Promise<void>) => Promise<string>;
+  deepen?: (round: number) => Promise<void>;
   resolveTree: (merge: TreeMerge, decisions: Decisions) => Map<string, string | null> | null;
   commitTree: (fs: unknown, dir: string, opts: CommitTreeOptions) => Promise<string>;
   listPathAuthors: (fs: unknown, dir: string, opts: { base: string; tip: string; path: string }) => Promise<PathAuthor[]>;
@@ -89,10 +91,7 @@ function scoped(files: ReadonlyMap<string, string>): Map<string, string> {
 }
 
 /** Paths whose content differs between the base and remote trees. */
-function remoteChangedPaths(
-  base: ReadonlyMap<string, string>,
-  remote: ReadonlyMap<string, string>,
-): string[] {
+function remoteChangedPaths(base: ReadonlyMap<string, string>, remote: ReadonlyMap<string, string>): string[] {
   const paths = new Set([...base.keys(), ...remote.keys()]);
   return [...paths]
     .filter((path) => base.get(path) !== remote.get(path))
@@ -100,12 +99,7 @@ function remoteChangedPaths(
 }
 
 /** Collect the remote authors of every path changed between base and remote. */
-async function collectAuthors(
-  paths: string[],
-  sha: { base: string; remote: string },
-  repo: RestartMergeRepo,
-  deps: RestartMergeDeps,
-): Promise<Record<string, RemoteAuthor[]>> {
+async function collectAuthors(paths: string[], sha: { base: string; remote: string }, repo: RestartMergeRepo, deps: RestartMergeDeps): Promise<Record<string, RemoteAuthor[]>> {
   const authors: Record<string, RemoteAuthor[]> = {};
   for (const path of paths) {
     const entries = await deps.listPathAuthors(repo.fs, repo.dir, {
@@ -191,6 +185,22 @@ async function finalizeRestart(
   return { kind: 'restarted', projectId, branch, sha: shas.commit };
 }
 
+/** Read the three tree sides, deriving the base from the local commit graph. */
+async function readSides(
+  repo: RestartMergeRepo,
+  shas: { local: string; remote: string },
+  deepen: (round: number) => Promise<void>,
+  deps: RestartMergeDeps,
+): Promise<RestartTreeSides & { baseSha: string }> {
+  const baseSha = await deps.findMergeBaseDeepening(
+    repo.fs, repo.dir, shas.local, shas.remote, deepen,
+  );
+  const read = async (oid: string): Promise<Map<string, string>> =>
+    scoped(await deps.readCommitFiles(repo.fs, repo.dir, oid, isSuggestionPath));
+  const local = scoped(await deps.readWorkingFiles(repo.fs, repo.dir));
+  return { baseSha, base: await read(baseSha), remote: await read(shas.remote), local };
+}
+
 /**
  * Fetch the upstream default branch and merge it into the WIP branch.
  *
@@ -215,22 +225,18 @@ export async function restartWithMerge(
     throw new Error(`Cannot resolve origin/${defaultBranch}`);
   }
   const localSha = await deps.headSha(repo.fs, repo.dir);
-  const base = scoped(
-    await deps.readCommitFiles(repo.fs, repo.dir, source.syncedSha, isSuggestionPath),
-  );
-  const remote = scoped(
-    await deps.readCommitFiles(repo.fs, repo.dir, remoteSha, isSuggestionPath),
-  );
-  const local = scoped(await deps.readWorkingFiles(repo.fs, repo.dir));
+  const deepen = deps.deepen ?? (async (): Promise<void> => {
+    await deps.fetch(repo.fs, repo.dir, url, defaultBranch);
+  });  const sides = await readSides(repo, { local: localSha, remote: remoteSha }, deepen, deps);
 
-  const merge = await deps.mergeTree({ base, remote, local });
+  const merge = await deps.mergeTree(sides);
   const decisions = await deps.sessionStore.decisionsFor(merge);
   const resolved = deps.resolveTree(merge, decisions);
   if (resolved === null) {
     return saveRestartSession(
       repo,
       merge,
-      { base: source.syncedSha, local: localSha, remote: remoteSha },
+      { base: sides.baseSha, local: localSha, remote: remoteSha },
       deps,
     );
   }

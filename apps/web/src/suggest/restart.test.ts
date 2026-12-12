@@ -26,6 +26,8 @@ const OLD_BRANCH = 'od-octocat/paper';
 const NEW_BRANCH = 'od-octocat/untitled-draft';
 const LAST_PUSHED = 'pushed-sha';
 const REMOTE = 'remote-sha';
+const MERGE_BASE = 'merge-base-sha';
+const LOCAL_MERGE = 'local-merge-sha';
 const ARTICLE = 'manuscripts/paper/article.qmd';
 const ADDED = 'manuscripts/paper/upstream.md';
 const BASE_ARTICLE = '# Accepted version\n';
@@ -63,10 +65,8 @@ interface FakeRepo extends RestartRepo {
 type Trees = Map<string, Map<string, string>>;
 function baseFiles(): Map<string, string> {
   return new Map([
-    ['opendraft.yml', 'project: old\n'],
-    [ARTICLE, BASE_ARTICLE],
-    ['manuscripts/paper/remove.md', '# Remove\n'],
-    ['README.md', '# Old readme\n'],
+    ['opendraft.yml', 'project: old\n'], [ARTICLE, BASE_ARTICLE],
+    ['manuscripts/paper/remove.md', '# Remove\n'], ['README.md', '# Old readme\n'],
   ]);
 }
 async function editedWorkspace(): Promise<MemoryWorkspace> {
@@ -88,18 +88,11 @@ async function checkout(
 }
 /** Flatten the conflict segments of every merged file. */
 function conflictsOf(merge: TreeMerge) {
-  return merge.files.flatMap((file) =>
-    file.segments.filter((segment) => segment.kind === 'conflict'),
-  );
+  return merge.files.flatMap((file) => file.segments.filter((s) => s.kind === 'conflict'));
 }
-interface MakeDepsOptions {
-  /** Change the same article on the remote side. */
-  conflict?: boolean;
-}
+interface MakeDepsOptions { conflict?: boolean }
 type CommitTree = NonNullable<RestartDeps['commitTree']>;
-function makeRegistry(
-  records: Map<string, ProjectRecord>,
-): RestartDeps['registry'] {
+function makeRegistry(records: Map<string, ProjectRecord>): RestartDeps['registry'] {
   return {
     get: vi.fn(async (id: string) => records.get(id)),
     setSource: vi.fn(async (id: string, next: ProjectSourceGitHub) => {
@@ -137,7 +130,7 @@ type GitOps = Pick<
   RestartDeps,
   | 'openRepo' | 'fetch' | 'remoteHead' | 'headSha' | 'readWorkingFiles'
   | 'readCommitFiles' | 'mergeTree' | 'resolveTree' | 'listPathAuthors'
-  | 'renameBranch' | 'relayUrl' | 'session'
+  | 'renameBranch' | 'relayUrl' | 'session' | 'findMergeBaseDeepening'
 >;
 
 function makeGitOps(repo: FakeRepo, trees: Trees): GitOps {
@@ -151,6 +144,7 @@ function makeGitOps(repo: FakeRepo, trees: Trees): GitOps {
     mergeTree: (sides) => mergeTree(sides),
     resolveTree: (merge, decisions) => resolveTree(merge, decisions),
     listPathAuthors: vi.fn(async () => [{ name: 'Ava', timestamp: 1_700_000_000 }]),
+    findMergeBaseDeepening: vi.fn(async () => MERGE_BASE),
     renameBranch: vi.fn(async (_fs, _dir, _oldName, newName) => {
       repo.branch = newName;
     }),
@@ -160,11 +154,8 @@ function makeGitOps(repo: FakeRepo, trees: Trees): GitOps {
 }
 
 async function makeDeps(workspace: MemoryWorkspace, options: MakeDepsOptions = {}): Promise<{
-  deps: RestartDeps;
-  records: Map<string, ProjectRecord>;
-  repo: FakeRepo;
-  store: SessionStore;
-  commitTree: ReturnType<typeof vi.fn<CommitTree>>;
+  deps: RestartDeps; records: Map<string, ProjectRecord>; repo: FakeRepo;
+  store: SessionStore; commitTree: ReturnType<typeof vi.fn<CommitTree>>;
 }> {
   const records = new Map([['project-1', record(source())]]);
   const repo: FakeRepo = {
@@ -179,8 +170,9 @@ async function makeDeps(workspace: MemoryWorkspace, options: MakeDepsOptions = {
   remote.set('README.md', '# Upstream readme\n');
   if (options.conflict === true) remote.set(ARTICLE, '# Latest upstream\n');
   const trees: Trees = new Map([
-    [LAST_PUSHED, baseFiles()],
     [REMOTE, remote],
+    [MERGE_BASE, baseFiles()],
+    [LOCAL_MERGE, new Map([...baseFiles(), [ARTICLE, LOCAL_ARTICLE]])],
   ]);
   const commitTree = makeCommitTree(repo, trees);
   const deps: RestartDeps = {
@@ -246,6 +238,26 @@ describe('restart branch reset', () => {
   });
 });
 
+describe('restart merge base', () => {
+  it('reads the base side from the merge base of the local tip and remote head', async () => {
+    const { deps } = await makeDeps(await editedWorkspace());
+
+    await restartSuggestion('project-1', deps);
+
+    expect(deps.findMergeBaseDeepening).toHaveBeenCalledWith({ name: 'project-fs' }, '/repo', 'wip-sha', REMOTE, expect.any(Function));
+    expect(deps.readCommitFiles).toHaveBeenCalledWith({ name: 'project-fs' }, '/repo', MERGE_BASE, expect.any(Function));
+  });
+
+  it('keeps draft edits when the stored synced sha is a local commit', async () => {
+    const { deps, records, repo } = await makeDeps(await editedWorkspace());
+    records.set('project-1', record(source({ syncedSha: LOCAL_MERGE })));
+
+    await restartSuggestion('project-1', deps);
+
+    expect(repo.files.get(ARTICLE)).toBe(LOCAL_ARTICLE);
+  });
+});
+
 describe('restart with overlapping edits', () => {
   it('saves a restart session and leaves the branch and source unchanged', async () => {
     const workspace = await editedWorkspace();
@@ -263,7 +275,7 @@ describe('restart with overlapping edits', () => {
     const session = await store.loadSession();
     expect(session).toMatchObject({
       kind: 'restart',
-      baseSha: LAST_PUSHED,
+      baseSha: MERGE_BASE,
       localSha: 'wip-sha',
       remoteSha: REMOTE,
       branch: OLD_BRANCH,

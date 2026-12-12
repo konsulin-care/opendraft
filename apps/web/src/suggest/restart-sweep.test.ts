@@ -106,6 +106,7 @@ function makeOps(
       return 'replayed-sha';
     }),
     listPathAuthors: vi.fn(async () => []),
+    findMergeBaseDeepening: vi.fn(async () => 'pushed-sha'),
     renameBranch: vi.fn(async (_fs, _dir, _oldName, newName) => {
       repo.branch = newName;
     }),
