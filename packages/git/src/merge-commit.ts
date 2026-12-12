@@ -15,6 +15,13 @@ export interface CommitTreeOptions {
   branch: string;
   /** Parent commit shas in order. */
   parents: string[];
+  /**
+   * Optional commit whose tree becomes the starting point for the commit.
+   * When set, the worktree and index are reset to this commit's tree while
+   * HEAD stays on `branch`, so files not listed in `files` keep that tree's
+   * content instead of the checked-out branch's content.
+   */
+  baseTree?: string;
   /** Files to write; a null value deletes the file. */
   files: Map<string, string | null>;
   message: string;
@@ -148,6 +155,16 @@ export async function commitTree(
   const ref = branchRef(opts.branch);
 
   await checkoutBranch(fs, dir, opts.branch);
+
+  if (opts.baseTree) {
+    await git.checkout({
+      fs,
+      dir,
+      ref: opts.baseTree,
+      force: true,
+      noUpdateHead: true,
+    });
+  }
 
   for (const [filepath, content] of opts.files) {
     if (content === null) {

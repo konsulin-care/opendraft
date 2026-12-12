@@ -81,6 +81,62 @@ async function createDivergedCommits(
 }
 
 /**
+ * Write several files, stage them, and commit them on the current branch.
+ * @param fs - Filesystem used by the repository.
+ * @param files - Repository-relative paths mapped to file contents.
+ * @param message - Commit message.
+ * @returns The commit sha.
+ */
+async function commitFiles(
+  fs: MemoryFS,
+  files: Map<string, string>,
+  message: string,
+): Promise<string> {
+  for (const [filepath, content] of files) {
+    const target = `${DIR}/${filepath}`;
+    const parent = target.slice(0, target.lastIndexOf('/'));
+    await fs.promises.mkdir(parent, { recursive: true });
+    await fs.promises.writeFile(target, content);
+    await git.add({ fs, dir: DIR, filepath });
+  }
+  return git.commit({
+    fs,
+    dir: DIR,
+    message,
+    author: { ...AUTHOR, ...TIMESTAMP },
+  });
+}
+
+/**
+ * Create a local feature commit and a diverging remote main commit.
+ * The local commit changes a manuscript and adds a local-only file; the
+ * remote commit changes a CI workflow outside the draft's file set.
+ * @param fs - Filesystem with an initialized repository.
+ * @returns Local and remote commit shas.
+ */
+async function createBaseTreeDivergedCommits(
+  fs: MemoryFS,
+): Promise<{ local: string; remote: string }> {
+  await git.branch({ fs, dir: DIR, ref: 'feature', checkout: true });
+  const local = await commitFiles(
+    fs,
+    new Map([
+      ['manuscripts/paper/index.qmd', '# Local draft'],
+      ['local-only.txt', 'local only'],
+    ]),
+    'Local draft work',
+  );
+
+  await git.checkout({ fs, dir: DIR, ref: 'main' });
+  const remote = await commitFiles(
+    fs,
+    new Map([['.github/workflows/ci.yml', 'name: ci']]),
+    'Remote workflow change',
+  );
+  return { local, remote };
+}
+
+/**
  * Initialize a repository with one committed file on main.
  * @returns Filesystem with an initialized repository.
  */
@@ -127,6 +183,53 @@ describe('commitTree with two parents', () => {
     expect(await readBlob(fs, sha, 'manuscripts/paper/index.qmd')).toBe('# Merged');
     expect(await readBlob(fs, sha, 'existing.txt')).toBe('keep me');
     expect(await readBlob(fs, sha, 'feature.txt')).toBe('feature');
+  });
+});
+
+describe('commitTree with baseTree', () => {
+  it('keeps baseTree content for paths absent from files and applies files', async () => {
+    const fs = await initRepo();
+    const { local, remote } = await createBaseTreeDivergedCommits(fs);
+
+    const sha = await commitTree(fs, DIR, {
+      branch: 'feature',
+      parents: [local, remote],
+      baseTree: remote,
+      files: new Map([['manuscripts/paper/index.qmd', '# Updated draft']]),
+      message: 'Merge upstream default',
+      author: AUTHOR,
+    });
+
+    const { commit } = await git.readCommit({ fs, dir: DIR, oid: sha });
+    expect(commit.parent).toEqual([local, remote]);
+    expect(await git.currentBranch({ fs, dir: DIR })).toBe('feature');
+    expect(
+      await git.resolveRef({ fs, dir: DIR, ref: 'refs/heads/feature' }),
+    ).toBe(sha);
+
+    expect(await readBlob(fs, sha, '.github/workflows/ci.yml')).toBe(
+      'name: ci',
+    );
+    expect(await readBlob(fs, sha, 'manuscripts/paper/index.qmd')).toBe(
+      '# Updated draft',
+    );
+    expect(await readBlob(fs, sha, 'existing.txt')).toBe('keep me');
+  });
+
+  it('drops a local-only path absent from files', async () => {
+    const fs = await initRepo();
+    const { local, remote } = await createBaseTreeDivergedCommits(fs);
+
+    const sha = await commitTree(fs, DIR, {
+      branch: 'feature',
+      parents: [local, remote],
+      baseTree: remote,
+      files: new Map([['manuscripts/paper/index.qmd', '# Updated draft']]),
+      message: 'Merge upstream default',
+      author: AUTHOR,
+    });
+
+    await expect(readBlob(fs, sha, 'local-only.txt')).rejects.toThrow();
   });
 });
 
