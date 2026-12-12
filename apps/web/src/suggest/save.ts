@@ -72,24 +72,6 @@ export interface SaveGitHubRepo {
   branch: string;
 }
 
-/** Per-file conflict choice. */
-export type SaveConflictChoice = 'mine' | 'theirs';
-
-/** Resolve conflicting paths after replaying local commits. */
-export type SaveConflictResolver = (
-  paths: string[],
-) => Promise<Record<string, SaveConflictChoice>> | Record<string, SaveConflictChoice>;
-
-/** Options of the injected rebase operation. */
-export interface SaveRebaseOptions {
-  fs: unknown;
-  dir: string;
-  branch: string;
-  onto: string;
-  from: string;
-  resolve: SaveConflictResolver;
-}
-
 /** Dependencies of {@link saveDraft}. */
 export interface SaveGitHubDeps extends SaveDeps {
   openRepo: (project: ProjectRecord) => Promise<SaveGitHubRepo>;
@@ -98,12 +80,8 @@ export interface SaveGitHubDeps extends SaveDeps {
   fetch: (fs: unknown, dir: string, url: string, branch: string) => Promise<void>;
   remoteHead: (fs: unknown, dir: string, branch: string) => Promise<string | null>;
   unpushed: (fs: unknown, dir: string, ref: string) => Promise<string[]>;
-  /** Three-way merge integration when the remote moved; optional until wired. */
-  integrateRemote?: (projectId: string) => Promise<IntegrateResult>;
-  /** @deprecated Legacy rebase fallback when {@link integrateRemote} is absent. */
-  rebaseOnto: (opts: SaveRebaseOptions) => Promise<{ tip: string; backup: string }>;
-  /** @deprecated Legacy conflict resolver for the rebase fallback. */
-  resolveConflicts: SaveConflictResolver;
+  /** Three-way merge integration when the remote moved. */
+  integrateRemote: (projectId: string) => Promise<IntegrateResult>;
 }
 
 /** Result of {@link saveDraft}. */

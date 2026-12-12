@@ -208,7 +208,7 @@ async function cloneRepo(
 export async function createSaveDeps(session: BffSession): Promise<SaveGitHubDeps> {
   const context = await createMergeContext(session);
   const { git, iso, http, repoDeps } = context;
-  const deps: Omit<SaveGitHubDeps, 'rebaseOnto' | 'resolveConflicts'> = {
+  const deps: SaveGitHubDeps = {
     registry: context.registry,
     getWorkspace: (id) => workspaceManager.get(id),
     clone: (owner, repo, ref) => cloneRepo(git, http, { owner, repo, ref }),

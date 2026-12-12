@@ -64,26 +64,6 @@ async function refreshDigest(
   });
 }
 
-/** Rebase onto a moved remote draft branch when no merge engine is injected. */
-async function rebaseIfMoved(
-  projectId: string,
-  repo: SaveGitHubRepo,
-  deps: SaveGitHubDeps,
-): Promise<void> {
-  const project = await deps.registry.get(projectId);
-  if (project?.source.kind !== 'github') return;
-  const source = project.source;
-  if (!source.pushed || !source.syncedSha) return;
-  const branch = source.branch;
-  await deps.fetch(repo.fs, repo.dir, deps.relayUrl(source.owner, source.repo), branch);
-  const head = await deps.remoteHead(repo.fs, repo.dir, branch);
-  if (head === null || head === source.syncedSha) return;
-  await deps.rebaseOnto({
-    fs: repo.fs, dir: repo.dir, branch, onto: `origin/${branch}`,
-    from: source.syncedSha, resolve: deps.resolveConflicts,
-  });
-}
-
 /**
  * Integrate the moved remote branch before a save push.
  *
@@ -97,10 +77,6 @@ export async function integrateSave(
   repo: SaveGitHubRepo,
   deps: SaveGitHubDeps,
 ): Promise<SaveGitHubResult | null> {
-  if (!deps.integrateRemote) {
-    await rebaseIfMoved(projectId, repo, deps);
-    return null;
-  }
   const integrated = await deps.integrateRemote(projectId);
   if (integrated.kind === 'conflicted') {
     return conflictedResult(integrated.count, await deps.headSha(repo.fs, repo.dir));

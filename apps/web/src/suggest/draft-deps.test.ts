@@ -79,7 +79,7 @@ function githubRecord(forkBase?: string): ProjectRecord {
 
 /** Act context handed to a draft action. */
 function context() {
-  return { project: record(), resolveConflicts: () => ({}) };
+  return { project: record() };
 }
 
 /**
