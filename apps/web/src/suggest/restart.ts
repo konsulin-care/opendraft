@@ -132,32 +132,6 @@ function scoped(
 }
 
 /**
- * Replace the suggestion-scoped files of a workspace with cloned content.
- *
- * Scoped files that are absent from the clone are deleted; files outside the
- * suggestion scope are left untouched.
- *
- * @param workspace - Project workspace to update.
- * @param files - Repository-relative files of the cloned branch.
- */
-async function replaceScopedFiles(
-  workspace: WorkspaceAdapter,
-  files: ReadonlyMap<string, string>,
-): Promise<void> {
-  const remote = scoped(files);
-
-  for (const path of await workspace.listAll()) {
-    if (isSuggestionPath(path) && !remote.has(path)) {
-      await workspace.deleteFile(path);
-    }
-  }
-
-  for (const [path, content] of remote) {
-    await workspace.writeFile(path, content);
-  }
-}
-
-/**
  * Narrow restart dependencies to the merge capability.
  *
  * @param deps - Injected restart dependencies.
@@ -238,37 +212,44 @@ export async function restartSuggestion(
 }
 
 /**
- * Pull the latest suggestion branch head into the workspace.
+ * Pull the latest suggestion branch head into the repository and workspace.
  *
- * The branch and pull request number are kept; only the synced commit and the
- * per-file digest move to the new head.
+ * The branch and pull request number are kept; the local branch moves to the
+ * fetched head and the per-file digest follows it.
  *
  * @param projectId - Project id of the suggestion.
  * @param deps - Injected GitHub, git, registry and workspace dependencies.
- * @returns The project id, the kept branch and the synced commit SHA.
+ * @returns The project id, the kept branch and the fetched commit SHA.
+ * @throws Error when the wiring lacks the branch reset operation.
  */
 export async function pullLatest(
   projectId: string,
   deps: RestartDeps,
 ): Promise<RestartResult> {
   const source = await loadSource(projectId, deps);
-  const cloned = await deps.clone(source.owner, source.repo, source.branch);
+  const project = await deps.registry.get(projectId);
+  if (!project) throw new Error(`Project not found: ${projectId}`);
+  const { remoteHead, resetBranch } = deps;
+  if (remoteHead === undefined || resetBranch === undefined) {
+    throw new Error('Pull latest dependencies are missing: remoteHead, resetBranch');
+  }
 
-  const workspace = await deps.getWorkspace(projectId);
-  await replaceScopedFiles(workspace, cloned.files);
+  const repo = await deps.openRepo(project);
+  const url = deps.relayUrl(source.owner, source.repo);
+  await deps.fetch(repo.fs, repo.dir, url, source.branch);
+  const head = await remoteHead(repo.fs, repo.dir, source.branch);
+  if (head === null) throw new Error(`Cannot resolve origin/${source.branch}`);
 
+  await resetBranch(repo.fs, repo.dir, source.branch, head);
+  await deps.checkoutToWorkspace(projectId);
+  const files = scoped(await deps.readWorkingFiles(repo.fs, repo.dir));
   await deps.registry.setSource(projectId, {
     ...source,
-    syncedSha: cloned.sha,
-    digest: fileDigest(scoped(cloned.files)),
+    syncedSha: head,
+    digest: fileDigest(files),
   });
 
-  return {
-    kind: 'restarted',
-    projectId,
-    branch: source.branch,
-    sha: cloned.sha,
-  };
+  return { kind: 'restarted', projectId, branch: source.branch, sha: head };
 }
 
 export default restartSuggestion;
