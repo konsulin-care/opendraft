@@ -107,6 +107,7 @@ function makeOps(
     }),
     listPathAuthors: vi.fn(async () => []),
     findMergeBaseDeepening: vi.fn(async () => 'pushed-sha'),
+    resetBranch: vi.fn(async () => undefined),
     renameBranch: vi.fn(async (_fs, _dir, _oldName, newName) => {
       repo.branch = newName;
     }),

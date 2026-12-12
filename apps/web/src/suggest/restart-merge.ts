@@ -66,6 +66,7 @@ export interface RestartMergeDeps {
   commitTree: (fs: unknown, dir: string, opts: CommitTreeOptions) => Promise<string>;
   listPathAuthors: (fs: unknown, dir: string, opts: { base: string; tip: string; path: string }) => Promise<PathAuthor[]>;
   checkoutToWorkspace: (projectId: string) => Promise<void>;
+  resetBranch: (fs: unknown, dir: string, branch: string, sha: string) => Promise<void>;
   renameBranch: (fs: unknown, dir: string, oldName: string, newName: string) => Promise<void>;
   relayUrl: (owner: string, repo: string) => string;
   sessionStore: SessionStore;
@@ -228,6 +229,10 @@ export async function restartWithMerge(
   const deepen = deps.deepen ?? (async (): Promise<void> => {
     await deps.fetch(repo.fs, repo.dir, url, defaultBranch);
   });  const sides = await readSides(repo, { local: localSha, remote: remoteSha }, deepen, deps);
+  if (sides.baseSha === localSha) {
+    await deps.resetBranch(repo.fs, repo.dir, repo.branch, remoteSha);
+    return finalizeRestart(projectId, repo, { commit: remoteSha, upstream: remoteSha }, deps);
+  }
 
   const merge = await deps.mergeTree(sides);
   const decisions = await deps.sessionStore.decisionsFor(merge);

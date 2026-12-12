@@ -58,9 +58,7 @@ function record(value: ProjectSourceGitHub): ProjectRecord {
     lastOpenedAt: 1,
   };
 }
-interface FakeRepo extends RestartRepo {
-  files: Map<string, string>;
-}
+interface FakeRepo extends RestartRepo { files: Map<string, string> }
 /** Commit trees keyed by sha, as the fake git object database. */
 type Trees = Map<string, Map<string, string>>;
 function baseFiles(): Map<string, string> {
@@ -76,14 +74,10 @@ async function editedWorkspace(): Promise<MemoryWorkspace> {
   await workspace.writeFile('README.md', '# Local readme\n');
   return workspace;
 }
-async function checkout(
-  workspace: MemoryWorkspace,
-  files: ReadonlyMap<string, string>,
-): Promise<void> {
+async function checkout(workspace: MemoryWorkspace, files: ReadonlyMap<string, string>): Promise<void> {
   const scoped = new Map([...files].filter(([path]) => isSuggestionPath(path)));
-  for (const path of await workspace.listAll()) {
-    if (isSuggestionPath(path) && !scoped.has(path)) await workspace.deleteFile(path);
-  }
+  const stale = (await workspace.listAll()).filter((path) => isSuggestionPath(path) && !scoped.has(path));
+  for (const path of stale) await workspace.deleteFile(path);
   for (const [path, content] of scoped) await workspace.writeFile(path, content);
 }
 /** Flatten the conflict segments of every merged file. */
@@ -130,7 +124,7 @@ type GitOps = Pick<
   RestartDeps,
   | 'openRepo' | 'fetch' | 'remoteHead' | 'headSha' | 'readWorkingFiles'
   | 'readCommitFiles' | 'mergeTree' | 'resolveTree' | 'listPathAuthors'
-  | 'renameBranch' | 'relayUrl' | 'session' | 'findMergeBaseDeepening'
+  | 'renameBranch' | 'relayUrl' | 'session' | 'findMergeBaseDeepening' | 'resetBranch'
 >;
 
 function makeGitOps(repo: FakeRepo, trees: Trees): GitOps {
@@ -145,6 +139,10 @@ function makeGitOps(repo: FakeRepo, trees: Trees): GitOps {
     resolveTree: (merge, decisions) => resolveTree(merge, decisions),
     listPathAuthors: vi.fn(async () => [{ name: 'Ava', timestamp: 1_700_000_000 }]),
     findMergeBaseDeepening: vi.fn(async () => MERGE_BASE),
+    resetBranch: vi.fn(async (_fs, _dir, branch, sha) => {
+      repo.branch = branch;
+      repo.files = new Map(trees.get(sha) ?? []);
+    }),
     renameBranch: vi.fn(async (_fs, _dir, _oldName, newName) => {
       repo.branch = newName;
     }),
@@ -255,6 +253,18 @@ describe('restart merge base', () => {
     await restartSuggestion('project-1', deps);
 
     expect(repo.files.get(ARTICLE)).toBe(LOCAL_ARTICLE);
+  });
+});
+
+describe('restart without local edits', () => {
+  it('fast-forwards the draft branch to the remote head', async () => {
+    const { deps } = await makeDeps(new MemoryWorkspace());
+    deps.findMergeBaseDeepening = vi.fn(async () => 'wip-sha');
+
+    const result = await restartSuggestion('project-1', deps);
+
+    expect(deps.resetBranch).toHaveBeenCalledWith({ name: 'project-fs' }, '/repo', OLD_BRANCH, REMOTE);
+    expect(result).toMatchObject({ sha: REMOTE });
   });
 });
 
