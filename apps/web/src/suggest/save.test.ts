@@ -6,8 +6,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import type { ProjectRecord, ProjectSourceGitHub } from '@opendraft/workspace';
 import type { BffSession } from '../github/bff-client';
+import { createConflictSessionStore, createMemoryConflictStorage } from '../conflicts/session-store';
+import type { ConflictSession } from '../conflicts/session-store';
+import type { IntegrateDeps } from '../conflicts/integrate';
 import { fileDigest } from './file-diff';
 import { saveCommitMessage, saveDraft } from './save';
+import { createIntegrateRemote } from './save-integrate';
 import type { SaveGitHubDeps } from './save';
 
 const SESSION: BffSession = {
@@ -82,7 +86,7 @@ async function makeDeps(
 ): Promise<{ deps: SaveGitHubDeps; files: Map<string, string> }> {
   const files = repoFiles();
   const project = record(source(options.source));
-  const deps: SaveGitHubDeps = {
+  const deps = {
     registry: {
       get: vi.fn(async () => project),
       setSource: vi.fn(async (id, next) => ({ id, source: next })),
@@ -100,10 +104,9 @@ async function makeDeps(
     fetch: vi.fn(async () => undefined),
     remoteHead: vi.fn(async () => options.remoteHead ?? null),
     unpushed: vi.fn(async () => options.pending ?? []),
-    rebaseOnto: vi.fn(async () => ({ tip: 'rebased-sha', backup: 'commit-sha' })),
-    resolveConflicts: vi.fn(() => ({})),
+    integrateRemote: vi.fn(async () => ({ kind: 'up-to-date' as const })),
     ...overrides,
-  };
+  } as unknown as SaveGitHubDeps;
   return { deps, files };
 }
 
@@ -184,23 +187,86 @@ describe('saveDraft offline', () => {
 });
 
 describe('saveDraft remote moved', () => {
-  it('rebases unpushed commits onto origin/draft with the resolver before pushing', async () => {
+  it('pushes a merge commit and returns merged with the authors', async () => {
     const workspace = await editedWorkspace();
-    const { deps } = await makeDeps(workspace, {}, { remoteHead: 'remote-head' });
+    const push = vi.fn(async (..._args: unknown[]): Promise<void> => undefined);
+    const integrateRemote = vi.fn(async () => {
+      await push({}, '/repo', 'octocat/draft.git', BRANCH);
+      return { kind: 'merged' as const, sha: 'merge-sha', authors: ['Ava', 'Ben'] };
+    });
+    const { deps } = await makeDeps(
+      workspace,
+      { push, integrateRemote },
+      { remoteHead: 'remote-head' },
+    );
 
     const result = await saveDraft('project-1', deps);
 
-    expect(deps.fetch).toHaveBeenCalledWith({}, '/repo', 'octocat/draft.git', BRANCH);
-    expect(deps.rebaseOnto).toHaveBeenCalledWith({
-      fs: {},
-      dir: '/repo',
+    expect(integrateRemote).toHaveBeenCalledWith('project-1');
+    expect(push).toHaveBeenCalledWith({}, '/repo', 'octocat/draft.git', BRANCH);
+    expect(result).toEqual({ kind: 'merged', sha: 'merge-sha', authors: ['Ava', 'Ben'] });
+  });
+
+  it('returns conflicted and pushes nothing when edits overlap', async () => {
+    const workspace = await editedWorkspace();
+    const { deps } = await makeDeps(
+      workspace,
+      { integrateRemote: vi.fn(async () => ({ kind: 'conflicted' as const, count: 2 })) },
+      { remoteHead: 'remote-head' },
+    );
+
+    const result = await saveDraft('project-1', deps);
+
+    expect(deps.push).not.toHaveBeenCalled();
+    expect(result).toEqual({ kind: 'conflicted', count: 2 });
+  });
+});
+
+describe('saveDraft pending session', () => {
+  it('returns conflicted without fetching or pushing', async () => {
+    const session: ConflictSession = {
+      kind: 'save',
+      baseSha: 'base-sha',
+      localSha: 'local-sha',
+      remoteSha: 'remote-sha',
       branch: BRANCH,
-      onto: `origin/${BRANCH}`,
-      from: 'pushed-sha',
-      resolve: deps.resolveConflicts,
-    });
-    expect(deps.push).toHaveBeenCalledWith({}, '/repo', 'octocat/draft.git', BRANCH);
-    expect(deps.headSha).toHaveBeenCalled();
-    expect(result).toEqual({ kind: 'saved', sha: 'commit-sha' });
+      merge: {
+        files: [
+          {
+            path: 'manuscripts/paper/article.qmd',
+            segments: [
+              {
+                kind: 'conflict',
+                hunk: {
+                  id: 'hunk-1',
+                  path: 'manuscripts/paper/article.qmd',
+                  base: 'base',
+                  local: 'local',
+                  remote: 'remote',
+                },
+              },
+            ],
+          },
+        ],
+        deleted: [],
+      },
+      authors: {},
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    const store = createConflictSessionStore(createMemoryConflictStorage());
+    await store.saveSession(session);
+    const integrateRemote = createIntegrateRemote({ sessionStore: store } as IntegrateDeps);
+    const workspace = await editedWorkspace();
+    const { deps } = await makeDeps(
+      workspace,
+      { integrateRemote },
+      { remoteHead: 'remote-head' },
+    );
+
+    const result = await saveDraft('project-1', deps);
+
+    expect(deps.fetch).not.toHaveBeenCalled();
+    expect(deps.push).not.toHaveBeenCalled();
+    expect(result).toEqual({ kind: 'conflicted', count: 1 });
   });
 });

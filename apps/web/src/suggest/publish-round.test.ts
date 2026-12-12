@@ -87,9 +87,8 @@ function saveDeps(workspace: MemoryWorkspace): SaveGitHubDeps {
     fetch: vi.fn(async () => undefined),
     remoteHead: vi.fn(async () => null),
     unpushed: vi.fn(async () => []),
-    rebaseOnto: vi.fn(async () => ({ tip: PUSHED_SHA, backup: PUSHED_SHA })),
-    resolveConflicts: vi.fn(() => ({})),
-  };
+    integrateRemote: vi.fn(async () => ({ kind: 'up-to-date' as const })),
+  } as unknown as SaveGitHubDeps;
 }
 
 /** Published round dependencies with a scriptable tag API. */

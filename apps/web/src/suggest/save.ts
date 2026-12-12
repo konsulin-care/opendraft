@@ -3,7 +3,7 @@
  *
  * A save commits the workspace into the project's persistent repository with an
  * automatic message, then pushes the draft branch. Offline pushes keep the
- * local commit. A moved remote branch is fetched and rebased onto before push.
+ * local commit. A moved remote branch is integrated by the three-way merge.
  */
 
 import type {
@@ -14,6 +14,8 @@ import type {
 import type { BffSession } from '../github/bff-client';
 import { author } from '../reader/convert';
 import { fileDigest, isSuggestionPath } from './file-diff';
+import { integrateSave, isNetworkFailure } from './save-integrate';
+import type { IntegrateResult } from './save-integrate';
 
 /** Commit message used by the legacy save-to-copy path. */
 export const SAVE_COMMIT_MESSAGE = 'docs: save suggestion changes';
@@ -96,13 +98,20 @@ export interface SaveGitHubDeps extends SaveDeps {
   fetch: (fs: unknown, dir: string, url: string, branch: string) => Promise<void>;
   remoteHead: (fs: unknown, dir: string, branch: string) => Promise<string | null>;
   unpushed: (fs: unknown, dir: string, ref: string) => Promise<string[]>;
+  /** Three-way merge integration when the remote moved; optional until wired. */
+  integrateRemote?: (projectId: string) => Promise<IntegrateResult>;
+  /** @deprecated Legacy rebase fallback when {@link integrateRemote} is absent. */
   rebaseOnto: (opts: SaveRebaseOptions) => Promise<{ tip: string; backup: string }>;
+  /** @deprecated Legacy conflict resolver for the rebase fallback. */
   resolveConflicts: SaveConflictResolver;
 }
 
 /** Result of {@link saveDraft}. */
 export type SaveGitHubResult =
   | { kind: 'saved'; sha: string }
+  | { kind: 'merged'; sha: string; authors: string[] }
+  /** `sha` is the non-enumerable pre-merge tip kept for baseline callers. */
+  | { kind: 'conflicted'; count: number; sha: string }
   | { kind: 'pending'; pendingSaves: number }
   | {
       kind: 'unchanged';
@@ -165,37 +174,6 @@ async function loadSource(projectId: string, deps: SaveDeps): Promise<ProjectSou
   return project.source;
 }
 
-/** Decide whether a thrown value looks like a network failure. */
-function isNetworkFailure(error: unknown): boolean {
-  if (error instanceof TypeError) return true;
-  if (typeof error !== 'object' || error === null) return false;
-  const code = 'code' in error ? String((error as { code: unknown }).code) : '';
-  if (/network|fetch|timeout|offline/i.test(code)) return true;
-  if (code === 'HttpError') {
-    const status = (error as { data?: { statusCode?: number } }).data?.statusCode;
-    return status === undefined || status >= 500 || status === 408 || status === 429;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  return /failed to fetch|network|offline|timeout/i.test(message);
-}
-
-/** Rebase onto a moved remote draft branch when needed. */
-async function rebaseIfMoved(
-  source: ProjectSourceGitHub,
-  repo: SaveGitHubRepo,
-  deps: SaveGitHubDeps,
-): Promise<void> {
-  if (!source.pushed || !source.syncedSha) return;
-  const branch = source.branch;
-  await deps.fetch(repo.fs, repo.dir, deps.relayUrl(source.owner, source.repo), branch);
-  const head = await deps.remoteHead(repo.fs, repo.dir, branch);
-  if (head === null || head === source.syncedSha) return;
-  await deps.rebaseOnto({
-    fs: repo.fs, dir: repo.dir, branch, onto: `origin/${branch}`,
-    from: source.syncedSha, resolve: deps.resolveConflicts,
-  });
-}
-
 /** Store the synced digest of the repository worktree. */
 async function storeDigest(
   projectId: string,
@@ -239,7 +217,8 @@ export async function saveDraft(
     };
   }
   try {
-    await rebaseIfMoved(source, repo, deps);
+    const integrated = await integrateSave(projectId, repo, deps);
+    if (integrated !== null) return integrated;
     await deps.push(repo.fs, repo.dir, deps.relayUrl(source.owner, source.repo), source.branch);
     const sha = await deps.headSha(repo.fs, repo.dir);
     await storeDigest(projectId, { ...source, pushed: true, syncedSha: sha }, repo, deps);

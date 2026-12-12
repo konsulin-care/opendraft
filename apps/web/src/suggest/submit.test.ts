@@ -106,7 +106,7 @@ function makeApplyName(
 function makeRepoDeps(
   records: Map<string, ProjectRecord>,
   options: MakeOptions,
-): { repo: Omit<SendSuggestionDeps, 'registry' | 'applyName' | 'findSuggestionPull' | 'createPullRequest'>; messages: string[] } {
+) {
   const messages: string[] = [];
   const files = new Map([['opendraft.yml', CONFIG_OLD]]);
   const repo = {
@@ -131,8 +131,7 @@ function makeRepoDeps(
     fetch: vi.fn(async () => undefined),
     remoteHead: vi.fn(async () => null),
     unpushed: vi.fn(async () => []),
-    rebaseOnto: vi.fn(async () => ({ tip: 'new-sha', backup: 'base-sha' })),
-    resolveConflicts: vi.fn(() => ({})),
+    integrateRemote: vi.fn(async () => ({ kind: 'up-to-date' as const })),
   };
   return { repo, messages };
 }
@@ -145,13 +144,13 @@ async function makeDeps(
   const { registry, records } = makeRegistry(project);
   const { repo, messages } = makeRepoDeps(records, options);
 
-  const deps: SendSuggestionDeps = {
+  const deps = {
     ...repo,
     registry,
     applyName: makeApplyName(records),
     findSuggestionPull: vi.fn(async () => options.existingPull ?? null),
     createPullRequest: vi.fn(async () => ({ number: 7, url: PR_URL })),
-  };
+  } as unknown as SendSuggestionDeps;
 
   return { deps, records, messages };
 }
