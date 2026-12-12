@@ -11,6 +11,7 @@ import type { Decisions, TreeMerge } from '@opendraft/manuscript';
 import type { CommitTreeOptions, MergeCommitAuthor } from '@opendraft/git';
 import type { ProjectRecord, ProjectSourceGitHub } from '@opendraft/workspace';
 import { fileDigest } from '../suggest/file-diff';
+import { finishUpdate } from './finish-update';
 import { INTEGRATE_COMMIT_MESSAGE } from './integrate';
 import type { SessionStore } from './session-store';
 
@@ -141,21 +142,26 @@ async function finishRestart(
   return { kind: 'restart' };
 }
 
-/** Push the merge commit and handle a rejected or offline push. */
-async function pushMerged(
+/**
+ * Push a session branch and recover from a rejected or offline push.
+ *
+ * @param projectId Project id of the draft.
+ * @param repo The opened draft repository.
+ * @param url Relay URL of the push-target repository.
+ * @param branch Branch to push.
+ * @param deps Injected git, registry, workspace and conflict dependencies.
+ * @returns A reintegrated or pending result, or null when the push succeeded.
+ */
+export async function pushDraft(
   projectId: string,
-  source: ProjectSourceGitHub,
   repo: FinishRepo,
-  sha: string,
+  url: string,
+  branch: string,
   deps: FinishDeps,
-): Promise<FinishMergeResult> {
+): Promise<FinishMergeResult | null> {
   try {
-    await deps.push(
-      repo.fs,
-      repo.dir,
-      deps.relayUrl(source.owner, source.repo),
-      source.branch,
-    );
+    await deps.push(repo.fs, repo.dir, url, branch);
+    return null;
   } catch (error) {
     if (isPushRejection(error, 'not-fast-forward')) {
       await deps.sessionStore.abortSession();
@@ -166,6 +172,24 @@ async function pushMerged(
     if (deps.isNetworkFailure(error)) return { kind: 'pending' };
     throw error;
   }
+}
+
+/** Push the merge commit and handle a rejected or offline push. */
+async function pushMerged(
+  projectId: string,
+  source: ProjectSourceGitHub,
+  repo: FinishRepo,
+  sha: string,
+  deps: FinishDeps,
+): Promise<FinishMergeResult> {
+  const failure = await pushDraft(
+    projectId,
+    repo,
+    deps.relayUrl(source.owner, source.repo),
+    source.branch,
+    deps,
+  );
+  if (failure !== null) return failure;
   await storeMerged(projectId, source, repo, sha, deps);
   await deps.checkoutToWorkspace(projectId);
   await deps.sessionStore.abortSession();
@@ -192,6 +216,9 @@ export async function finishMerge(
   }
   if (session.kind === 'restart') {
     return finishRestart(projectId, resolved, deps);
+  }
+  if (session.kind === 'update') {
+    return finishUpdate(projectId, session, resolved, deps);
   }
   const project = await loadProject(projectId, deps);
   const source = project.source;
