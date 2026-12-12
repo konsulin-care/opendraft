@@ -131,7 +131,7 @@ function makeRepoDeps(
     fetch: vi.fn(async () => undefined),
     remoteHead: vi.fn(async () => null),
     unpushed: vi.fn(async () => []),
-    integrateRemote: vi.fn(async () => ({ kind: 'up-to-date' as const })),
+    integrateRemote: vi.fn(async () => ({ kind: 'current' as const })),
   };
   return { repo, messages };
 }

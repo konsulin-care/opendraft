@@ -104,7 +104,7 @@ async function makeDeps(
     fetch: vi.fn(async () => undefined),
     remoteHead: vi.fn(async () => options.remoteHead ?? null),
     unpushed: vi.fn(async () => options.pending ?? []),
-    integrateRemote: vi.fn(async () => ({ kind: 'up-to-date' as const })),
+    integrateRemote: vi.fn(async () => ({ kind: 'current' as const })),
     ...overrides,
   } as unknown as SaveGitHubDeps;
   return { deps, files };

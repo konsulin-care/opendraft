@@ -223,3 +223,16 @@ describe('integrateRemote stored decisions', () => {
     });
   });
 });
+
+describe('integrateRemote already current', () => {
+  it('reports current when the remote head matches the synced commit', async () => {
+    const { deps } = makeDeps(REMOTE_CLEAN, LOCAL_CLEAN);
+    vi.mocked(deps.remoteHead).mockResolvedValue('synced-sha');
+
+    const result = await integrateRemote('project-1', deps);
+
+    expect(result).toEqual({ kind: 'current' });
+    expect(deps.commitTree).not.toHaveBeenCalled();
+    expect(deps.push).not.toHaveBeenCalled();
+  });
+});

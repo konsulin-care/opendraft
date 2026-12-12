@@ -81,7 +81,7 @@ export interface IntegrateDeps {
 }
 /** Result of {@link integrateRemote}. */
 export type IntegrateResult =
-  | { kind: 'up-to-date' }
+  | { kind: 'current' }
   | { kind: 'fast-forward' }
   | { kind: 'merged'; sha: string; authors: string[] }
   | { kind: 'conflicted'; count: number };
@@ -213,7 +213,7 @@ export async function integrateRemote(
   await deps.fetch(repo.fs, repo.dir, url, source.branch);
   const remoteSha = await deps.remoteHead(repo.fs, repo.dir, source.branch);
   if (remoteSha === null || remoteSha === source.syncedSha) {
-    return { kind: 'up-to-date' };
+    return { kind: 'current' };
   }
 
   const localSha = await deps.headSha(repo.fs, repo.dir);
@@ -237,7 +237,7 @@ export async function integrateRemote(
     await fastForwardTo(projectId, source, repo, remoteSha, remote, local, deps);
     return { kind: 'fast-forward' };
   }
-  if (baseSha === remoteSha) return { kind: 'up-to-date' };
+  if (baseSha === remoteSha) return { kind: 'current' };
 
   const base = scoped(
     await deps.readCommitFiles(repo.fs, repo.dir, baseSha, isSuggestionPath),
