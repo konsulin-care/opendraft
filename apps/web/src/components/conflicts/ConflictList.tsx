@@ -122,7 +122,7 @@ export function ConflictList({ onJump }: ConflictListProps) {
     <aside
       data-testid="conflict-list"
       aria-label="Conflicts"
-      className="fixed right-4 top-16 z-40 max-h-[70dvh] w-80 overflow-y-auto rounded-lg border border-amber-300 bg-white p-2 shadow-xl"
+      className="fixed right-4 top-16 z-40 max-h-[70dvh] w-80 overflow-y-auto rounded-lg border border-amber-500 bg-white p-2 shadow-xl"
     >
       <h2 className="px-2 py-1 text-sm font-semibold text-gray-900">Conflicts</h2>
       {groups.map((group) => (

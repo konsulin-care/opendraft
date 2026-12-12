@@ -268,7 +268,7 @@ export function ConflictCard({ hunk, author, decision = null, onResolve, onChang
   }
 
   return (
-    <div role="group" aria-label={`Conflict in ${hunk.path}`} className="my-2 rounded-md border border-amber-400 bg-amber-50 p-2">
+    <div role="group" aria-label={`Conflict in ${hunk.path}`} className="my-2 rounded-md border border-amber-500 bg-amber-100 p-2">
       <div className="flex flex-col gap-2 sm:flex-row">
         <ConflictPane label="Your version" text={hunk.local} />
         <ConflictPane label={remoteLabel(author, Date.now())} text={hunk.remote} />
