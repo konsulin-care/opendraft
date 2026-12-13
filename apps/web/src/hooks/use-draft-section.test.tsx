@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
-/**
- * Draft section tests: the hook exposes the split action, header status and the
- * send and publish dialogs as project state changes.
- */
+// Draft section tests: split action, header status, send and publish dialogs.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
@@ -46,9 +43,12 @@ function makeDeps(overrides: Partial<DraftSectionDeps> = {}): DraftSectionDeps {
     publish: vi.fn(async () => ({ repo: 'draft' })),
     checkName: vi.fn(async () => ({ kind: 'free' as const })),
     runPreflight: vi.fn(async () => ({ ok: true, errors: [], warnings: [] })),
+    useChangeTracker: () => tracker(null),
     ...overrides,
   };
 }
+/** Build a fake change tracker state. */
+const tracker = (sinceBase: boolean | null) => ({ sinceBase, sinceSync: sinceBase, changedPaths: [], recheck: async () => sinceBase });
 /** Build hook input for a project. */
 function makeInput(project: ProjectRecord, deps: DraftSectionDeps): UseDraftSectionInput {
   return { project, workspace: null, session: SESSION, owners: OWNERS, deps };
@@ -85,15 +85,26 @@ describe('useDraftSection action and status', () => {
     expect(screen.getByRole('button', { name: 'Publish to GitHub' })).toBeInTheDocument();
   });
 });
+describe('useDraftSection change tracker', () => {
+  it('disables Submit when the tracker reports no changes since base', async () => {
+    render(<Section {...makeInput(DRAFT, makeDeps({ useChangeTracker: () => tracker(false) }))} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled());
+  });
+  it('enables Submit when the tracker reports changes or unknown', async () => {
+    for (const state of [true, null]) {
+      const { unmount } = render(<Section {...makeInput(DRAFT, makeDeps({ useChangeTracker: () => tracker(state) }))} />);
+      await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft'));
+      expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
+      unmount();
+    }
+  });
+});
 describe('useDraftSection local preflight', () => {
   it('calls the preflight module with the workspace when no runner is injected', async () => {
     const deps = makeDeps({ ...localDeps(), runPreflight: undefined });
     const workspace = {} as WorkspaceAdapter;
-    mockedPreflight.mockResolvedValue({
-      ok: false,
-      errors: [{ level: 'error', location: 'preflight', path: 'index.qmd', message: 'Broken cite' }],
-      warnings: [],
-    });
+    mockedPreflight.mockResolvedValue({ ok: false, warnings: [],
+      errors: [{ level: 'error', location: 'preflight', path: 'index.qmd', message: 'Broken cite' }] });
     render(<Section {...makeInput(LOCAL, deps)} workspace={workspace} />);
     fireEvent.click(screen.getByRole('button', { name: 'Publish to GitHub' }));
     expect(await screen.findByText('index.qmd — Broken cite')).toBeInTheDocument();
@@ -141,10 +152,7 @@ describe('useDraftSection dialogs', () => {
     expect(screen.getByText('Who can see it')).toBeInTheDocument();
   });
   it('does not mount a conflict dialog while a conflict session is pending', async () => {
-    const hunk = {
-      id: 'hunk-1', path: 'manuscripts/paper/index.qmd',
-      base: 'Base.', local: 'Mine.', remote: 'Theirs.',
-    };
+    const hunk = { id: 'hunk-1', path: 'manuscripts/paper/index.qmd', base: 'Base.', local: 'Mine.', remote: 'Theirs.' };
     const session = {
       kind: 'save' as const, baseSha: 'base-sha', localSha: 'local-sha',
       remoteSha: 'remote-sha', branch: 'od-octocat/untitled-draft',
@@ -213,26 +221,19 @@ describe('useDraftSection send dialog', () => {
 });
 
 /** Browser storage matching the review draft storage of GitHub projects. */
-const browserStorage: DraftStorage = {
-  async get(key) { return window.localStorage.getItem(key); },
-  async set(key, value) { window.localStorage.setItem(key, value); },
-  async delete(key) { window.localStorage.removeItem(key); },
-};
+const browserStorage: DraftStorage = { async get(key) { return window.localStorage.getItem(key); },
+  async set(key, value) { window.localStorage.setItem(key, value); }, async delete(key) { window.localStorage.removeItem(key); } };
 /** Seed one review draft per manuscript. */
 async function seedDraft(dir: string): Promise<void> {
-  const store = createReviewDraftStore(browserStorage, reviewDraftStorageKey('project-1', dir), {
-    login: 'octocat', base: 'sync-sha', now: () => new Date('2026-11-27T10:15:00Z'),
-  });
+  const now = () => new Date('2026-11-27T10:15:00Z');
+  const store = createReviewDraftStore(browserStorage, reviewDraftStorageKey('project-1', dir), { login: 'octocat', base: 'sync-sha', now });
   store.addItem({ file: 'blocks/_intro.qmd', start: 0, end: 1, exact: 'A', comment: `Note for ${dir}` });
   await store.flush();
 }
 /** Seed a review draft for every manuscript and return the workspace. */
 async function seededWorkspace(dirs: string[]): Promise<MemoryWorkspace> {
   const workspace = new MemoryWorkspace();
-  for (const dir of dirs) {
-    await workspace.writeFile(`${dir}/blocks/_intro.qmd`, 'A\n');
-    await seedDraft(dir);
-  }
+  for (const dir of dirs) { await workspace.writeFile(`${dir}/blocks/_intro.qmd`, 'A\n'); await seedDraft(dir); }
   return workspace;
 }
 /** Assert that every manuscript received a flushed session file. */

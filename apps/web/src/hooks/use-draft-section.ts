@@ -19,6 +19,7 @@ import type { DraftNameStatus } from '../suggest/branches';
 import type { PublishRoundInput, PublishRoundResult } from '../suggest/publish-round';
 import { DRAFT_NOTICE_TIMEOUT_MS, useDraft, type UseDraftDeps, type UseDraftResult } from './use-draft';
 import { headerStatus, type HeaderStatus } from './draft-header-status';
+import { useChangeTracker } from './use-change-tracker';
 
 type DialogMode = 'send' | 'update' | 'publish';
 type Gate = 'sign-in' | 'install';
@@ -29,11 +30,12 @@ export interface DraftSectionDeps extends UseDraftDeps {
   checkName?: (name: string) => Promise<DraftNameStatus>;
   /** Publish a revision round; the browser builds the real deps when omitted. */
   runPublishRound?: (input: PublishRoundInput) => Promise<PublishRoundResult>;
+  useChangeTracker?: typeof useChangeTracker; // injectable for tests
 }
 export interface UseDraftSectionInput {
   project: ProjectRecord | null; workspace: WorkspaceAdapter | null; session: BffSession | null;
   owners: readonly Owner[]; pendingReview?: number; deps: DraftSectionDeps;
-  manuscriptDir?: string | null; reviewRoundCount?: number;
+  manuscriptDir?: string | null; reviewRoundCount?: number; upstreamAhead?: boolean;
 }
 export interface DraftSection { action: ReactNode; status: HeaderStatus | null; dialogs: ReactNode }
 interface RoundState { result: PublishRoundResult | null; busy: boolean; pendingSaves: number }
@@ -63,8 +65,7 @@ async function manuscriptDirs(workspace: WorkspaceAdapter): Promise<string[]> {
   const dirs = new Set<string>();
   for (const path of await workspace.listAll()) {
     const match = /^manuscripts\/([^/]+)\//.exec(path);
-    if (match !== null) dirs.add(`manuscripts/${match[1]}`);
-  }
+    if (match !== null) dirs.add(`manuscripts/${match[1]}`); }
   return [...dirs];
 }
 
@@ -133,7 +134,7 @@ function actionNode(context: SectionContext | null): ReactNode {
     typeof entry !== 'string' && entry.id === 'copy-review-link' ? { ...entry, disabled: true } : entry) : view.menu;
   const onMenu = (item: DraftActionItem): void => runAction(context, typeof item === 'string' ? item : item.label);
   return h(DraftAction, {
-    label: view.primary, items, busy: busy || roundBusy, kind: view.kind,
+    label: view.primary, items, busy: busy || roundBusy, kind: view.kind, disabled: view.primaryDisabled === true,
     onPrimary: () => runAction(context, view.primary), onMenu,
   });
 }
@@ -257,10 +258,11 @@ function useRoundController(input: {
   return { round, notice, startRound, closeRound, showNotice: setNotice };
 }
 export function useDraftSection({
-  project, workspace, session, owners, pendingReview = 0, deps, manuscriptDir, reviewRoundCount = 0,
+  project, workspace, session, owners, pendingReview = 0, deps, manuscriptDir, reviewRoundCount = 0, upstreamAhead,
 }: UseDraftSectionInput): DraftSection {
   const draftDeps = project === null ? deps : withReviewFlush(project, workspace, session, deps);
-  const draft = useDraft(project, draftDeps, pendingReview);
+  const tracker = (deps.useChangeTracker ?? useChangeTracker)({ project, workspace });
+  const draft = useDraft(project, draftDeps, pendingReview, { changes: { sinceBase: tracker.sinceBase, sinceSync: tracker.sinceSync }, upstreamAhead });
   const [mode, setMode] = useState<DialogMode | null>(null);
   const [gate, setGate] = useState<Gate | null>(null);
   const manuscript = manuscriptId(manuscriptDir);
@@ -278,10 +280,8 @@ export function useDraftSection({
     showNotice(`Could not copy review link: ${messageOf(error)}`);
   }, [showNotice]);
   const context: SectionContext | null = project === null ? null : {
-    project, workspace, session, owners, draft, deps,
-    preview: preview.mode, startPreview: preview.start,
-    confirmPreview: preview.confirm, cancelPreview: preview.cancel,
-    openDialog: setMode, openGate: setGate,
+    project, workspace, session, owners, draft, deps, preview: preview.mode, startPreview: preview.start,
+    confirmPreview: preview.confirm, cancelPreview: preview.cancel, openDialog: setMode, openGate: setGate,
     round, roundIndex, manuscript, startRound, closeRound, reportCopy, reportFailure,
   };
   return {
@@ -290,8 +290,7 @@ export function useDraftSection({
       source: context.project.source, draftLabel: context.draft.view.chip, status: context.draft.status,
       error: context.draft.error, notice: notice ?? context.draft.notice,
     }),
-    dialogs: context === null ? null : withConflicts(context, h(Fragment, null,
-      h(ConflictList),
+    dialogs: context === null ? null : withConflicts(context, h(Fragment, null, h(ConflictList),
       dialogNodes({ context, mode, gate, running: local.running, result: local.result, closeDialog, closeGate }),
     )),
   };

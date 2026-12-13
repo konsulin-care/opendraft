@@ -94,6 +94,15 @@ describe('useDraft loading', () => {
   });
 });
 
+describe('useDraft change input', () => {
+  it('forwards change flags and upstreamAhead to the draft view', async () => {
+    const deps = makeDeps({ load: vi.fn(async () => ({ status: { state: 'draft' as const }, pendingSaves: 0 })) });
+    const { result } = renderHook(() => useDraft(PROJECT, deps, 0, { changes: { sinceBase: false, sinceSync: null }, upstreamAhead: true }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.view.primary).toBe('Update from main');
+  });
+});
+
 describe('useDraft actions', () => {
   it('sets busy while saving and refreshes the state afterwards', async () => {
     let release!: (result: SaveGitHubResult) => void;

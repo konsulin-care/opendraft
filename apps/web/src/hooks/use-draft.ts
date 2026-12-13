@@ -24,6 +24,11 @@ export interface PublishDraftInput {
   repo?: string;
   private?: boolean;
 }
+/** Change flags (null = unknown) and upstream freshness for the header view. */
+export interface DraftChangeInput {
+  changes?: { sinceBase: boolean | null; sinceSync: boolean | null };
+  upstreamAhead?: boolean;
+}
 export interface DraftActionContext {
   project: ProjectRecord;
 }
@@ -221,12 +226,14 @@ function useShowChanges(project: ProjectRecord | null, deps: UseDraftDeps) {
  * @param project - Active project, or null before boot completes.
  * @param deps - Draft workflow dependencies.
  * @param pendingReview - Unsaved review-item count reported by the editor.
+ * @param changeInput - Change-tracker flags and upstream freshness forwarded to draftView.
  * @returns Draft actions, remote status and the derived header view.
  */
 export function useDraft(
   project: ProjectRecord | null,
   deps: UseDraftDeps,
   pendingReview = 0,
+  changeInput: DraftChangeInput = {},
 ): UseDraftResult {
   const snapshot = useSnapshot(project, deps);
   const ui = useUi();
@@ -247,6 +254,8 @@ export function useDraft(
     state: snapshot.status?.state ?? 'local-only',
     pendingSaves: snapshot.pendingSaves,
     pendingReview,
+    changes: changeInput.changes,
+    upstreamAhead: changeInput.upstreamAhead,
   });
   return {
     ...actions,
