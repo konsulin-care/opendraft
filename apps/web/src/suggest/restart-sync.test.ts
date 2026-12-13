@@ -13,7 +13,7 @@ import {
   createMemoryConflictStorage,
 } from '../conflicts/session-store';
 import { restartSuggestion } from './restart';
-import { completeRestart } from './restart-merge';
+import { completeRestart, restartWithMerge } from './restart-merge';
 import type { RestartMergeDeps } from './restart-merge';
 import type { RestartDeps } from './restart';
 
@@ -169,6 +169,33 @@ describe('restartSuggestion fork sync failures', () => {
       branch: 'od-octocat/untitled-draft',
       pushed: false,
     });
+  });
+});
+
+describe('restartWithMerge binary guard', () => {
+  it('leaves a binary under manuscripts/ with its upstream bytes', async () => {
+    const { deps } = await makeDeps();
+    const repo = makeRepo();
+    const png = 'manuscripts/a/fig.png';
+    repo.files.set(png, 'upstream-bytes');
+    const tree = new Map([[png, 'upstream-bytes'], ['opendraft.yml', 'project: x\n']]);
+    deps.readCommitFiles = vi.fn(async () => new Map(tree));
+    deps.readWorkingFiles = vi.fn(async () => new Map([
+      [png, 'corrupt\uFFFD'],
+      ['opendraft.yml', 'project: y\n'],
+    ]));
+    deps.commitTree = vi.fn(async (_fs, _dir, opts) => {
+      for (const [path, content] of opts.files) {
+        if (content === null) repo.files.delete(path);
+        else repo.files.set(path, content);
+      }
+      return 'merged-sha';
+    });
+
+    await restartWithMerge('project-1', source(), repo, deps as unknown as RestartMergeDeps);
+
+    expect(repo.files.get(png)).toBe('upstream-bytes');
+    expect(repo.files.get('opendraft.yml')).toBe('project: y\n');
   });
 });
 
