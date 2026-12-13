@@ -94,6 +94,7 @@ export class GitOperations {
 
 export { MemoryFS } from './memory-fs.js';
 export { isIgnoredPath } from './ignore.js';
+export { gitBlobOid, readTreeOids } from './tree-oids.js';
 export { openProjectFs, deleteProjectFs } from './indexeddb-fs.js';
 export { commitFilesOnBranch, readWorkingFiles } from './branch-commit.js';
 export { ensureBranch } from './ensure-branch.js';
