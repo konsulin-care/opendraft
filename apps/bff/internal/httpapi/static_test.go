@@ -9,24 +9,27 @@ import (
 	"testing"
 )
 
-const indexMarker = "<!doctype html><title>opendraft</title>"
+const (
+	indexMarker     = "<!doctype html><title>opendraft</title>"
+	storybookMarker = "<!doctype html><title>storybook</title>"
+)
 
-// newStaticFixture creates a static directory with an index page and a few
-// root and asset files, returning the directory path.
 func newStaticFixture(t *testing.T) string {
 	t.Helper()
-
 	dir := t.TempDir()
 	files := map[string]string{
-		"index.html":             indexMarker,
-		"favicon.ico":            "favicon-bytes",
-		"sw.js":                  "self.addEventListener('install', () => {});",
-		"manifest.webmanifest":   `{"name":"opendraft"}`,
-		"robots.txt":             "User-agent: *",
-		"assets/app-abc123.js":   "console.log('asset');",
-		"assets/app-abc123.css":  "body{color:red}",
-		"assets/nested/deep.css": "main{color:blue}",
-		"@assets/legacy.js":      "console.log('legacy');",
+		"index.html":              indexMarker,
+		"favicon.ico":             "favicon-bytes",
+		"sw.js":                   "self.addEventListener('install', () => {});",
+		"manifest.webmanifest":    `{"name":"opendraft"}`,
+		"robots.txt":              "User-agent: *",
+		"assets/app-abc123.js":    "console.log('asset');",
+		"assets/app-abc123.css":   "body{color:red}",
+		"assets/nested/deep.css":  "main{color:blue}",
+		"@assets/legacy.js":       "console.log('legacy');",
+		"@storybook/index.html":   storybookMarker,
+		"@storybook/iframe.html":  "<!doctype html><title>storybook iframe</title>",
+		"@storybook/assets/sb.js": "console.log('storybook');",
 	}
 	for name, content := range files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
@@ -40,22 +43,24 @@ func newStaticFixture(t *testing.T) string {
 	return dir
 }
 
-// assertSecurityHeaders checks the headers every static response must carry.
-func assertSecurityHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
+func assertHeaders(t *testing.T, rec *httptest.ResponseRecorder, frame string) {
 	t.Helper()
-
 	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
 	}
 	if got := rec.Header().Get("Referrer-Policy"); got != "strict-origin-when-cross-origin" {
 		t.Errorf("Referrer-Policy = %q, want strict-origin-when-cross-origin", got)
 	}
-	if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
-		t.Errorf("X-Frame-Options = %q, want DENY", got)
+	if got := rec.Header().Get("X-Frame-Options"); got != frame {
+		t.Errorf("X-Frame-Options = %q, want %s", got, frame)
 	}
 }
 
-// getStatic issues a GET request against handler and returns the recorder.
+func assertSecurityHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	assertHeaders(t, rec, "DENY")
+}
+
 func getStatic(handler http.Handler, target string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
@@ -77,13 +82,10 @@ func TestStaticHandlerAssets(t *testing.T) {
 	}
 	assertSecurityHeaders(t, rec)
 
-	nested := getStatic(handler, "/@assets/nested/deep.css")
-	if nested.Code != http.StatusOK {
+	if nested := getStatic(handler, "/@assets/nested/deep.css"); nested.Code != http.StatusOK {
 		t.Fatalf("nested asset status = %d, want 200", nested.Code)
 	}
-
-	legacy := getStatic(handler, "/@assets/legacy.js")
-	if legacy.Code != http.StatusOK {
+	if legacy := getStatic(handler, "/@assets/legacy.js"); legacy.Code != http.StatusOK {
 		t.Fatalf("@assets layout status = %d, want 200", legacy.Code)
 	}
 
@@ -102,7 +104,6 @@ func TestStaticHandlerAssets(t *testing.T) {
 
 func TestStaticHandlerRootFiles(t *testing.T) {
 	handler := NewStaticHandler(newStaticFixture(t))
-
 	cases := map[string]string{
 		"/favicon.ico":          "favicon-bytes",
 		"/sw.js":                "self.addEventListener('install', () => {});",
@@ -124,10 +125,8 @@ func TestStaticHandlerRootFiles(t *testing.T) {
 		assertSecurityHeaders(t, rec)
 	}
 }
-
 func TestStaticHandlerWebManifest(t *testing.T) {
 	handler := NewStaticHandler(newStaticFixture(t))
-
 	rec := getStatic(handler, "/manifest.webmanifest")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -140,10 +139,8 @@ func TestStaticHandlerWebManifest(t *testing.T) {
 	}
 	assertSecurityHeaders(t, rec)
 }
-
 func TestStaticHandlerServiceWorker(t *testing.T) {
 	handler := NewStaticHandler(newStaticFixture(t))
-
 	rec := getStatic(handler, "/sw.js")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -156,10 +153,8 @@ func TestStaticHandlerServiceWorker(t *testing.T) {
 	}
 	assertSecurityHeaders(t, rec)
 }
-
 func TestStaticHandlerMissingRootFile(t *testing.T) {
 	handler := NewStaticHandler(newStaticFixture(t))
-
 	for _, target := range []string{"/missing.js", "/nope.ico"} {
 		rec := getStatic(handler, target)
 		if rec.Code != http.StatusNotFound {
@@ -171,14 +166,12 @@ func TestStaticHandlerMissingRootFile(t *testing.T) {
 		assertSecurityHeaders(t, rec)
 	}
 }
-
 func TestStaticHandlerTraversal(t *testing.T) {
 	dir := newStaticFixture(t)
 	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "secret.txt"), []byte("secret"), 0o644); err != nil {
 		t.Fatalf("write secret: %v", err)
 	}
 	handler := NewStaticHandler(dir)
-
 	for _, target := range []string{
 		"/../secret.txt",
 		"/@assets/../../etc/passwd",
@@ -196,10 +189,8 @@ func TestStaticHandlerTraversal(t *testing.T) {
 		assertSecurityHeaders(t, rec)
 	}
 }
-
 func TestStaticHandlerSPAFallback(t *testing.T) {
 	handler := NewStaticHandler(newStaticFixture(t))
-
 	for _, target := range []string{
 		"/",
 		"/konsulin-care/citizen-science",
@@ -221,10 +212,55 @@ func TestStaticHandlerSPAFallback(t *testing.T) {
 		assertSecurityHeaders(t, rec)
 	}
 }
+func TestStaticHandlerStorybook(t *testing.T) {
+	handler := NewStaticHandler(newStaticFixture(t))
+	cases := []struct{ target, want string }{
+		{"/@storybook/", storybookMarker},
+		{"/@storybook/iframe.html", "<!doctype html><title>storybook iframe</title>"},
+		{"/@storybook/assets/sb.js", "console.log('storybook');"},
+	}
+	for _, tc := range cases {
+		rec := getStatic(handler, tc.target)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, want 200", tc.target, rec.Code)
+		}
+		if got := rec.Body.String(); got != tc.want {
+			t.Errorf("%s body = %q, want %q", tc.target, got, tc.want)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != cacheRevalidate {
+			t.Errorf("%s Cache-Control = %q, want %q", tc.target, got, cacheRevalidate)
+		}
+		assertHeaders(t, rec, "SAMEORIGIN")
+	}
 
+	redirect := getStatic(handler, "/@storybook")
+	if redirect.Code != http.StatusMovedPermanently {
+		t.Fatalf("bare status = %d, want 301", redirect.Code)
+	}
+	if got := redirect.Header().Get("Location"); got != "/@storybook/" {
+		t.Errorf("Location = %q, want /@storybook/", got)
+	}
+	assertHeaders(t, redirect, "SAMEORIGIN")
+}
+func TestStaticHandlerStorybookMissing(t *testing.T) {
+	handler := NewStaticHandler(newStaticFixture(t))
+	for _, target := range []string{
+		"/@storybook/missing.html",
+		"/@storybook/../index.html",
+		"/@storybook/../secret.txt",
+	} {
+		rec := getStatic(handler, target)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s status = %d, want 404", target, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), indexMarker) || strings.Contains(rec.Body.String(), storybookMarker) {
+			t.Errorf("%s served an index.html instead of 404", target)
+		}
+		assertHeaders(t, rec, "SAMEORIGIN")
+	}
+}
 func TestStaticHandlerMethodNotAllowed(t *testing.T) {
 	handler := NewStaticHandler(newStaticFixture(t))
-
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(method, "/", nil))
@@ -240,7 +276,6 @@ func TestStaticHandlerMethodNotAllowed(t *testing.T) {
 
 func TestStaticHandlerHead(t *testing.T) {
 	handler := NewStaticHandler(newStaticFixture(t))
-
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/@assets/app-abc123.js", nil))
 	if rec.Code != http.StatusOK {
@@ -254,7 +289,6 @@ func TestStaticHandlerHead(t *testing.T) {
 
 func TestStaticHandlerIndexMissing(t *testing.T) {
 	handler := NewStaticHandler(t.TempDir())
-
 	rec := getStatic(handler, "/")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404 when index.html is absent", rec.Code)

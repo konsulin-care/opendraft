@@ -45,6 +45,11 @@ func NewStaticHandler(dir string) http.Handler {
 		}
 
 		w.Header().Set("Cache-Control", cacheRevalidate)
+		if strings.HasPrefix(path, storybookPrefix) {
+			serveStorybook(w, r, fsys, strings.TrimPrefix(path, storybookPrefix))
+			return
+		}
+
 		name := strings.TrimPrefix(path, "/")
 		if firstSegmentHasDot(name) {
 			if !serveStaticFile(w, r, fsys, name) {
