@@ -26,6 +26,10 @@ export interface DraftViewInput {
    * pending but every hunk is decided and the merge can be finished.
    */
   pendingConflict?: number;
+  /** Whether the workspace changed vs fork base and vs last sync; null means unknown. */
+  changes?: { sinceBase: boolean | null; sinceSync: boolean | null };
+  /** True when the upstream default branch is ahead of the draft. */
+  upstreamAhead?: boolean;
 }
 
 /** Kind of the main draft action, used to pick its icon. */
@@ -194,6 +198,8 @@ export function draftView({
   pendingSaves,
   pendingReview = 0,
   pendingConflict,
+  changes: changeState,
+  upstreamAhead,
 }: DraftViewInput): DraftView {
   const pending = pendingConflict === undefined ? null : conflictChip(pendingConflict);
   const chip = pending ?? withPendingReview(withPendingSaves(chipFor(state), pendingSaves), pendingReview);
@@ -220,7 +226,32 @@ export function draftView({
     }
     return { primary, menu: changes, chip, kind, primaryDisabled: true };
   }
-  return { primary, menu: changes, chip, kind };
+  return applyChanges({ primary, menu: changes, chip, kind }, changeState, upstreamAhead, pendingSaves);
+}
+
+/**
+ * Adjust a view for the known change state of the draft.
+ *
+ * @param view - View before change rules.
+ * @param changeState - Change flags vs base and sync, or undefined.
+ * @param upstreamAhead - True when the upstream default branch is ahead.
+ * @param pendingSaves - Number of saves not uploaded yet.
+ * @returns The adjusted view.
+ */
+function applyChanges(
+  view: DraftView,
+  changeState: DraftViewInput['changes'],
+  upstreamAhead: boolean | undefined,
+  pendingSaves: number,
+): DraftView {
+  if (view.primary === 'Submit' && changeState?.sinceBase === false) {
+    if (upstreamAhead === true) return { ...view, primary: 'Update from main', kind: 'update' };
+    return { ...view, chip: `${view.chip} · no changes`, primaryDisabled: true };
+  }
+  if (view.primary === 'Send update' && changeState?.sinceSync === false && pendingSaves === 0) {
+    return { ...view, chip: `${view.chip} · up to date`, primaryDisabled: true };
+  }
+  return view;
 }
 
 export default draftView;

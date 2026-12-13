@@ -196,6 +196,23 @@ describe('draftView pending conflict', () => {
   });
 });
 
+describe('draftView change detection', () => {
+  it('offers Update from main when nothing changed and upstream is ahead', () => {
+    expect(draftView({ source: github(), state: 'draft', pendingSaves: 0, changes: { sinceBase: false, sinceSync: null }, upstreamAhead: true }).primary)
+      .toBe('Update from main');
+  });
+
+  it('disables Submit when nothing changed', () => {
+    expect(draftView({ source: github(), state: 'draft', pendingSaves: 0, changes: { sinceBase: false, sinceSync: null } }))
+      .toMatchObject({ primary: 'Submit', primaryDisabled: true, chip: 'Draft · no changes' });
+  });
+
+  it('disables Send update when up to date', () => {
+    expect(draftView({ source: github(), state: 'open', pendingSaves: 0, changes: { sinceBase: true, sinceSync: false } }))
+      .toMatchObject({ primary: 'Send update', primaryDisabled: true, chip: 'Sent for review · up to date' });
+  });
+});
+
 describe('draftView chip', () => {
   it('uses the plain-language chip of each state', () => {
     expect(view('local-only').chip).toBe('Draft');
