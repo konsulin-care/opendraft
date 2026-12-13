@@ -118,9 +118,15 @@ export type {
 export { seedRepo } from './gitstub/seed.js';
 export { GitstubStore } from './gitstub/store.js';
 export type {
+  GitstubBranch,
   GitstubCreateResult,
   GitstubRepoRef,
 } from './gitstub/store.js';
+export { compareRefs } from './gitstub/compare.js';
+export type {
+  CompareRefResult,
+  CompareStatus,
+} from './gitstub/compare.js';
 export {
   mergeBranches,
   mergeExternalBranch,

@@ -71,6 +71,14 @@ export interface GitstubCreateResult extends GitstubRepoRef, SeedResult {
   gitdir: string;
 }
 
+/** A branch ref of a gitstub repository. */
+export interface GitstubBranch {
+  /** Branch name without the `refs/heads/` prefix. */
+  name: string;
+  /** Commit oid the branch head points at. */
+  sha: string;
+}
+
 /** Result of forking a repository in the store. */
 export interface GitstubForkResult extends GitstubRepoRef {
   /** Bare git directory of the fork. */
@@ -119,9 +127,7 @@ export class GitstubStore {
     try {
       await this.storeFs.stat(`${this.gitdirFor(owner, repo)}/HEAD`);
       return true;
-    } catch {
-      return false;
-    }
+    } catch { return false; }
   }
 
   /**
@@ -131,11 +137,7 @@ export class GitstubStore {
    * @param spec - Repository specification.
    * @returns Repository location and seeded oids.
    */
-  async create(
-    owner: string,
-    repo: string,
-    spec: RepoSpec,
-  ): Promise<GitstubCreateResult> {
+  async create(owner: string, repo: string, spec: RepoSpec): Promise<GitstubCreateResult> {
     const gitdir = this.gitdirFor(owner, repo);
     const seeded = await seedRepo(this.fs, gitdir, spec);
     return { owner, repo, gitdir, ...seeded };
@@ -205,6 +207,55 @@ export class GitstubStore {
   }
 
   /**
+   * List every branch of a repository with its head oid.
+   * @param owner - Repository owner.
+   * @param repo - Repository name without `.git`.
+   * @returns Branch names and head oids, sorted by name.
+   */
+  async listBranches(owner: string, repo: string): Promise<GitstubBranch[]> {
+    if (!(await this.has(owner, repo))) return [];
+    const gitdir = this.gitdirFor(owner, repo);
+    const names = await git.listBranches({ fs: this.fs, gitdir });
+    const branches: GitstubBranch[] = [];
+    for (const name of names.sort()) {
+      const sha = await this.branchSha(owner, repo, name);
+      if (sha) branches.push({ name, sha });
+    }
+    return branches;
+  }
+
+  /**
+   * Delete a branch ref from a repository.
+   * @param owner - Repository owner.
+   * @param repo - Repository name without `.git`.
+   * @param branch - Branch name without the `refs/heads/` prefix.
+   */
+  async deleteBranch(owner: string, repo: string, branch: string): Promise<void> {
+    const gitdir = this.gitdirFor(owner, repo);
+    await git.deleteRef({ fs: this.fs, gitdir, ref: `refs/heads/${branch}` });
+  }
+
+  /**
+   * Create a lightweight tag ref at a commit.
+   * @param owner - Repository owner.
+   * @param repo - Repository name without `.git`.
+   * @param tag - Tag name without the `refs/tags/` prefix.
+   * @param sha - Commit oid the tag points at.
+   * @returns True when the tag was created, false when it already existed.
+   */
+  async createTag(owner: string, repo: string, tag: string, sha: string): Promise<boolean> {
+    const gitdir = this.gitdirFor(owner, repo);
+    try {
+      await git.resolveRef({ fs: this.fs, gitdir, ref: `refs/tags/${tag}` });
+      return false;
+    } catch {
+      // Tag does not exist yet.
+    }
+    await git.writeRef({ fs: this.fs, gitdir, ref: `refs/tags/${tag}`, value: sha });
+    return true;
+  }
+
+  /**
    * Copy a bare repository to another owner, preserving every object and ref.
    *
    * @param sourceOwner - Owner of the repository to copy.
@@ -214,14 +265,8 @@ export class GitstubStore {
    * @returns The fork location and default branch, or null when the source is
    *          missing.
    */
-  async fork(
-    sourceOwner: string,
-    sourceRepo: string,
-    targetOwner: string,
-    targetRepo: string = sourceRepo,
-  ): Promise<GitstubForkResult | null> {
+  async fork(sourceOwner: string, sourceRepo: string, targetOwner: string, targetRepo: string = sourceRepo): Promise<GitstubForkResult | null> {
     if (!(await this.has(sourceOwner, sourceRepo))) return null;
-
     const gitdir = this.gitdirFor(targetOwner, targetRepo);
     if (!(await this.has(targetOwner, targetRepo))) {
       await this.copyDirectory(this.gitdirFor(sourceOwner, sourceRepo), gitdir);
@@ -248,10 +293,8 @@ export class GitstubStore {
         continue;
       }
       const data = await this.storeFs.readFile(from);
-      await this.storeFs.writeFile(
-        to,
-        typeof data === 'string' ? new TextEncoder().encode(data) : data,
-      );
+      const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+      await this.storeFs.writeFile(to, bytes);
     }
   }
 }
