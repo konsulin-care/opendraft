@@ -16,7 +16,10 @@ COPY --parents package.json pnpm-lock.yaml pnpm-workspace.yaml apps/*/package.js
 RUN pnpm install --frozen-lockfile
 
 COPY . .
+ARG VITE_SHOWCASE=on
+ENV VITE_SHOWCASE=${VITE_SHOWCASE}
 RUN pnpm --filter @opendraft/web build
+RUN if [ "$VITE_SHOWCASE" != off ]; then pnpm --filter @opendraft/web build-storybook; fi
 
 FROM golang:1.27.5 AS bff
 WORKDIR /src/apps/bff
