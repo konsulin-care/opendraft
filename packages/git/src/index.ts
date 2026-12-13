@@ -115,3 +115,15 @@ export type {
   LocalRepoAuthor,
   PushOptions,
 } from './local-repo.js';
+export { seedRepo } from './gitstub/seed.js';
+export { GitstubStore } from './gitstub/store.js';
+export type {
+  GitstubCreateResult,
+  GitstubRepoRef,
+} from './gitstub/store.js';
+export type {
+  CommitAuthorSpec,
+  CommitSpec,
+  RepoSpec,
+  SeedResult,
+} from './gitstub/types.js';
