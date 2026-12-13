@@ -40,6 +40,37 @@ is limited to:
 Do not add generic GitHub proxying, git logic, manuscript storage, or upstream
 body relaying.
 
+## Storybook Stories
+
+- Stories live next to the component they exercise as `*.stories.tsx`, for
+  example `apps/web/src/reader/ReaderHeader.stories.tsx`.
+- Use CSF3: a default meta object with `title`, `component` and optional
+  `args`/`argTypes`, and one exported story object per state.
+- Group titles by area: `Conflicts/...`, `Review/...`, `Reader/...`,
+  `Editor/...` (for example `Editor/Header/UserMenu`).
+- Stories are also tests. `apps/web/src/stories.test.tsx` composes every
+  discovered module with `composeStories` from `@storybook/react` and renders
+  each story in the jsdom Vitest suite. A module that exports no story fails
+  the smoke test.
+- Do not add `@storybook/addon-vitest` or Playwright; Playwright is deferred
+  (see [ADR-029](../docs/ADR/029-showcase-storybook-and-demo.md)).
+
+## Demo and gitstub
+
+- `apps/web/src/demo/` owns scenario booting: the `od-demo-<scenarioId>-`
+  storage namespace, the fetch interceptor and the `/@demo/<id>` navigation
+  adapter. The demo never reaches the real BFF and never wipes real drafts;
+  Restart deletes only keys under the scenario prefix.
+- `apps/web/src/gitstub/` answers the intercepted BFF and public-GitHub
+  requests. Its REST JSON must mirror the Go handlers in
+  `apps/bff/internal/httpapi/*.go`. Tests in `apps/web/src/gitstub/*.test.ts`
+  call the real client functions with the gitstub fetch as `fetchFn` to catch
+  drift.
+- The git smart-HTTP v1 server over isomorphic-git bare repositories is
+  transport-neutral and lives in `packages/git/src/gitstub/`, not in the web
+  app; its tests are `packages/git/tests/gitstub-*.test.ts`. gitstub state
+  persists as JSON in its LightningFS (`new LightningFS('gitstub')`).
+
 ## PWA Patterns
 
 - Use IndexedDB for all persistent storage.
@@ -68,4 +99,5 @@ Colors come only from the tokens declared in the `@theme` block of
 
 - TypeScript: `kebab-case.ts`
 - Go: `camelCase.go` (standard)
-- Test files: `*.test.ts`, `*_test.go`
+- Test files: `*.test.ts`, `*.test.tsx`, `*_test.go`
+- Stories: `PascalCase.stories.tsx` next to the component
