@@ -1,5 +1,6 @@
 import git from 'isomorphic-git';
 import type { FsClient, HttpClient } from 'isomorphic-git';
+import { stagePaths } from './stage.js';
 
 /** Author details used when creating local commits. */
 export interface LocalRepoAuthor {
@@ -50,12 +51,6 @@ function joinPath(dir: string, filepath: string): string {
   return `${base}/${filepath.replace(/^\/+/, '')}`;
 }
 
-/** A working-tree file whose HEAD/workdir state differs. */
-interface ChangedFile {
-  filepath: string;
-  head: number;
-  workdir: number;
-}
 
 async function applyChanges(
   promises: RepoPromiseFs,
@@ -85,25 +80,6 @@ async function applyChanges(
   }
 }
 
-async function stageChanges(
-  fs: FsClient,
-  dir: string,
-  files: ChangedFile[],
-): Promise<void> {
-  for (const { filepath, head, workdir } of files) {
-    if (workdir === 0) {
-      if (head === 1) {
-        try {
-          await git.remove({ fs, dir, filepath });
-        } catch {
-          // Already absent from the index.
-        }
-      }
-      continue;
-    }
-    await git.add({ fs, dir, filepath });
-  }
-}
 
 /**
  * Local git repository over any isomorphic-git filesystem and directory.
@@ -144,20 +120,21 @@ export class LocalRepo {
       .promises;
     await applyChanges(promises, this.dir, changes);
 
+    const paths = [...changes.keys()];
+    await stagePaths(this.fs, this.dir, paths);
     const matrix = await git.statusMatrix({
       fs: this.fs,
       dir: this.dir,
-      filter: (filepath) => changes.has(filepath),
+      filepaths: paths,
+      ignored: true,
     });
-    const changed: ChangedFile[] = matrix
-      .filter(([, head, workdir]) =>
-        head === 0 ? workdir !== 0 : workdir !== 1,
-      )
-      .map(([filepath, head, workdir]) => ({ filepath, head, workdir }));
-    if (changed.length === 0) {
+    const staged = matrix.filter(
+      ([fp, head, , stage]) =>
+        changes.has(fp) && (head === 0 ? stage !== 0 : stage !== 1),
+    );
+    if (staged.length === 0) {
       return null;
     }
-    await stageChanges(this.fs, this.dir, changed);
     return git.commit({
       fs: this.fs,
       dir: this.dir,
