@@ -149,10 +149,9 @@ async function readForkBaseFiles(project: ProjectRecord, sha: string): Promise<M
   const fs = openProjectFs(project.id) as unknown as FsClient;
   const files = new Map<string, string>();
   for (const path of await iso.listFiles({ fs, dir: '/repo', ref: sha })) {
-    const match = /^manuscripts\/[^/]+\/blocks\/([^/]+)$/.exec(path);
-    if (match !== null) {
+    if (/^manuscripts\/[^/]+\/blocks\/[^/]+$/.test(path)) {
       const blob = await iso.readBlob({ fs, dir: '/repo', oid: sha, filepath: path });
-      files.set(`blocks/${match[1]}`, new TextDecoder().decode(blob.blob));
+      files.set(path, new TextDecoder().decode(blob.blob));
     }
   }
   return files;

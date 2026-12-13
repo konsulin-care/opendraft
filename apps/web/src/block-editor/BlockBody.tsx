@@ -271,7 +271,7 @@ export function BlockBody(props: BlockBodyProps) {
   const { revision, available } = useReviewState(`blocks/${fileName}`);
   // A read-only block is editable only while Suggesting and a review provider can intercept edits.
   const accepting = readOnly && suggestingAllowed && available && isSuggestionMode(mode);
-  const diffText = diffBase?.get(`blocks/${fileName}`) ?? null;
+  const diffText = diffBase === null ? null : diffBase.get(path) ?? '';
   const editorReadOnly = diffText !== null || (readOnly && !accepting);
   const fileText = useBlockFileText(ws, path, mounted, revision);
   // The diff plugin renders the base document and diffs the head against it.
