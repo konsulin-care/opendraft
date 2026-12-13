@@ -3,6 +3,7 @@ import { buildInfoRefsAdvertisement } from './info-refs.js';
 import type { GitService } from './info-refs.js';
 import type { GitstubStore } from './store.js';
 import { handleUploadPack } from './upload-pack.js';
+import { handleReceivePack } from './receive-pack.js';
 
 /** Transport-neutral git smart HTTP request. */
 export interface GitRequest {
@@ -159,11 +160,38 @@ async function handleUploadPackRequest(
 }
 
 /**
+ * Answer a stateless-rpc `git-receive-pack` request.
+ * @param context - Resolved repository context.
+ * @param body - Raw request body.
+ * @returns Transport-neutral response.
+ */
+async function handleReceivePackRequest(
+  context: RouteContext,
+  body: Uint8Array | undefined,
+): Promise<GitResponse> {
+  if (context.method !== 'POST') {
+    return textResponse(405, 'Method Not Allowed\n');
+  }
+
+  const result = await handleReceivePack({
+    fs: context.fs,
+    gitdir: context.gitdir,
+    body: body ?? new Uint8Array(),
+  });
+  return {
+    status: 200,
+    headers: { 'content-type': result.contentType },
+    body: result.body,
+  };
+}
+
+/**
  * Handle a stateless git smart HTTP request against a gitstub repository store.
  *
- * Routes `/<owner>/<repo>.git/info/refs` for ref discovery and
- * `/<owner>/<repo>.git/git-upload-pack` for fetch negotiation. Unknown
- * repositories and unknown routes answer 404.
+ * Routes `/<owner>/<repo>.git/info/refs` for ref discovery,
+ * `/<owner>/<repo>.git/git-upload-pack` for fetch negotiation and
+ * `/<owner>/<repo>.git/git-receive-pack` for pushes. Unknown repositories and
+ * unknown routes answer 404.
  * @param store - Seeded gitstub repository store.
  * @param request - Transport-neutral request.
  * @returns Transport-neutral response.
@@ -192,6 +220,9 @@ export async function handleGitRequest(
   }
   if (route.endpoint === 'git-upload-pack') {
     return handleUploadPackRequest(context, request.body);
+  }
+  if (route.endpoint === 'git-receive-pack') {
+    return handleReceivePackRequest(context, request.body);
   }
   return textResponse(404, 'Not Found\n');
 }
