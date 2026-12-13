@@ -19,6 +19,16 @@ describe('review.css — suggesting mode', () => {
   });
 });
 
+describe('review.css — read-only diff', () => {
+  it('hides .milkdown-diff-controls under .od-diff-readonly', () => {
+    const rule = css.match(
+      /\.od-diff-readonly\s+\.milkdown-diff-controls[\s,][^{}]*\{[^}]*\}/s,
+    );
+    expect(rule, '.od-diff-readonly .milkdown-diff-controls rule must exist').not.toBeNull();
+    expect(rule![0]).toMatch(/display:\s*none/);
+  });
+});
+
 describe('review.css — suggesting deletion ghost', () => {
   it('strikes the ghost through and allows pointer interaction', () => {
     const rule = css.match(/\.od-suggest-ghost\s*\{[^}]*\}/s);
