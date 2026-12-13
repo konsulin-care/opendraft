@@ -136,6 +136,17 @@ describe('saveDraft unchanged', () => {
     expect(result).toEqual({ kind: 'unchanged', sha: 'commit-sha', pushed: true });
   });
 
+  it('returns unchanged when only a binary path differs', async () => {
+    const workspace = await unchangedWorkspace();
+    await workspace.writeFile('manuscripts/paper/plot.png', 'PNG\uFFFDcorrupt');
+    const { deps } = await makeDeps(workspace);
+
+    const result = await saveDraft('project-1', deps);
+
+    expect(deps.commitWorkspace).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ kind: 'unchanged' });
+  });
+
   it('reports that the branch is not on the remote', async () => {
     const workspace = await unchangedWorkspace();
     const { deps } = await makeDeps(workspace, {}, { source: { pushed: false } });

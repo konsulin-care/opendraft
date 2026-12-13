@@ -13,7 +13,7 @@ import type {
 } from '@opendraft/workspace';
 import type { BffSession } from '../github/bff-client';
 import { author } from '../reader/convert';
-import { fileDigest, isSuggestionPath } from './file-diff';
+import { fileDigest, isBinaryPath, isSuggestionPath } from './file-diff';
 import { integrateSave, isNetworkFailure } from './save-integrate';
 import type { IntegrateResult } from './save-integrate';
 import { applyUpstreamUpdate, runUpstreamUpdate } from './save-update';
@@ -140,9 +140,13 @@ async function changedPaths(
 ): Promise<string[]> {
   const local = await readScopedFiles(await deps.getWorkspace(projectId));
   const remote = scoped(await deps.readWorkingFiles(repo.fs, repo.dir));
+  const binary = (path: string): boolean =>
+    isBinaryPath(path, local.get(path)) || isBinaryPath(path, remote.get(path));
   const paths: string[] = [];
-  for (const [path, content] of local) if (remote.get(path) !== content) paths.push(path);
-  for (const path of remote.keys()) if (!local.has(path)) paths.push(path);
+  for (const [path, content] of local) {
+    if (!binary(path) && remote.get(path) !== content) paths.push(path);
+  }
+  for (const path of remote.keys()) if (!binary(path) && !local.has(path)) paths.push(path);
   return paths;
 }
 
