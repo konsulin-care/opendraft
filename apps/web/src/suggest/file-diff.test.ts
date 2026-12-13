@@ -4,10 +4,37 @@
 import { describe, expect, it } from 'vitest';
 import {
   fileDigest,
+  isBinaryPath,
+  scopedText,
   isDirty,
   isSuggestionPath,
   localChanges,
 } from './file-diff';
+
+describe('isBinaryPath', () => {
+  it('detects binary extensions regardless of content', () => {
+    expect(isBinaryPath('manuscripts/a/figures/plot.PNG')).toBe(true);
+    expect(isBinaryPath('manuscripts/a/doc.pdf', 'plain')).toBe(true);
+  });
+
+  it('sniffs NUL content and accepts plain text', () => {
+    expect(isBinaryPath('manuscripts/a/data.xyz', 'ab\u0000cd')).toBe(true);
+    expect(isBinaryPath('manuscripts/a/blocks/x.qmd', '# Hello')).toBe(false);
+  });
+});
+
+describe('scopedText', () => {
+  it('drops out-of-scope and binary entries', () => {
+    const out = scopedText(
+      new Map([
+        ['README.md', 'x'],
+        ['manuscripts/a/figures/p.png', 'bin'],
+        ['manuscripts/a/blocks/_intro.qmd', '# Intro'],
+      ]),
+    );
+    expect([...out.keys()]).toEqual(['manuscripts/a/blocks/_intro.qmd']);
+  });
+});
 
 describe('isSuggestionPath', () => {
   it('accepts the project config and manuscript sources', () => {

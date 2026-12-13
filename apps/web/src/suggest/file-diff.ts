@@ -6,6 +6,45 @@
  * are never written back over newer upstream content.
  */
 
+import { getFileCapability } from '../project/file-capability';
+
+/** Extensions always treated as binary. */
+const BINARY_EXTENSIONS = new Set([
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'tif', 'tiff', 'pdf',
+  'zip', 'gz', 'tgz', 'tar', '7z', 'docx', 'xlsx', 'pptx', 'odt', 'ods',
+  'woff', 'woff2', 'ttf', 'otf', 'eot', 'mp3', 'mp4', 'mov', 'wav', 'ogg', 'webm',
+]);
+
+/**
+ * Decide whether a path (and optional content) is binary.
+ *
+ * @param path - Repository-relative file path.
+ * @param content - Optional file content to sniff.
+ * @returns `true` for binary extensions or binary-looking content.
+ */
+export function isBinaryPath(path: string, content?: string | null): boolean {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const dot = name.lastIndexOf('.');
+  if (dot >= 0 && BINARY_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())) return true;
+  if (content == null) return false;
+  if (content.slice(0, 8000).includes('\u0000')) return true;
+  return getFileCapability(path, content) === 'binary';
+}
+
+/**
+ * Keep only suggestion-scoped, non-binary entries.
+ *
+ * @param files - Map of path to content.
+ * @returns New map of scoped text files.
+ */
+export function scopedText(files: ReadonlyMap<string, string>): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [path, content] of files) {
+    if (isSuggestionPath(path) && !isBinaryPath(path, content)) out.set(path, content);
+  }
+  return out;
+}
+
 /** File name of the OpenDraft project configuration. */
 const CONFIG_FILE = 'opendraft.yml';
 
