@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BffSession, RepoPermissions } from '../github/bff-client';
+import { withAppBase } from '../demo/base-path';
 import { getRepoPermissions } from '../github/bff-client';
 import { planEditIntent } from '../suggest/edit-intent';
 import type { EditIntent } from '../suggest/edit-intent';
@@ -78,9 +79,18 @@ async function defaultStart(input: StartSuggestionInput): Promise<StartSuggestio
   return startSuggestion(input, await createStartDeps());
 }
 
-/** Navigate in the browser after the project was activated. */
-function defaultNavigate(path: string): void {
-  window.location.assign(path);
+/**
+ * Navigate in the browser after the project was activated.
+ *
+ * The app editor path is re-prefixed with the demo base when the page runs
+ * inside an `/@demo/<scenarioId>` scenario.
+ *
+ * @param path - App path to navigate to.
+ * @param win - Window whose location decides the demo prefix.
+ * @returns Nothing.
+ */
+export function defaultNavigate(path: string, win: Pick<Window, 'location'> = window): void {
+  win.location.assign(withAppBase(path, win));
 }
 
 /** Start a suggestion and make its project active for the editor at `/`. */
