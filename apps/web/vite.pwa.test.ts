@@ -101,6 +101,7 @@ describe('pwaOptions.workbox', () => {
     expect(pwaOptions.workbox?.globIgnores).toEqual([
       '**/@assets/lang/**',
       '**/stats.html',
+      '**/@storybook/**',
     ]);
     expect(pwaOptions.workbox?.cleanupOutdatedCaches).toBe(true);
     expect(pwaOptions.workbox?.maximumFileSizeToCacheInBytes).toBe(
@@ -108,13 +109,17 @@ describe('pwaOptions.workbox', () => {
     );
   });
 
-  it('keeps /@api out of the navigate fallback', () => {
+  it('keeps /@api and /@storybook out of the navigate fallback', () => {
     expect(pwaOptions.workbox?.navigateFallback).toBe('index.html');
 
     const denylist = pwaOptions.workbox?.navigateFallbackDenylist ?? [];
-    expect(denylist).toHaveLength(1);
-    expect(denylist[0].test('/@api/tree')).toBe(true);
-    expect(denylist[0].test('/reader')).toBe(false);
+    const matches = (path: string) => denylist.some((pattern) => pattern.test(path));
+
+    expect(matches('/@api/tree')).toBe(true);
+    expect(matches('/@storybook')).toBe(true);
+    expect(matches('/@storybook/index.html')).toBe(true);
+    expect(matches('/@storybookish')).toBe(false);
+    expect(matches('/reader')).toBe(false);
   });
 
   it('runtime-caches other @assets requests with CacheFirst', () => {

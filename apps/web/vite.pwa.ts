@@ -27,9 +27,9 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   },
   workbox: {
     globPatterns: ['**/*.{js,css,html}'],
-    globIgnores: ['**/@assets/lang/**', '**/stats.html'],
+    globIgnores: ['**/@assets/lang/**', '**/stats.html', '**/@storybook/**'],
     navigateFallback: 'index.html',
-    navigateFallbackDenylist: [/^\/@api\//],
+    navigateFallbackDenylist: [/^\/@api\//, /^\/@storybook(\/|$)/],
     maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
     cleanupOutdatedCaches: true,
     runtimeCaching: [
