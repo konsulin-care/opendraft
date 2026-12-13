@@ -121,6 +121,17 @@ export type {
   GitstubCreateResult,
   GitstubRepoRef,
 } from './gitstub/store.js';
+export {
+  mergeBranches,
+  mergeExternalBranch,
+  pushPreparedCommit,
+} from './gitstub/merge.js';
+export type {
+  MergeBranchesOptions,
+  MergeBranchesResult,
+  MergeExternalBranchOptions,
+  PreparedCommitOptions,
+} from './gitstub/merge.js';
 export { buildInfoRefsAdvertisement } from './gitstub/info-refs.js';
 export type {
   GitService,
