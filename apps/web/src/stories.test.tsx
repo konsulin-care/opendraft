@@ -10,11 +10,16 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentType } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { composeStories, setProjectAnnotations } from '@storybook/react';
 import * as previewAnnotations from '../.storybook/preview';
 import * as ConflictCardStories from './components/conflicts/ConflictCard.stories';
+import * as MergeDialogStories from './review/MergeDialog.stories';
+import * as ApproveMergeDialogStories from './review/ApproveMergeDialog.stories';
+import * as ProposalListStories from './review/ProposalList.stories';
+import * as RoundBarStories from './review/RoundBar.stories';
+import { HEAD_MOVED_MESSAGE } from './review/MergeDialog';
 
 vi.mock('../.storybook/preview', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../.storybook/preview')>();
@@ -126,5 +131,119 @@ describe('ConflictCard stories', () => {
     expect(
       screen.queryByText('OpenDraft keeps your manuscript in a Git repository you own.'),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('MergeDialog stories', () => {
+  const { Merged, NotMergeable, HeadMoved } = composeStories(MergeDialogStories);
+
+  it('renders the merged outcome and closes with the merge commit', async () => {
+    const onMerged = vi.fn();
+    const onClose = vi.fn();
+    render(<Merged onMerged={onMerged} onClose={onClose} />);
+
+    expect(screen.getByTestId('merge-dialog-title')).toHaveTextContent(
+      'Review session for intro',
+    );
+    fireEvent.click(screen.getByTestId('merge-dialog-merge'));
+
+    await waitFor(() => expect(onMerged).toHaveBeenCalledWith('b'.repeat(40)));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('merge-dialog-error')).not.toBeInTheDocument();
+  });
+
+  it('renders the not-mergeable outcome message', async () => {
+    render(<NotMergeable />);
+
+    fireEvent.click(screen.getByTestId('merge-dialog-merge'));
+
+    expect(await screen.findByTestId('merge-dialog-error')).toHaveTextContent(
+      "This project's settings block merging. Ask the owner to allow merge commits.",
+    );
+  });
+
+  it('renders the head-moved outcome message', async () => {
+    render(<HeadMoved />);
+
+    fireEvent.click(screen.getByTestId('merge-dialog-merge'));
+
+    expect(await screen.findByTestId('merge-dialog-error')).toHaveTextContent(
+      HEAD_MOVED_MESSAGE,
+    );
+  });
+});
+
+describe('ProposalList stories', () => {
+  const { Open, RevisionNeeded, Merged, Closed } = composeStories(ProposalListStories);
+
+  it('renders the open proposals', () => {
+    render(<Open />);
+
+    expect(screen.getByText('Review session for chapter two')).toBeInTheDocument();
+    expect(screen.getByText('Review session for the methods section')).toBeInTheDocument();
+  });
+
+  it('renders a proposal in the revision-needed state', () => {
+    render(<RevisionNeeded />);
+
+    expect(
+      screen.getByText('Revision needed: review session for the introduction'),
+    ).toBeInTheDocument();
+  });
+
+  it('renders a proposal in the merged state', () => {
+    render(<Merged />);
+
+    expect(screen.getByText('Merged: round 2 review session')).toBeInTheDocument();
+  });
+
+  it('renders a proposal in the closed state', () => {
+    render(<Closed />);
+
+    expect(screen.getByText('Closed: superseded review session')).toBeInTheDocument();
+  });
+});
+
+describe('ApproveMergeDialog stories', () => {
+  const { Default, Untagged, ReviewerNotes } = composeStories(ApproveMergeDialogStories);
+
+  it('renders the dialog of a tagged project', () => {
+    render(<Default />);
+
+    expect(screen.getByTestId('approve-merge-title')).toHaveTextContent(
+      'Round 2 approved via PR #12',
+    );
+  });
+
+  it('renders the dialog before the project has a version tag', () => {
+    render(<Untagged />);
+
+    expect(screen.getByTestId('approve-merge-title')).toHaveTextContent(
+      'Round 1 approved via PR #1',
+    );
+  });
+
+  it('renders the dialog with reviewer verdicts', () => {
+    render(<ReviewerNotes />);
+
+    expect(screen.getByTestId('approve-merge-submit')).toBeInTheDocument();
+  });
+});
+
+describe('RoundBar stories', () => {
+  const { Idle, Transcribing } = composeStories(RoundBarStories);
+
+  it('renders no bar while no transcription source is staged', () => {
+    render(<Idle />);
+
+    expect(screen.queryByTestId('round-bar')).not.toBeInTheDocument();
+  });
+
+  it('renders the transcribing attribution strip', async () => {
+    render(<Transcribing />);
+
+    expect(await screen.findByTestId('transcribe-strip')).toHaveTextContent(
+      'Transcribing feedback from Abua',
+    );
   });
 });
