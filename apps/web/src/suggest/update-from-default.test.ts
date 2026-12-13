@@ -209,6 +209,22 @@ describe('updateFromDefault on an unpushed draft', () => {
   });
 });
 
+describe('updateFromDefault binary files', () => {
+  it('keeps the upstream bytes of a binary under manuscripts/ instead of the workspace string', async () => {
+    const { deps } = makeDeps(source({ forkBase: 'base-sha' }), UPSTREAM_CLEAN, LOCAL_CLEAN);
+    const img = 'manuscripts/paper/fig.png';
+    vi.mocked(deps.readWorkingFiles).mockResolvedValue(
+      new Map([[PATH, LOCAL_CLEAN], [img, 'corrupt\uFFFD']]),
+    );
+
+    await updateFromDefault('project-1', deps);
+
+    const options = vi.mocked(deps.commitTree).mock.calls[0][2];
+    expect(options.baseTree).toBe('upstream-sha');
+    expect(options.files.has(img)).toBe(false);
+  });
+});
+
 describe('updateFromDefault already current', () => {
   it('returns current without committing when upstream matches forkBase', async () => {
     const { deps } = makeDeps(

@@ -11,7 +11,7 @@ import type { Decisions, TreeMerge } from '@opendraft/manuscript';
 import type { CommitTreeOptions, MergeCommitAuthor, PathAuthor } from '@opendraft/git';
 import type { ProjectRecord, ProjectSourceGitHub } from '@opendraft/workspace';
 import type { ConflictSession, RemoteAuthor, SessionStore } from '../conflicts/session-store';
-import { isSuggestionPath } from './file-diff';
+import { isSuggestionPath, scopedText as scoped } from './file-diff';
 
 /** An opened persistent draft repository. */
 export interface UpdateRepo {
@@ -97,10 +97,6 @@ async function loadSource(
   return project.source;
 }
 
-/** Keep only suggestion-scoped files from a repository tree. */
-function scoped(files: ReadonlyMap<string, string>): Map<string, string> {
-  return new Map([...files].filter(([path]) => isSuggestionPath(path)));
-}
 
 /** Paths whose content differs between the base and upstream trees. */
 function upstreamChangedPaths(

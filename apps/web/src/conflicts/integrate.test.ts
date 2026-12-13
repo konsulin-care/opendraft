@@ -226,6 +226,22 @@ describe('integrateRemote stored decisions', () => {
   });
 });
 
+describe('integrateRemote binary files', () => {
+  it('keeps the repo bytes of a binary under manuscripts/ when the workspace copy differs', async () => {
+    const { deps } = makeDeps(REMOTE_CLEAN, LOCAL_CLEAN);
+    const img = 'manuscripts/paper/fig.png';
+    vi.mocked(deps.readWorkingFiles).mockResolvedValue(
+      new Map([[PATH, LOCAL_CLEAN], [img, 'corrupt\uFFFD']]),
+    );
+
+    await integrateRemote('project-1', deps);
+
+    const options = vi.mocked(deps.commitTree).mock.calls[0][2];
+    expect(options.baseTree).toBe('remote-sha');
+    expect(options.files.has(img)).toBe(false);
+  });
+});
+
 describe('integrateRemote already current', () => {
   it('reports current when the remote head matches the synced commit', async () => {
     const { deps } = makeDeps(REMOTE_CLEAN, LOCAL_CLEAN);
