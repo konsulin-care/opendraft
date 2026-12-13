@@ -1,5 +1,6 @@
 import git from 'isomorphic-git';
 import type { FsClient } from 'isomorphic-git';
+import { stagePaths } from './stage.js';
 
 /** Options for committing a set of files onto a branch. */
 export interface CommitFilesOnBranchOptions {
@@ -110,9 +111,7 @@ export async function commitFilesOnBranch(
     await promises.writeFile(target, content);
   }
 
-  for (const filepath of opts.files.keys()) {
-    await git.add({ fs, dir, filepath });
-  }
+  await stagePaths(fs, dir, [...opts.files.keys()]);
 
   for (const filepath of opts.remove ?? []) {
     try {

@@ -80,6 +80,27 @@ describe('commitFilesOnBranch', () => {
   });
 });
 
+describe('commitFilesOnBranch with whitelist .gitignore', () => {
+  it('commits new whitelisted files and skips really ignored ones', async () => {
+    const fs = await initRepo();
+    await fs.promises.mkdir(`${DIR}/manuscripts`, { recursive: true });
+    await fs.promises.writeFile(`${DIR}/manuscripts/.gitignore`, '*\n!*/\n!*qmd\n!*yml\n');
+
+    const sha = await commitFilesOnBranch(fs, DIR, {
+      branch: 'opendraft/new',
+      files: new Map([
+        ['manuscripts/new-ms/blocks/_methods.qmd', '## Methods\n'],
+        ['manuscripts/new-ms/article.pdf', 'pdf'],
+      ]),
+      message: 'Add manuscript',
+      author: AUTHOR,
+    });
+
+    expect(await readBlob(fs, sha, 'manuscripts/new-ms/blocks/_methods.qmd')).toBe('## Methods\n');
+    await expect(readBlob(fs, sha, 'manuscripts/new-ms/article.pdf')).rejects.toThrow();
+  });
+});
+
 describe('commitFilesOnBranch removals', () => {
   it('removes the listed files from the working tree and the new commit tree', async () => {
     const fs = await initRepo();

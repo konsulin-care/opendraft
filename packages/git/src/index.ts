@@ -1,5 +1,7 @@
 import git from 'isomorphic-git';
+import type { FsClient } from 'isomorphic-git';
 import { MemoryFS } from './memory-fs.js';
+import { stagePaths } from './stage.js';
 
 /**
  * Git operations using isomorphic-git with in-memory filesystem.
@@ -62,17 +64,16 @@ export class GitOperations {
     const statusMatrix = await git.statusMatrix({
       fs: this.fs,
       dir: this.dir,
+      ignored: true,
     });
 
-    for (const [filepath, , workdirStatus] of statusMatrix) {
-      if (workdirStatus === 1 || workdirStatus === 2) {
-        await git.add({
-          fs: this.fs,
-          dir: this.dir,
-          filepath,
-        });
-      }
-    }
+    await stagePaths(
+      this.fs as unknown as FsClient,
+      this.dir,
+      statusMatrix
+        .map(([filepath]) => filepath)
+        .filter((p) => p !== '.git' && !p.startsWith('.git/')),
+    );
 
     // Create commit
     const sha = await git.commit({
