@@ -7,6 +7,10 @@
     "editor": {
       "entries": ["index.html", "src/App.tsx"],
       "maxGzipKb": 1000
+    },
+    "demo": {
+      "entries": ["index.html", "src/demo/DemoShell.tsx"],
+      "maxGzipKb": 1200
     }
   }
 }
