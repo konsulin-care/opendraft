@@ -20,6 +20,7 @@ import type { PublishRoundInput, PublishRoundResult } from '../suggest/publish-r
 import { DRAFT_NOTICE_TIMEOUT_MS, useDraft, type UseDraftDeps, type UseDraftResult } from './use-draft';
 import { headerStatus, type HeaderStatus } from './draft-header-status';
 import { useChangeTracker } from './use-change-tracker';
+import { runAction } from './draft-section-actions';
 
 type DialogMode = 'send' | 'update' | 'publish';
 type Gate = 'sign-in' | 'install';
@@ -36,6 +37,7 @@ export interface UseDraftSectionInput {
   project: ProjectRecord | null; workspace: WorkspaceAdapter | null; session: BffSession | null;
   owners: readonly Owner[]; pendingReview?: number; deps: DraftSectionDeps;
   manuscriptDir?: string | null; reviewRoundCount?: number; upstreamAhead?: boolean;
+  onUpdateFromMain?: () => unknown;
 }
 export interface DraftSection { action: ReactNode; status: HeaderStatus | null; dialogs: ReactNode }
 interface RoundState { result: PublishRoundResult | null; busy: boolean; pendingSaves: number }
@@ -46,7 +48,7 @@ interface SectionContext {
   confirmPreview: () => void; cancelPreview: () => void; openDialog: (mode: DialogMode) => void;
   openGate: (gate: Gate) => void; round: RoundState | null; roundIndex: number; manuscript: string | undefined;
   startRound: () => void; closeRound: () => void; reportCopy: (url: string) => void;
-  reportFailure: (error: unknown) => void;
+  reportFailure: (error: unknown) => void; onUpdateFromMain?: () => unknown;
 }
 interface DialogNodesProps {
   context: SectionContext; mode: DialogMode | null; gate: Gate | null; running: boolean;
@@ -98,27 +100,6 @@ async function browserPublishRound(session: BffSession, input: PublishRoundInput
     import('../github/bff-review'), import('../reader/github-tags')]);
   return round.publishRound(input, { ...(await save.createSaveDeps(session)), storage: BROWSER_DRAFT_STORAGE,
     createTag: bff.createTag, listTagRefs: tags.listTagRefs });
-}
-function hasAccess(context: SectionContext): boolean {
-  if (context.session === null) context.openGate('sign-in');
-  else if (context.owners.length === 0) context.openGate('install');
-  return context.session !== null && context.owners.length > 0;
-}
-
-function runAction(context: SectionContext, label: string): void {
-  if (label === 'View on GitHub') {
-    const url = context.draft.status?.url;
-    if (url !== undefined) window.open(url, '_blank', 'noopener');
-    return;
-  }
-  if (label === 'Show my changes') return void context.draft.showChanges();
-  if (!hasAccess(context)) return;
-  if (label === 'Submit' || label === 'Send update') return context.startPreview(label === 'Submit' ? 'send' : 'update');
-  if (label === 'Copy review link') context.startRound();
-  else if (label === 'Save to GitHub') void context.draft.save();
-  else if (label === 'Start a new draft') void context.draft.startNew();
-  else if (label === 'Publish to GitHub') context.openDialog('publish');
-  else if (label === 'Rename draft') context.openDialog('send');
 }
 /** Wrap a node in the conflict context of the active draft. */
 function withConflicts(context: SectionContext, node: ReactNode): ReactNode {
@@ -258,7 +239,7 @@ function useRoundController(input: {
   return { round, notice, startRound, closeRound, showNotice: setNotice };
 }
 export function useDraftSection({
-  project, workspace, session, owners, pendingReview = 0, deps, manuscriptDir, reviewRoundCount = 0, upstreamAhead,
+  project, workspace, session, owners, pendingReview = 0, deps, manuscriptDir, reviewRoundCount = 0, upstreamAhead, onUpdateFromMain,
 }: UseDraftSectionInput): DraftSection {
   const draftDeps = project === null ? deps : withReviewFlush(project, workspace, session, deps);
   const tracker = (deps.useChangeTracker ?? useChangeTracker)({ project, workspace });
@@ -282,7 +263,7 @@ export function useDraftSection({
   const context: SectionContext | null = project === null ? null : {
     project, workspace, session, owners, draft, deps, preview: preview.mode, startPreview: preview.start,
     confirmPreview: preview.confirm, cancelPreview: preview.cancel, openDialog: setMode, openGate: setGate,
-    round, roundIndex, manuscript, startRound, closeRound, reportCopy, reportFailure,
+    round, roundIndex, manuscript, startRound, closeRound, reportCopy, reportFailure, onUpdateFromMain,
   };
   return {
     action: context === null ? null : withConflicts(context, actionNode(context)),

@@ -27,8 +27,18 @@ export interface FreshnessDeps {
 export interface DraftFreshnessProps {
   /** Active project, or null before one is selected. */
   project: ProjectRecord | null;
-  /** Signed-in BFF session, or null when signed out. */
-  session: BffSession | null;
+  /** Result of {@link useDraftFreshness}. */
+  state: DraftFreshnessState;
+}
+
+/** Result of {@link useDraftFreshness}. */
+export interface DraftFreshnessState {
+  /** Latest freshness, or null when unchecked/disabled. */
+  freshness: Freshness | null;
+  /** Apply upstream commits to the draft. */
+  update: () => Promise<UpdateDraftResult>;
+  /** True when the check applies (GitHub project with session). */
+  enabled: boolean;
 }
 
 /**
@@ -91,7 +101,24 @@ export function createFreshnessDeps(session: BffSession): FreshnessDeps {
  * @param props - Active project and session.
  * @returns The banner, or null when it cannot apply.
  */
-export function DraftFreshness({ project, session }: DraftFreshnessProps) {
+export function DraftFreshness({ project, state }: DraftFreshnessProps) {
+  const source = project?.source.kind === 'github' ? project.source : null;
+  if (source === null || !state.enabled) return null;
+  return createElement(FreshnessBanner, {
+    freshness: state.freshness,
+    defaultBranch: source.upstream.defaultBranch,
+    onUpdate: state.update,
+  });
+}
+
+/**
+ * Check upstream freshness of the active project once for the whole app.
+ *
+ * @param project - Active project.
+ * @param session - Signed-in session, or null.
+ * @returns Freshness, update callback and enabled flag.
+ */
+export function useDraftFreshness(project: ProjectRecord | null, session: BffSession | null): DraftFreshnessState {
   const source = project?.source.kind === 'github' ? project.source : null;
   const deps = useMemo(
     () => (session === null ? null : createFreshnessDeps(session)),
@@ -108,12 +135,7 @@ export function DraftFreshness({ project, session }: DraftFreshnessProps) {
     if (project === null || deps === null) return Promise.resolve({ kind: 'current' });
     return deps.update(project);
   }, [project, deps]);
-  if (source === null || deps === null) return null;
-  return createElement(FreshnessBanner, {
-    freshness,
-    defaultBranch: source.upstream.defaultBranch,
-    onUpdate,
-  });
+  return { freshness, update: onUpdate, enabled };
 }
 
 export default createFreshnessDeps;

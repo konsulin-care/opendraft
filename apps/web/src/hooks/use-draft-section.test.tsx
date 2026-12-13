@@ -84,8 +84,17 @@ describe('useDraftSection action and status', () => {
     render(<Section {...makeInput(LOCAL, localDeps())} />);
     expect(screen.getByRole('button', { name: 'Publish to GitHub' })).toBeInTheDocument();
   });
-});
-describe('useDraftSection change tracker', () => {
+  it('shows Update from main when upstream is ahead and nothing changed', async () => {
+    render(<Section {...makeInput(DRAFT, makeDeps({ useChangeTracker: () => tracker(false) }))} upstreamAhead />);
+    expect(await screen.findByRole('button', { name: 'Update from main' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit' })).not.toBeInTheDocument();
+  });
+  it('calls onUpdateFromMain once when the primary action is clicked', async () => {
+    const onUpdateFromMain = vi.fn();
+    render(<Section {...makeInput(DRAFT, makeDeps({ useChangeTracker: () => tracker(false) }))} upstreamAhead onUpdateFromMain={onUpdateFromMain} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Update from main' }));
+    expect(onUpdateFromMain).toHaveBeenCalledTimes(1);
+  });
   it('disables Submit when the tracker reports no changes since base', async () => {
     render(<Section {...makeInput(DRAFT, makeDeps({ useChangeTracker: () => tracker(false) }))} />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled());
@@ -117,8 +126,6 @@ describe('useDraftSection local preflight', () => {
     await waitFor(() => expect(deps.runPreflight).toHaveBeenCalled());
     expect(mockedPreflight).not.toHaveBeenCalled();
   });
-});
-describe('useDraftSection status', () => {
   it('carries the draft error in the status when an action fails', async () => {
     const deps = makeDeps({ save: vi.fn(async () => { throw new Error('Could not save'); }) });
     render(<Section {...makeInput(DRAFT, deps)} />);
@@ -203,7 +210,7 @@ describe('useDraftSection review link', () => {
     expect(screen.getByTestId('draft-notice')).toHaveTextContent(`Copied review link: ${url}`);
   });
 });
-describe('useDraftSection send dialog', () => {
+describe('useDraftSection send title', () => {
   it('submits the change text as the send title', async () => {
     const deps = makeDeps();
     render(<Section {...makeInput(DRAFT, deps)} />);
@@ -212,14 +219,10 @@ describe('useDraftSection send dialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Submit' });
     fireEvent.change(screen.getByLabelText('What did you change?'), { target: { value: 'Fix the abstract' } });
     const submit = within(dialog).getByRole('button', { name: 'Submit' });
-    await waitFor(() => expect(submit).toBeEnabled());
-    fireEvent.click(submit);
-    await waitFor(() =>
-      expect(deps.send).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ title: 'Fix the abstract' })),
-    );
+    await waitFor(() => expect(submit).toBeEnabled()); fireEvent.click(submit);
+    await waitFor(() => expect(deps.send).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ title: 'Fix the abstract' })));
   });
 });
-
 /** Browser storage matching the review draft storage of GitHub projects. */
 const browserStorage: DraftStorage = { async get(key) { return window.localStorage.getItem(key); },
   async set(key, value) { window.localStorage.setItem(key, value); }, async delete(key) { window.localStorage.removeItem(key); } };
@@ -260,8 +263,6 @@ describe('useDraftSection review flush on save', () => {
     await waitFor(() => expect(deps.save).toHaveBeenCalled());
     await expectSessions(workspace, FLUSH_DIRS);
   });
-});
-describe('useDraftSection review flush on send', () => {
   it('flushes every manuscript before Submit sends the draft', async () => {
     const workspace = await seededWorkspace(FLUSH_DIRS); const deps = makeDeps({
       send: vi.fn(async () => {
