@@ -3,10 +3,13 @@ import type { CallbackFsClient, FsClient } from 'isomorphic-git';
 import { seedRepo } from './seed.js';
 import type { RepoSpec, SeedResult } from './types.js';
 
-/** Filesystem subset used to inspect repository directories. */
+/** Filesystem subset used to inspect and copy repository directories. */
 interface StoreFs {
   readdir: (filepath: string) => Promise<string[]>;
   stat: (filepath: string) => Promise<unknown>;
+  readFile: (filepath: string) => Promise<Uint8Array | string>;
+  writeFile: (filepath: string, data: Uint8Array) => Promise<void>;
+  mkdir: (filepath: string) => Promise<void>;
 }
 
 /**
@@ -33,6 +36,24 @@ function toStoreFs(fs: FsClient): StoreFs {
           error ? reject(error) : resolve(stats),
         );
       }),
+    readFile: (filepath) =>
+      new Promise<Uint8Array | string>((resolve, reject) => {
+        callbackFs.readFile(filepath, (error: unknown, data: Uint8Array | string) =>
+          error ? reject(error) : resolve(data),
+        );
+      }),
+    writeFile: (filepath, data) =>
+      new Promise<void>((resolve, reject) => {
+        callbackFs.writeFile(filepath, data, (error: unknown) =>
+          error ? reject(error) : resolve(),
+        );
+      }),
+    mkdir: (filepath) =>
+      new Promise<void>((resolve, reject) => {
+        callbackFs.mkdir(filepath, (error: unknown) =>
+          error ? reject(error) : resolve(),
+        );
+      }),
   };
 }
 
@@ -48,6 +69,14 @@ export interface GitstubRepoRef {
 export interface GitstubCreateResult extends GitstubRepoRef, SeedResult {
   /** Bare git directory of the created repository. */
   gitdir: string;
+}
+
+/** Result of forking a repository in the store. */
+export interface GitstubForkResult extends GitstubRepoRef {
+  /** Bare git directory of the fork. */
+  gitdir: string;
+  /** Branch HEAD of the fork points at. */
+  defaultBranch: string;
 }
 
 /**
@@ -153,5 +182,76 @@ export class GitstubStore {
     const gitdir = this.gitdirFor(owner, repo);
     await git.init({ fs: this.fs, gitdir, bare: true, defaultBranch });
     return gitdir;
+  }
+
+  /**
+   * Resolve the head oid of a branch, or null when it does not exist.
+   * @param owner - Repository owner.
+   * @param repo - Repository name without `.git`.
+   * @param branch - Branch name without the `refs/heads/` prefix.
+   * @returns Commit oid the branch points at, or null.
+   */
+  async branchSha(owner: string, repo: string, branch: string): Promise<string | null> {
+    if (!(await this.has(owner, repo))) return null;
+    try {
+      return await git.resolveRef({
+        fs: this.fs,
+        gitdir: this.gitdirFor(owner, repo),
+        ref: `refs/heads/${branch}`,
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Copy a bare repository to another owner, preserving every object and ref.
+   *
+   * @param sourceOwner - Owner of the repository to copy.
+   * @param sourceRepo - Repository name without `.git`.
+   * @param targetOwner - Owner of the fork.
+   * @param targetRepo - Fork name, defaults to the source name.
+   * @returns The fork location and default branch, or null when the source is
+   *          missing.
+   */
+  async fork(
+    sourceOwner: string,
+    sourceRepo: string,
+    targetOwner: string,
+    targetRepo: string = sourceRepo,
+  ): Promise<GitstubForkResult | null> {
+    if (!(await this.has(sourceOwner, sourceRepo))) return null;
+
+    const gitdir = this.gitdirFor(targetOwner, targetRepo);
+    if (!(await this.has(targetOwner, targetRepo))) {
+      await this.copyDirectory(this.gitdirFor(sourceOwner, sourceRepo), gitdir);
+    }
+
+    const defaultBranch = (await git.currentBranch({ fs: this.fs, gitdir })) ?? 'main';
+    return { owner: targetOwner, repo: targetRepo, gitdir, defaultBranch };
+  }
+
+  /**
+   * Recursively copy a repository directory tree.
+   * @param source - Directory to read.
+   * @param target - Directory to write.
+   */
+  private async copyDirectory(source: string, target: string): Promise<void> {
+    await this.storeFs.mkdir(target);
+    const entries = await this.storeFs.readdir(source);
+    for (const entry of entries) {
+      const from = `${source}/${entry}`;
+      const to = `${target}/${entry}`;
+      const stats = (await this.storeFs.stat(from)) as { isDirectory?: () => boolean };
+      if (stats.isDirectory?.()) {
+        await this.copyDirectory(from, to);
+        continue;
+      }
+      const data = await this.storeFs.readFile(from);
+      await this.storeFs.writeFile(
+        to,
+        typeof data === 'string' ? new TextEncoder().encode(data) : data,
+      );
+    }
   }
 }
