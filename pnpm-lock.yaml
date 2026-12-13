@@ -425,7 +425,7 @@ importers:
         version: link:../workspace
       isomorphic-git:
         specifier: ^1.44.6
-        version: 1.45.6
+        version: 1.45.7
     devDependencies:
       fake-indexeddb:
         specifier: ^6.2.6
@@ -3383,8 +3383,8 @@ packages:
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
 
-  isomorphic-git@1.45.6:
-    resolution: {integrity: sha512-yBXQhYinG0BQ04KuGl4wTQ6fZKjFQ4prVmpHJeIXyfZlTl1Y3KMjqFyMOuxnmSGak0/OCWXRZi4P0OyGQPCQ5Q==}
+  isomorphic-git@1.45.7:
+    resolution: {integrity: sha512-T8wSZn4UlwWpzpJ5u+MPBoIII954toldZnaFhh/qiUWdaEFCgt5KrgV7orqQ9pKDX6jGcvghS/a+8Ig921DAtw==}
     engines: {node: '>=14.17'}
     hasBin: true
 
@@ -8135,7 +8135,7 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isomorphic-git@1.45.6:
+  isomorphic-git@1.45.7:
     dependencies:
       async-lock: 1.5.0
       clean-git-ref: 2.0.1
