@@ -121,6 +121,20 @@ export type {
   GitstubCreateResult,
   GitstubRepoRef,
 } from './gitstub/store.js';
+export { buildInfoRefsAdvertisement } from './gitstub/info-refs.js';
+export type {
+  GitService,
+  InfoRefsAdvertisement,
+  InfoRefsOptions,
+} from './gitstub/info-refs.js';
+export { handleUploadPack } from './gitstub/upload-pack.js';
+export type {
+  UploadPackOptions,
+  UploadPackResult,
+} from './gitstub/upload-pack.js';
+export { handleGitRequest } from './gitstub/handler.js';
+export type { GitRequest, GitResponse } from './gitstub/handler.js';
+export { createGitstubHttp } from './gitstub/http-client.js';
 export type {
   CommitAuthorSpec,
   CommitSpec,
