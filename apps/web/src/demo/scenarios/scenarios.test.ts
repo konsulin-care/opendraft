@@ -6,7 +6,9 @@
  * repositories with the manuscript files on their default branch heads.
  */
 
+import { webcrypto } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { mergeTree } from '@opendraft/manuscript';
 import { MemoryFS } from '@opendraft/git';
 import { loadPublicSnapshot } from '../../reader/github-public';
 import { createGitstub } from '../../gitstub';
@@ -15,8 +17,20 @@ import { READER_SCENARIOS } from './reader';
 import { seedScenario } from './seed-scenario';
 import type { Scenario } from './types';
 
+if (!globalThis.crypto?.subtle) {
+  Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
+}
+
 /** Reader scenario ids the registry has to list. */
 const READER_IDS = ['reader-public', 'reader-compare', 'reader-tag'];
+
+/** Suggestion scenario ids and the persona each one acts as. */
+const SUGGEST_PERSONAS: Record<string, string> = {
+  'contributor-submit': 'demo-contributor',
+  'outsider-fork': 'demo-outsider',
+  'revision-needed': 'demo-contributor',
+  'update-conflict': 'demo-contributor',
+};
 
 /** Owner of every scenario repository. */
 const OWNER = 'demo-lab';
@@ -70,14 +84,47 @@ async function readHeadFiles(
   repository: string,
 ): Promise<Map<string, string>> {
   const spec = scenario.repos[repository];
+  return readRefFiles(gitstub, repository, spec.defaultBranch);
+}
+
+/**
+ * Read every file of one ref through the real public reader client.
+ * @param gitstub - Gitstub holding the repositories.
+ * @param repository - `owner/repo` key.
+ * @param ref - Branch, tag or commit sha to read.
+ * @returns Decoded files of the ref head.
+ */
+async function readRefFiles(
+  gitstub: ReturnType<typeof createGitstub>,
+  repository: string,
+  ref: string,
+): Promise<Map<string, string>> {
   const [owner, repo] = repository.split('/');
   const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await gitstub.handle(new Request(String(input), init));
     if (response === null) throw new Error(`unhandled gitstub request: ${String(input)}`);
     return response;
   }) as typeof fetch;
-  const snapshot = await loadPublicSnapshot(owner, repo, spec.defaultBranch, fetchFn);
-  return snapshot.files;
+  const snapshot = await loadPublicSnapshot(owner, repo, ref, fetchFn);
+  const files = new Map(snapshot.files);
+  for (const entry of snapshot.tree ?? []) {
+    if (files.has(entry.path) || !snapshot.fetchBlob) continue;
+    files.set(entry.path, await snapshot.fetchBlob(entry.path, entry.sha));
+  }
+  return files;
+}
+
+/**
+ * Collect every conflict segment of a merge result.
+ * @param merged - Three-way merge result.
+ * @returns Conflict segments across all merged files.
+ */
+function collectConflicts(
+  merged: Awaited<ReturnType<typeof mergeTree>>,
+): Array<{ kind: string; hunk: { path: string } }> {
+  return merged.files.flatMap((file) =>
+    file.segments.filter((segment) => segment.kind === 'conflict'),
+  );
 }
 
 describe('SCENARIOS', () => {
@@ -85,6 +132,14 @@ describe('SCENARIOS', () => {
     const ids = SCENARIOS.map((scenario) => scenario.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of READER_IDS) expect(ids).toContain(id);
+  });
+
+  it('lists the suggestion scenarios with their personas', () => {
+    const ids = SCENARIOS.map((scenario) => scenario.id);
+    for (const [id, persona] of Object.entries(SUGGEST_PERSONAS)) {
+      expect(ids).toContain(id);
+      expect(getScenario(id)?.persona).toBe(persona);
+    }
   });
 
   it('declares a persona, a start path and at least one repository per scenario', () => {
@@ -128,6 +183,24 @@ describe('seedScenario', () => {
 });
 
 describe('seedScenario pull requests', () => {
+  it('seeds the revision-needed pull with a changes-requested review', async () => {
+    const scenario = getScenario('revision-needed') as Scenario;
+    const gitstub = makeGitstub();
+
+    await seedScenario(gitstub, scenario);
+
+    const pull = scenario.pulls?.[0];
+    expect(pull?.state).toBe('open');
+    expect((pull as { reviewState?: string } | undefined)?.reviewState).toBe(
+      'changes_requested',
+    );
+
+    const state = await gitstub.state.load();
+    expect(state.pulls).toHaveLength(1);
+  });
+});
+
+describe('seedScenario pull numbering', () => {
   it('derives the next pull number from the declared pull requests', async () => {
     const scenario: Scenario = {
       id: 'seed-state',
@@ -161,5 +234,34 @@ describe('seedScenario pull requests', () => {
     expect(state.pulls).toHaveLength(1);
     expect(state.nextPull).toBe(5);
     expect(state.flags).toEqual({ mergeable: false });
+  });
+});
+
+describe('update-conflict seeding', () => {
+  it('creates a default and suggestion branch that conflict on the same block', async () => {
+    const scenario = getScenario('update-conflict') as Scenario;
+    const repository = Object.keys(scenario.repos)[0];
+    const spec = scenario.repos[repository];
+    const gitstub = makeGitstub();
+
+    await seedScenario(gitstub, scenario);
+
+    const branchNames = (await gitstub.repos.listBranches(OWNER, REPO)).map(
+      (branch) => branch.name,
+    );
+    expect(branchNames).toContain(spec.defaultBranch);
+    expect(branchNames).toContain('suggestion');
+
+    const base = await readRefFiles(gitstub, repository, 'base');
+    const remote = await readRefFiles(gitstub, repository, spec.defaultBranch);
+    const local = await readRefFiles(gitstub, repository, 'suggestion');
+    const merged = await mergeTree({ base, remote, local });
+    const conflicts = collectConflicts(merged);
+
+    expect(conflicts.length).toBeGreaterThan(0);
+    expect(conflicts[0]).toMatchObject({
+      kind: 'conflict',
+      hunk: { path: 'manuscripts/paper/blocks/001-introduction.qmd' },
+    });
   });
 });

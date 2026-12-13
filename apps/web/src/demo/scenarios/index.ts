@@ -7,10 +7,11 @@
  */
 
 import { READER_SCENARIOS } from './reader';
+import { SUGGEST_SCENARIOS } from './suggest';
 import type { Scenario } from './types';
 
 /** Every shipped scenario, in list order. */
-export const SCENARIOS: Scenario[] = [...READER_SCENARIOS];
+export const SCENARIOS: Scenario[] = [...READER_SCENARIOS, ...SUGGEST_SCENARIOS];
 
 /**
  * Look a scenario up by its URL id.
