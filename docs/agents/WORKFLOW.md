@@ -57,6 +57,31 @@ Runs before push to remote. Checks:
 - Go vulnerability scanning (govulncheck)
 - Complexity analysis (TS and Go, cyclomatic ≤ 15)
 
+## Showcase Builds
+
+The web build carries two showcases: the Storybook catalog at `/@storybook` and
+the in-browser demo at `/@demo`. Both are controlled by `VITE_SHOWCASE`, which
+defaults to **on**.
+
+```bash
+mise run build-storybook                 # static catalog -> apps/web/dist/@storybook
+VITE_SHOWCASE=off mise run build         # self-host build without showcases
+```
+
+The root `Dockerfile` defaults `ARG VITE_SHOWCASE=on` and runs
+`build-storybook` unless the flag is `off`. With `off`, `/@demo` renders a
+not-found notice and no Storybook is built.
+
+See [ADR-029](../ADR/029-showcase-storybook-and-demo.md).
+
+### Future Playwright Triggers
+
+Playwright is deferred. When added, the triggers are fixed by ADR-029:
+
+- Storybook visual snapshots on PRs touching `apps/web` or web-facing packages.
+- Full-flow e2e weekly, on `workflow_dispatch`, and on PRs labelled `e2e`.
+- Baselines generated in the official Playwright Docker image.
+
 ### Bypassing Hooks
 
 Use `--no-verify` to skip hooks. Bypassed hooks still run in CI.
