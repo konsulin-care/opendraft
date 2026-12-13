@@ -151,7 +151,7 @@ describe('ReaderPage review proposal', () => {
     expect(view).toHaveAttribute('data-review-base', HEAD_SHA);
     expect(loadDefaultBranchSessions).toHaveBeenCalledWith('konsulin-care', 'citizen-science');
     await waitFor(() => {
-      expect(mode.result.current.diffBase?.get('blocks/intro.qmd')).toBe('# Introduction\nBase text.\n');
+      expect(mode.result.current.diffBase?.get('manuscripts/demo/blocks/intro.qmd')).toBe('# Introduction\nBase text.\n');
     });
     expect(loadRepo).toHaveBeenCalledWith({ ...ROUTE, pull: 7, ref: BASE_SHA }, expect.any(Function), { fresh: false });
     const workspace = (captured.view as { workspace: { readFile: (path: string) => Promise<string | null> } }).workspace;

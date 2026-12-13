@@ -68,30 +68,27 @@ export async function loadProposalContext(
 /**
  * Read a base snapshot's manuscript block files as diff-base entries.
  *
- * Keys are manuscript-relative (`blocks/<file>`) because the block editor
- * resolves its diff text by that key. When a manuscript is requested only
- * that manuscript is read; without one every manuscript is read so navigating
- * between manuscripts still finds a base text.
+ * Keys are full repo paths (`<manuscript>/blocks/<file>`) so block names
+ * shared across manuscripts do not collide. Every manuscript is read so
+ * navigating between manuscripts still finds a base text.
  *
  * @param repo - Repository snapshot pinned to the proposal merge base.
  * @param requestedId - Manuscript id from the reader route, when present.
- * @returns Base file contents keyed by manuscript-relative block path.
+ * @returns Base file contents keyed by full repo path.
  */
 export async function proposalDiffBase(
   repo: LoadedRepo,
   requestedId: string | undefined,
 ): Promise<Map<string, string>> {
-  const requested = requestedId === undefined
-    ? []
-    : repo.manuscripts.filter((manuscript) => manuscript.id === requestedId);
-  const manuscripts = requested.length > 0 ? requested : repo.manuscripts;
+  void requestedId;
+  const manuscripts = repo.manuscripts;
   const files = new Map<string, string>();
   for (const manuscript of manuscripts) {
     const dir = `${manuscript.path}/blocks`;
     const names = await repo.workspace.listFiles(dir);
     for (const name of names) {
       const content = await repo.workspace.readFile(`${dir}/${name}`);
-      if (content !== null) files.set(`blocks/${name}`, content);
+      if (content !== null) files.set(`${dir}/${name}`, content);
     }
   }
   return files;
