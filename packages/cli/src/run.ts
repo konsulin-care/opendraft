@@ -4,6 +4,7 @@ import { manuscriptCommand } from './commands/manuscript.js';
 import { protocolUpgradeCommand } from './commands/protocol-upgrade.js';
 import { rdfCommand } from './commands/rdf.js';
 import { validateCommand } from './commands/validate.js';
+import { commandUsage } from './args.js';
 
 const USAGE = [
   'usage: opendraft <command> [arguments]',
@@ -20,8 +21,10 @@ const USAGE = [
  * Run the OpenDraft CLI asynchronously with the given arguments.
  *
  * Awaits each handler, so all writes are settled and the exit code
- * reflects the finished operation. Never touches `process.argv`, never
- * calls `process.exit`, and never mutates process state.
+ * reflects the finished operation. `--help` is intercepted here, before
+ * any per-command parser, so each command prints its own usage and the
+ * commands keep their strict flag handling. Never touches `process.argv`,
+ * never calls `process.exit`, and never mutates process state.
  *
  * @param args - CLI arguments, excluding the node executable and script.
  * @returns Promise of the exit code: 0 on success, 1 on validation
@@ -31,6 +34,10 @@ export async function runCommand(args: string[]): Promise<number> {
   const [command, ...rest] = args;
   if (command === '--help') {
     console.log(USAGE);
+    return 0;
+  }
+  if (command !== undefined && rest.includes('--help')) {
+    console.log(commandUsage(command) ?? USAGE);
     return 0;
   }
   if (command === 'validate') return await validateCommand(rest);
