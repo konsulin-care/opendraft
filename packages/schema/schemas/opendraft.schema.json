@@ -66,6 +66,56 @@
         "required": ["id", "path"],
         "additionalProperties": true
       }
+    },
+    "policy": {
+      "type": "object",
+      "description": "Validation policy applied before the validate command computes its exit code. Ignored codes are removed from the report; maxWarnings turns an excess of remaining warnings into one policy error.",
+      "properties": {
+        "ignore": {
+          "type": "array",
+          "description": "Stable validation codes the project allowlists, e.g. [\"OD306\"] to ignore orphan draft blocks.",
+          "items": {
+            "type": "string",
+            "enum": [
+              "OD101",
+              "OD102",
+              "OD103",
+              "OD104",
+              "OD201",
+              "OD202",
+              "OD203",
+              "OD204",
+              "OD205",
+              "OD206",
+              "OD207",
+              "OD301",
+              "OD302",
+              "OD303",
+              "OD304",
+              "OD305",
+              "OD306",
+              "OD307",
+              "OD308",
+              "OD309",
+              "OD310",
+              "OD311",
+              "OD401",
+              "OD402",
+              "OD403",
+              "OD501",
+              "OD502",
+              "OD503",
+              "OD504"
+            ]
+          }
+        },
+        "maxWarnings": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Maximum number of warnings allowed before validate exits 1 with a policy error."
+        }
+      },
+      "additionalProperties": true
     }
   },
   "required": ["protocol", "manuscripts"],
