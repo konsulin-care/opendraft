@@ -1,0 +1,185 @@
+/**
+ * Styles for the in-browser demo surfaces (`/@demo`).
+ *
+ * Monochrome only: the demo index, its action links, the sticky demo bar and
+ * the two notices reuse the palette declared in `index.css`, so nothing here
+ * introduces a new color.
+ */
+
+.demo-index {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 48px 20px 64px;
+}
+
+.demo-index h1 {
+  margin: 0 0 12px;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--color-black);
+}
+
+.demo-index > p {
+  margin: 0;
+  max-width: 62ch;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--color-muted);
+}
+
+.demo-index-list {
+  display: grid;
+  gap: 16px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demo-index-entry {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  padding: 18px 20px;
+  background: var(--color-white);
+  border: 1px solid var(--color-secondary);
+  border-radius: 10px;
+}
+
+.demo-index-entry h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--color-black);
+}
+
+.demo-index-entry p {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--color-muted);
+}
+
+.demo-index-persona {
+  font-size: 0.8125rem;
+  font-family: ui-monospace, "SFMono-Regular", "Menlo", monospace;
+  color: var(--color-outline);
+}
+
+.demo-action {
+  display: inline-block;
+  margin-top: 8px;
+  margin-right: 8px;
+  padding: 6px 16px;
+  background: var(--color-black);
+  color: var(--color-white);
+  border: 1px solid var(--color-black);
+  border-radius: 6px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: none;
+  transition: background-color 120ms ease-out;
+}
+
+.demo-action:hover {
+  background: var(--color-inverse);
+}
+
+.demo-action:focus-visible {
+  outline: 2px solid var(--color-outline);
+  outline-offset: 2px;
+}
+
+.demo-banner {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--color-inverse);
+  color: var(--color-white);
+  border-bottom: 1px solid var(--color-black);
+  font-size: 0.8125rem;
+}
+
+.demo-banner-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.demo-banner-persona {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-secondary);
+}
+
+.demo-banner-persona select {
+  padding: 2px 6px;
+  background: var(--color-black);
+  color: var(--color-white);
+  border: 1px solid var(--color-muted);
+  border-radius: 4px;
+  font-size: 0.8125rem;
+}
+
+.demo-banner-restart,
+.demo-banner-exit {
+  padding: 2px 10px;
+  color: var(--color-white);
+  border: 1px solid var(--color-muted);
+  border-radius: 4px;
+  text-decoration: none;
+}
+
+.demo-banner-restart:hover,
+.demo-banner-exit:hover {
+  background: var(--color-black);
+}
+
+.demo-not-found,
+.demo-boot-failed,
+.showcase-disabled {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 64px 20px;
+  text-align: center;
+}
+
+.demo-not-found h1,
+.demo-boot-failed h1,
+.showcase-disabled h1 {
+  margin: 0 0 12px;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--color-black);
+}
+
+.demo-not-found p,
+.demo-boot-failed p,
+.showcase-disabled p {
+  margin: 0 0 20px;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--color-muted);
+}
+
+.demo-not-found a,
+.demo-boot-failed a {
+  color: var(--color-black);
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.demo-boot-failed h1 {
+  color: var(--color-error);
+}

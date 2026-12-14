@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import Root from './Root.js';
 import { ReloadPrompt } from './pwa/ReloadPrompt.js';
 import './index.css';
+import './demo/demo.css';
 import { installScrollbarAutoHide } from './scrollbar-auto-hide.js';
 
 installScrollbarAutoHide();
