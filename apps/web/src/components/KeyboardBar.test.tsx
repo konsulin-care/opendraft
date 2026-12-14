@@ -1,17 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import type { Editor } from '@milkdown/kit/core';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { KeyboardBar } from './KeyboardBar';
 import { EditorToolbars } from './EditorToolbars';
-import { getActiveBlockEditor } from '../caret-mode-switch';
+import { getActiveEditorView } from '../caret-mode-switch';
 import { triggerComment } from '../review/comment-command';
 import { INACTIVE_STATE } from '../editor-commands/types';
 import { setEditorMode, useEditorMode } from '../review/editor-mode';
 import type { ActiveState, EditorCommands } from '../editor-commands/types';
 
-vi.mock('../caret-mode-switch', () => ({ getActiveBlockEditor: vi.fn() }));
+vi.mock('../caret-mode-switch', () => ({ getActiveEditorView: vi.fn() }));
 vi.mock('../review/comment-command', () => ({ triggerComment: vi.fn() }));
 
 /**
@@ -151,17 +150,22 @@ describe('KeyboardBar command wiring', () => {
 
   it('triggers the comment command for the active block editor', () => {
     const view = {} as EditorView;
-    const action = vi.fn((callback: (ctx: { get: () => EditorView }) => void) => {
-      callback({ get: () => view });
-    });
-    vi.mocked(getActiveBlockEditor).mockReturnValue({ action } as unknown as Editor);
+    vi.mocked(getActiveEditorView).mockReturnValue(view);
 
     render(<KeyboardBar commands={fakeCommands()} open bottomOffset={0} />);
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
 
-    expect(getActiveBlockEditor).toHaveBeenCalledTimes(1);
-    expect(action).toHaveBeenCalledTimes(1);
+    expect(getActiveEditorView).toHaveBeenCalledTimes(1);
     expect(triggerComment).toHaveBeenCalledWith(view);
+  });
+
+  it('does nothing on Comment while no block editor is registered', () => {
+    vi.mocked(getActiveEditorView).mockReturnValue(undefined);
+
+    render(<KeyboardBar commands={fakeCommands()} open bottomOffset={0} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+
+    expect(triggerComment).not.toHaveBeenCalled();
   });
 });
 
