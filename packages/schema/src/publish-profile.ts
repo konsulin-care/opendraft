@@ -148,7 +148,7 @@ function parseIssues(parseErrors: Partial<Record<PublishFileKey, string>>): Publ
   return issues;
 }
 
-/** Issues for missing title (commit), license and abstract (warnings), skipping failed files. */
+/** Issues for missing title (commit), missing abstract (publish) and missing license (warning), skipping failed files. */
 function documentIssues(
   frontmatter: unknown,
   abstract: unknown,
@@ -164,7 +164,7 @@ function documentIssues(
     }
   }
   if (!errors.abstract && (!isRecord(abstract) || !text(abstract.abstract))) {
-    issues.push(issue('OD205', 'warning', 'abstract', 'missing abstract'));
+    issues.push(issue('OD205', 'publish', 'abstract', 'missing abstract'));
   }
   return issues;
 }
@@ -244,8 +244,8 @@ function identityIssues(input: PublishReadinessInput): PublishIssue[] {
  * Classifies issues per the publish profile table: commit-blocking (YAML parse
  * errors, missing title, broken refs, duplicate ids, invalid ORCID/email/ROR
  * format, integrity errors), publish-blocking (no authors, person author
- * without affiliation, repository mismatch) and warnings (missing license,
- * missing abstract, no corresponding person with email). Missing
+ * without affiliation, repository mismatch, missing abstract) and warnings
+ * (missing license, no corresponding person with email). Missing
  * keywords, roles, funding, subject or ORCID are never reported; groups and
  * their members are exempt from the affiliation rule. Issues are ordered
  * commit, then publish, then warning, each with a dotted field path.
@@ -262,7 +262,7 @@ export function checkPublishReadiness(input: PublishReadinessInput): PublishIssu
   commit.push(...parseIssues(parseErrors));
 
   for (const found of documentIssues(input.frontmatter, input.abstract, parseErrors)) {
-    (found.level === 'commit' ? commit : warning).push(found);
+    (found.level === 'commit' ? commit : found.level === 'publish' ? publish : warning).push(found);
   }
   if (!parseErrors.author) {
     const data = isRecord(input.author) ? input.author : null;

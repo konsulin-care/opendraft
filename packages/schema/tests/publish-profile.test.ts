@@ -265,9 +265,9 @@ describe('checkPublishReadiness — publish: repository, warnings', () => {
     expect(issues).toContainEqual({ code: 'OD205', level: 'warning', path: 'license', message: 'missing license' });
   });
 
-  it("reports missing abstract as level 'warning' at path 'abstract'", () => {
+  it("reports missing abstract as level 'publish' at path 'abstract'", () => {
     const issues = checkPublishReadiness(base({ abstract: {} }));
-    expect(issues).toContainEqual({ code: 'OD205', level: 'warning', path: 'abstract', message: 'missing abstract' });
+    expect(issues).toContainEqual({ code: 'OD205', level: 'publish', path: 'abstract', message: 'missing abstract' });
   });
 
   it('lists commit issues before publish issues and warnings', () => {
@@ -278,6 +278,6 @@ describe('checkPublishReadiness — publish: repository, warnings', () => {
         currentRepositoryUrl: 'https://github.com/other/fork',
       }),
     );
-    expect(issues.map((i) => i.level)).toEqual(['commit', 'publish', 'warning', 'warning']);
+    expect(issues.map((i) => i.level)).toEqual(['commit', 'publish', 'publish', 'warning']);
   });
 });
