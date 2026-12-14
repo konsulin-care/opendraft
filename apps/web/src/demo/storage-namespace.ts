@@ -191,6 +191,24 @@ function createNamespacedFactory(raw: IDBFactory, prefix: string): WrappedFactor
 }
 
 /**
+ * Replace a window's indexedDB factory behind a namespaced wrapper.
+ *
+ * `indexedDB` is a WebIDL readonly attribute, so the browser exposes it as a
+ * getter-only accessor on the prototype: module code runs strict, so a plain
+ * assignment throws. Defining an own property shadows the accessor instead.
+ * @param win - Window to patch in place.
+ * @param factory - Namespaced factory to expose.
+ */
+function defineIndexedDb(win: StorageNamespaceWindow, factory: IDBFactory): void {
+  Object.defineProperty(win, 'indexedDB', {
+    value: factory,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
+/**
  * Isolate a window's storage under one demo namespace.
  *
  * Wraps `indexedDB.open` / `indexedDB.deleteDatabase` so every database name is
@@ -203,7 +221,8 @@ function createNamespacedFactory(raw: IDBFactory, prefix: string): WrappedFactor
 export function installStorageNamespace(prefix: string, win: StorageNamespaceWindow): void {
   const factory = win.indexedDB as WrappedFactory;
   if (factory?.[FACTORY_PREFIX] !== prefix) {
-    win.indexedDB = createNamespacedFactory(factory?.[RAW_FACTORY] ?? win.indexedDB, prefix);
+    const namespaced = createNamespacedFactory(factory?.[RAW_FACTORY] ?? win.indexedDB, prefix);
+    defineIndexedDb(win, namespaced);
   }
 
   const storage = win.localStorage as WrappedStorage;

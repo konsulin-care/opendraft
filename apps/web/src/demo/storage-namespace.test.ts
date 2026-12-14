@@ -16,6 +16,24 @@ function makeWindow(factory: IDBFactory = new IDBFactory()): StorageNamespaceWin
   return { indexedDB: factory, localStorage: window.localStorage };
 }
 
+/**
+ * Build a window stub shaped like a real browser: `indexedDB` is a getter-only
+ * accessor on the prototype, so a strict-mode assignment to it throws. Module
+ * code runs strict, which is why a plain stub never caught the bug.
+ * @param raw - Untouched factory the accessor returns.
+ * @returns Window stub whose `indexedDB` cannot be assigned.
+ */
+function makeBrowserShapedWindow(raw: IDBFactory): StorageNamespaceWindow {
+  const prototype = {
+    get indexedDB(): IDBFactory {
+      return raw;
+    },
+  };
+  const win = Object.create(prototype) as StorageNamespaceWindow;
+  win.localStorage = window.localStorage;
+  return win;
+}
+
 /** Wait for an open/delete request to settle. */
 function settle<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -83,6 +101,29 @@ describe('installStorageNamespace indexedDB', () => {
 
     const names = (await win.indexedDB.databases()).map((database) => database.name);
     expect(names.sort()).toEqual(['one', 'two']);
+  });
+});
+
+describe('installStorageNamespace browser-shaped window', () => {
+  it('replaces a getter-only indexedDB accessor without throwing', () => {
+    const raw = new IDBFactory();
+    const win = makeBrowserShapedWindow(raw);
+
+    expect(() => installStorageNamespace(PREFIX, win)).not.toThrow();
+  });
+
+  it('prefixes open and deleteDatabase through the replaced accessor', async () => {
+    const raw = new IDBFactory();
+    const win = makeBrowserShapedWindow(raw);
+    installStorageNamespace(PREFIX, win);
+
+    const opened = await settle(win.indexedDB.open('drafts'));
+    opened.close();
+    expect(await rawDatabaseNames(raw)).toContain(`${PREFIX}drafts`);
+    expect(await rawDatabaseNames(raw)).not.toContain('drafts');
+
+    await settle(win.indexedDB.deleteDatabase('drafts'));
+    expect(await rawDatabaseNames(raw)).not.toContain(`${PREFIX}drafts`);
   });
 });
 
