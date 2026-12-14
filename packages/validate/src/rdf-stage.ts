@@ -61,16 +61,23 @@ export async function validateRdfStage(
 ): Promise<Finding[]> {
   const out: Finding[] = [];
   for (const { id, path } of await entries(ws)) {
-    const hasErrors = manuscriptFindings.some(
-      (f) => f.level === 'error' && (f.location === path || f.location.startsWith(`${path}/`)),
+    const metadataErrors = manuscriptFindings.filter(
+      (f) =>
+        f.level === 'error' &&
+        f.stage === 'metadata' &&
+        (f.location === path || f.location.startsWith(`${path}/`)),
     );
-    if (hasErrors) {
-      out.push(skipFinding(path, 'manuscript has metadata errors'));
+    if (metadataErrors.length > 0) {
+      out.push(skipFinding(path, metadataSkipReason(metadataErrors.length)));
       continue;
     }
     out.push(...(await validateOne(ws, id, path, options)));
   }
   return out;
+}
+
+function metadataSkipReason(count: number): string {
+  return `metadata stage has ${count} blocking ${count === 1 ? 'finding' : 'findings'}`;
 }
 
 function skipFinding(path: string, reason: string): Finding {

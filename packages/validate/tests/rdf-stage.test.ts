@@ -48,9 +48,18 @@ describe('rdf stage', () => {
     expect(by('I msg')).toBe('info');
   });
 
-  it('skips with a warning when the manuscript has metadata errors', async () => {
+  it('keeps validating RDF when only assembly errors are present', async () => {
+    const f = await run(PIN, {
+      'manuscripts/demo/article.qmd': '{{< include blocks/_missing.qmd >}}\n',
+    });
+    expect(f.some((x) => x.message === 'V msg')).toBe(true);
+    expect(f.some((x) => x.message.startsWith('RDF skipped:'))).toBe(false);
+  });
+
+  it('skips with a warning naming metadata and the blocking finding count', async () => {
     const f = await run(PIN, { 'manuscripts/demo/_author.yml': ': : bad: [' });
-    expect(f.some((x) => x.level === 'warning' && x.message.startsWith('RDF skipped:'))).toBe(true);
+    const skip = f.find((x) => x.level === 'warning' && x.message.startsWith('RDF skipped:'));
+    expect(skip?.message).toMatch(/metadata stage has \d+ blocking/);
     expect(f.some((x) => x.message === 'V msg')).toBe(false);
   });
 
