@@ -53,6 +53,46 @@ const CORE_LEZER = new Set([
  */
 const EDITOR_SHARED = new Set(['crelt', 'w3c-keyname', 'style-mod']);
 
+/**
+ * Small helpers the unified/remark/micromark pipeline is stitched together
+ * from. They match no editor stack, so left to Rollup they were hoisted into
+ * whichever milkdown chunk imported them first.
+ */
+const MARKDOWN_HELPERS = new Set([
+  'unified',
+  'bail',
+  'trough',
+  'devlop',
+  'ccount',
+  'is-plain-obj',
+  'longest-streak',
+  'markdown-table',
+  'zwitch',
+  'escape-string-regexp',
+  'character-entities',
+  'decode-named-character-reference',
+]);
+
+/**
+ * Packages of the markdown-processing stack (unified, remark, micromark).
+ * Eager app code parses metadata with them, so they must not ride inside an
+ * editor vendor chunk: that would pull milkdown and CodeMirror onto the
+ * editor route's first paint.
+ *
+ * @param pkg - Bare package name.
+ * @returns True for the markdown stack.
+ */
+function isMarkdownStack(pkg: string): boolean {
+  if (MARKDOWN_HELPERS.has(pkg)) return true;
+  return (
+    pkg.startsWith('remark-') ||
+    pkg.startsWith('micromark') ||
+    pkg.startsWith('mdast-util') ||
+    pkg.startsWith('unist-util') ||
+    pkg.startsWith('vfile')
+  );
+}
+
 const VENDOR_REACT = new Set(['react', 'react-dom', 'scheduler']);
 
 /**
@@ -87,6 +127,8 @@ export function vendorChunk(id: string): string | undefined {
   if (VENDOR_REACT.has(pkg)) return 'vendor-react';
 
   if (EDITOR_SHARED.has(pkg)) return 'vendor-editor-shared';
+
+  if (isMarkdownStack(pkg)) return 'vendor-markdown';
 
   if (pkg === '@milkdown/crepe') return 'vendor-milkdown-crepe';
 

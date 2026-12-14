@@ -64,6 +64,51 @@ describe('vendorChunk editor stacks', () => {
   });
 });
 
+describe('vendorChunk markdown stack', () => {
+  const packages = [
+    'remark-parse',
+    'remark-math',
+    'remark-stringify',
+    'remark-gfm',
+    'remark-inline-links',
+    'unified',
+    'micromark',
+    'micromark-util-character',
+    'micromark-extension-math',
+    'mdast-util-from-markdown',
+    'mdast-util-math',
+    'unist-util-visit',
+    'vfile',
+    'vfile-message',
+  ];
+
+  it('maps remark, unified, micromark, mdast-util, unist-util and vfile to vendor-markdown', () => {
+    for (const pkg of packages) {
+      expect(vendorChunk(`${nm}/${pkg}/index.js`)).toBe('vendor-markdown');
+    }
+  });
+
+  it('maps the small markdown helpers to vendor-markdown while milkdown keeps its chunk', () => {
+    const helpers = [
+      'bail',
+      'trough',
+      'devlop',
+      'ccount',
+      'is-plain-obj',
+      'longest-streak',
+      'markdown-table',
+      'zwitch',
+      'escape-string-regexp',
+      'character-entities',
+      'decode-named-character-reference',
+    ];
+    for (const pkg of helpers) {
+      expect(vendorChunk(`${nm}/${pkg}/index.js`)).toBe('vendor-markdown');
+    }
+    expect(vendorChunk(`${nm}/@milkdown/kit/index.js`)).toBe('vendor-milkdown');
+  });
+});
+
 describe('chunkFileName', () => {
   it('places chunks made only of language-mode modules under @assets/lang/', () => {
     expect(
