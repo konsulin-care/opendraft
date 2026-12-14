@@ -13,11 +13,21 @@ import { parseBibTeX } from '@opendraft/references';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { parse as parseYaml } from 'yaml';
 
+/** Registry code for a citekey that the bibliography does not define. */
+export const UNKNOWN_CITEKEY_CODE = 'OD401';
+
+/** Registry code for a bibliography that cannot be parsed. */
+export const BIBLIOGRAPHY_PARSE_CODE = 'OD402';
+
 /** One citekey finding: always an error, with its project-relative location. */
 export interface CitekeyFinding {
   level: 'error';
   location: string;
   message: string;
+  /** Stable registry code identifying the violation kind. */
+  code: typeof UNKNOWN_CITEKEY_CODE | typeof BIBLIOGRAPHY_PARSE_CODE;
+  /** Validation stage that produced the finding. */
+  stage: 'citekeys';
 }
 
 /**
@@ -82,7 +92,15 @@ export function checkCitekeysAgainst(
     known = new Set(parseBibTeX(bibText).map((entry) => entry.citeKey));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return [{ level: 'error', location, message: `Failed to parse bibliography: ${message}` }];
+    return [
+      {
+        level: 'error',
+        location,
+        message: `Failed to parse bibliography: ${message}`,
+        code: BIBLIOGRAPHY_PARSE_CODE,
+        stage: 'citekeys',
+      },
+    ];
   }
   const findings: CitekeyFinding[] = [];
   for (const [path, content] of Object.entries(blockFiles)) {
@@ -92,6 +110,8 @@ export function checkCitekeysAgainst(
         level: 'error',
         location: `${manuscriptPath}/${path}`,
         message: `unknown citekey ${key}: not found in ${location}`,
+        code: UNKNOWN_CITEKEY_CODE,
+        stage: 'citekeys',
       });
     }
   }
