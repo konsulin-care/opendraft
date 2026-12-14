@@ -7,9 +7,10 @@ import { getMarkdown } from '@milkdown/kit/utils';
 import {
   registerBlockEditor,
   focusBlockEditor,
-  fulfillPendingFocus,
+  getActiveEditorView,
   requestFocusForShort,
 } from './caret-mode-switch';
+import { fulfillPendingFocus } from './block-editor/editor-inspection';
 import { useEditorCommands } from './hooks/useEditorCommands';
 
 const DOC = '# Title\n\nFirst paragraph.\n\nLast paragraph here.\n';
@@ -38,8 +39,13 @@ async function mountBlockEditor(markdown: string = DOC): Promise<Editor> {
     })
     .use(commonmark)
     .create();
-  registrations.push(registerBlockEditor(editor));
+  registrations.push(registerBlockEditor(editor, () => viewOf(editor)));
   return editor;
+}
+
+/** ProseMirror view of an editor. */
+function viewOf(editor: Editor) {
+  return editor.action((ctx) => ctx.get(editorViewCtx));
 }
 
 /** Serialized markdown of an editor. */
@@ -76,6 +82,17 @@ describe('toolbar commands target the focused block editor', () => {
       result.current.setHeading(1);
     });
     expect(result.current.activeState()).toMatchObject({ bold: false, heading: 0 });
+  }, 20000);
+});
+
+describe('active editor view', () => {
+  it('returns the focused editor view, else the last registered one, else undefined', async () => {
+    expect(getActiveEditorView()).toBeUndefined();
+    const first = await mountBlockEditor();
+    const second = await mountBlockEditor('# Second\n\nOther text.\n');
+    expect(getActiveEditorView()).toBe(viewOf(second));
+    focusBlockEditor(first);
+    expect(getActiveEditorView()).toBe(viewOf(first));
   }, 20000);
 });
 

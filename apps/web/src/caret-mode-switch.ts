@@ -1,23 +1,40 @@
-import { editorViewCtx } from '@milkdown/kit/core';
 import type { Editor } from '@milkdown/kit/core';
-import { getMarkdown, replaceAll } from '@milkdown/kit/utils';
-import { Selection, TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 
-/** Registered block editors, most recently registered last. */
-const blockEditors: Editor[] = [];
+/**
+ * Registry of mounted block editors. Type-only milkdown imports keep this
+ * module free of the milkdown runtime so the editor shell can reach the
+ * active editor and its view without loading the editor vendor chunks.
+ */
+interface RegisteredEditor {
+  /** The mounted block editor. */
+  editor: Editor;
+  /** Reads the editor's ProseMirror view, when the caller supplied one. */
+  getView?: () => EditorView;
+}
 
-/** Editor whose surface most recently received DOM focus; validated on read. */
-let focusedBlockEditor: Editor | null = null;
+/** Registered block editors, most recently registered last. */
+const blockEditors: RegisteredEditor[] = [];
+
+/** Entry whose surface most recently received DOM focus; validated on read. */
+let focusedBlockEditor: RegisteredEditor | null = null;
 
 /**
  * Register a mounted block editor so toolbar commands can target it.
  *
  * @param editor - The Milkdown editor of a mounted block.
+ * @param getView - Reads the editor's ProseMirror view; optional so tests
+ *   that only exercise command dispatch can register a bare editor.
  * @returns Callback removing the editor from the registry (idempotent).
  */
-export function registerBlockEditor(editor: Editor): () => void {
-  if (!blockEditors.includes(editor)) blockEditors.push(editor);
+export function registerBlockEditor(
+  editor: Editor,
+  getView?: () => EditorView,
+): () => void {
+  const entry: RegisteredEditor = { editor, getView };
+  if (!blockEditors.some((registered) => registered.editor === editor)) {
+    blockEditors.push(entry);
+  }
   return () => unregisterBlockEditor(editor);
 }
 
@@ -29,7 +46,7 @@ export function registerBlockEditor(editor: Editor): () => void {
  * @param editor - The editor to remove.
  */
 function unregisterBlockEditor(editor: Editor): void {
-  const index = blockEditors.indexOf(editor);
+  const index = blockEditors.findIndex((entry) => entry.editor === editor);
   if (index >= 0) blockEditors.splice(index, 1);
   if (blockEditors.length === 0) focusedBlockEditor = null;
 }
@@ -40,7 +57,8 @@ function unregisterBlockEditor(editor: Editor): void {
  * @param editor - The editor whose surface received focus.
  */
 export function focusBlockEditor(editor: Editor): void {
-  focusedBlockEditor = editor;
+  focusedBlockEditor =
+    blockEditors.find((entry) => entry.editor === editor) ?? null;
 }
 
 /** Short name of the block whose editor should receive DOM focus next. */
@@ -49,7 +67,7 @@ let pendingFocusShort: string | null = null;
 /**
  * Request DOM focus for a freshly created block. The request names the
  * block's short and is fulfilled with a real DOM focus when a block
- * body registers its editor via {@link fulfillPendingFocus}.
+ * body registers its editor via the pending-focus handshake.
  *
  * @param short - Short name of the block that was just created.
  */
@@ -58,18 +76,28 @@ export function requestFocusForShort(short: string): void {
 }
 
 /**
- * Fulfil an outstanding focus request by focusing a newly registered
- * block editor's surface; no-op while no request is pending or while
- * the registering body's short differs from the requested one (a
- * concurrent lazy-mount of another block must not steal the request).
+ * Consume the pending focus request when it names the given block short.
+ * A mismatch leaves the request pending so a concurrent lazy-mount of
+ * another block cannot steal it.
  *
- * @param editor - The block editor that just registered.
- * @param short - Short name of the block body that just registered.
+ * @param short - Short name of the block that just registered.
+ * @returns True when the request named this block and was consumed.
  */
-export function fulfillPendingFocus(editor: Editor, short: string): void {
-  if (pendingFocusShort === null || pendingFocusShort !== short) return;
+export function takePendingFocus(short: string): boolean {
+  if (pendingFocusShort === null || pendingFocusShort !== short) return false;
   pendingFocusShort = null;
-  editor.action((ctx) => ctx.get(editorViewCtx).focus());
+  return true;
+}
+
+/** The entry toolbar commands and view reads target. */
+function activeEntry(): RegisteredEditor | undefined {
+  if (
+    focusedBlockEditor !== null &&
+    blockEditors.some((entry) => entry.editor === focusedBlockEditor?.editor)
+  ) {
+    return focusedBlockEditor;
+  }
+  return blockEditors[blockEditors.length - 1];
 }
 
 /**
@@ -81,10 +109,17 @@ export function fulfillPendingFocus(editor: Editor, short: string): void {
  * @returns The active block editor, or undefined when none is registered.
  */
 export function getActiveBlockEditor(): Editor | undefined {
-  if (focusedBlockEditor && blockEditors.includes(focusedBlockEditor)) {
-    return focusedBlockEditor;
-  }
-  return blockEditors[blockEditors.length - 1];
+  return activeEntry()?.editor;
+}
+
+/**
+ * The ProseMirror view of the active block editor, when its registration
+ * carried a view accessor.
+ *
+ * @returns The active editor's view, or undefined when there is none.
+ */
+export function getActiveEditorView(): EditorView | undefined {
+  return activeEntry()?.getView?.();
 }
 
 /** Imperative handle exposed for tests and external tools. */
@@ -99,47 +134,4 @@ export interface EditorTestApi {
   getCaret(): number;
   /** Place the visual caret; values past the end clamp to the document end. */
   setCaret(pos: number): void;
-}
-
-/**
- * Build the imperative test/external API around a milkdown editor.
- *
- * The second parameter is accepted for callers that still pass a surface
- * switch callback; with the editor-mode system removed it is ignored.
- *
- * @param editor - The Milkdown editor instance to wrap.
- * @param _syncContent - Unused legacy mode-switch callback.
- * @returns The imperative API bound to the editor.
- */
-export function createTestApi(
-  editor: Editor,
-  _syncContent?: (mode: 'wysiwyg' | 'source') => void,
-): EditorTestApi {
-  return {
-    insertText: (text) => {
-      editor.action((ctx) => {
-        const view = ctx.get(editorViewCtx);
-        const position = view.state.doc.content.size;
-        view.dispatch(view.state.tr.insertText(text, position));
-      });
-    },
-    getMarkdown: () => editor.action(getMarkdown()),
-    setMarkdown: (markdown) => editor.action(replaceAll(markdown)),
-    getCaret: () => editor.action((ctx) => ctx.get(editorViewCtx).state.selection.from),
-    setCaret: (pos) => editor.action((ctx) => placeVisualCaret(ctx.get(editorViewCtx), pos)),
-  };
-}
-
-/**
- * Place the ProseMirror selection and scroll it into view.
- *
- * @param view - ProseMirror view of the visual editor.
- * @param pos - Target position, clamped to the document; null places the caret at document start.
- */
-function placeVisualCaret(view: EditorView, pos: number | null): void {
-  const { doc } = view.state;
-  const selection = pos === null
-    ? Selection.atStart(doc)
-    : TextSelection.near(doc.resolve(Math.max(0, Math.min(pos, doc.content.size))));
-  view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
 }

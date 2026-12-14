@@ -27,6 +27,7 @@ const SOURCE_ONLY_PATHS = [ARTICLE_PATH, DOC_PATH, "opendraft.yml", "article.qmd
 const manuscriptSource = readFileSync(resolve(__dirname, "./components/ManuscriptEditor.tsx"), "utf8");
 const crepeConfigSource = readFileSync(resolve(__dirname, "./components/crepe-config.ts"), "utf8");
 const caretSwitchSource = readFileSync(resolve(__dirname, "./caret-mode-switch.ts"), "utf8");
+const inspectionSource = readFileSync(resolve(__dirname, "./block-editor/editor-inspection.ts"), "utf8");
 const css = readFileSync(resolve(__dirname, "./index.css"), "utf8");
 /** Wait in real time; outlives the 800ms autosave debounce. */
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -184,7 +185,12 @@ describe("ManuscriptEditor — citation dropdown mounting", () => {
 describe("ManuscriptEditor — @ trigger integration", () => {
   it("does not import useCitationState (citation dispatch removed)", () => { expect(manuscriptSource).not.toContain("useCitationState"); });
   it("uses onStateChangeRef to wire citation plugin", () => { expect(crepeConfigSource).toContain("onStateChangeRef"); expect(crepeConfigSource).toContain("createCitationPlugin"); expect(crepeConfigSource).toContain("onStateChangeRef.current"); });
-  it("test API module imports editorViewCtx (not a citation trigger in the component)", () => { expect(caretSwitchSource).toContain("editorViewCtx"); expect(caretSwitchSource).toMatch(/editorViewCtx.*from.*['"]@milkdown\/kit\/core['"]/); expect(manuscriptSource).not.toContain("editorViewCtx"); });
+  it("inspection module imports editorViewCtx while the registry stays milkdown-free", () => {
+    expect(inspectionSource).toMatch(/editorViewCtx.*from.*['"]@milkdown\/kit\/core['"]/);
+    expect(inspectionSource).toContain("createTestApi");
+    expect(caretSwitchSource).not.toMatch(/^import\s+(?!type)[^;]*from\s+['"]@milkdown\//m);
+    expect(manuscriptSource).not.toContain("editorViewCtx");
+  });
 });
 
 describe("ManuscriptEditor — citekey insertion removed (now in plugin)", () => {
