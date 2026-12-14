@@ -6,6 +6,9 @@ dist/
 build/
 out/
 
+# Staged CLI docs (copied by packages/cli/scripts/copy-docs.ts before pack)
+packages/cli/docs/
+
 # Environment/secrets
 .env
 .env.*

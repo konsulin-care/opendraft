@@ -8,7 +8,8 @@
     "opendraft": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "docs"
   ],
   "engines": {
     "node": ">=20"
@@ -23,6 +24,8 @@
   },
   "scripts": {
     "build": "tsup",
+    "copy-docs": "pnpm exec tsx scripts/copy-docs.ts",
+    "prepack": "pnpm run build && pnpm run copy-docs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
