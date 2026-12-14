@@ -26,6 +26,7 @@ describe('analyzeBlockHeading: class rule', () => {
 
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0].message).toContain('.deo-bogus');
+    expect(result.errors[0].code).toBe('OD308');
   });
 
   it('still reports the anchor of the first level-1 heading', () => {
@@ -36,6 +37,21 @@ describe('analyzeBlockHeading: class rule', () => {
 
     expect(result.anchor).toBe('sec-methods');
     expect(result.errors).toEqual([]);
+  });
+});
+
+describe('analyzeBlockHeading: heading warnings', () => {
+  it('codes a missing heading as OD309', () => {
+    const result = analyzeBlockHeading(PATH, 'plain body text\nsecond line');
+
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0].code).toBe('OD309');
+  });
+
+  it('codes a level-1 heading in the body as OD310', () => {
+    const result = analyzeBlockHeading(PATH, '# Methods {#sec-methods}\n\n# Stray\n\nbody');
+
+    expect(result.warnings.some((warning) => warning.code === 'OD310')).toBe(true);
   });
 });
 

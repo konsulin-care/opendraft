@@ -6,14 +6,60 @@ import {
   describeCode,
   getCodeDefinition,
   stageForCode,
+  validateAssembly,
   type ValidationCodeDefinition,
 } from '../src/index.js';
+
+/** Assert every finding (error or warning) carries a declared code. */
+function expectDeclaredCodes(result: ReturnType<typeof validateAssembly>): void {
+  for (const finding of [...result.errors, ...result.warnings]) {
+    expect(finding.code).toBeDefined();
+    expect(CODE_REGISTRY[finding.code as string]).toBeDefined();
+  }
+}
 
 const SAMPLE: ValidationCodeDefinition = {
   code: 'OD101',
   stage: 'project',
   description: 'Project configuration is missing or invalid.',
 };
+
+/** One validateAssembly call per finding kind the registry must cover. */
+const FINDING_RESULTS = [
+  validateAssembly({
+    assembly: '{{< include ../outside/x.qmd >}}',
+    blockFiles: {},
+    files: [],
+  }),
+  validateAssembly({
+    assembly: ['{{< include blocks/_intro.qmd >}}', '{{< include blocks/_intro.qmd >}}'].join('\n'),
+    blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-other .deo-introduction {-}}\n\nbody' },
+    files: ['_intro.qmd', 'intro.qmd', `_${'a'.repeat(41)}.qmd`, '_scratch.qmd'],
+  }),
+  validateAssembly({
+    assembly: '{{< include blocks/_ghost.qmd >}}',
+    blockFiles: {},
+    files: [],
+  }),
+  validateAssembly({
+    assembly: '{{< include blocks/_missing-heading.qmd >}}',
+    blockFiles: { 'blocks/_missing-heading.qmd': 'plain body text' },
+    files: ['_missing-heading.qmd'],
+  }),
+  validateAssembly({
+    assembly: '{{< include blocks/_stray.qmd >}}',
+    blockFiles: { 'blocks/_stray.qmd': '# Stray {#sec-stray}\n\n# Stray again\n\nbody' },
+    files: ['_stray.qmd'],
+  }),
+  validateAssembly({
+    assembly: ['{{< include blocks/_intro.qmd >}}', '{{< include blocks/_other.qmd >}}'].join('\n'),
+    blockFiles: {
+      'blocks/_intro.qmd': '# Intro {#sec-intro .deo-introduction {-}}\n\nbody',
+      'blocks/_other.qmd': '# Other {#sec-intro .doco-section {-}}\n\nbody',
+    },
+    files: ['_intro.qmd', '_other.qmd'],
+  }),
+];
 
 describe('validation code registry', () => {
   it('declares every code once with exactly one description', () => {
@@ -55,5 +101,47 @@ describe('validation code registry', () => {
     expect(getCodeDefinition('OD999')).toBeUndefined();
     expect(describeCode('OD101')).toBe('Project configuration is missing or invalid.');
     expect(getCodeDefinition('OD101')).toEqual(SAMPLE);
+  });
+});
+
+describe('validateAssembly: finding codes', () => {
+  it('gives every error and warning a code declared in the registry', () => {
+    for (const result of FINDING_RESULTS) {
+      expect(result.errors.length + result.warnings.length).toBeGreaterThan(0);
+      expectDeclaredCodes(result);
+    }
+  });
+
+  it('shares one code between two different heading-class violations', () => {
+    const result = validateAssembly({
+      assembly: ['{{< include blocks/_intro.qmd >}}', '{{< include blocks/_other.qmd >}}'].join('\n'),
+      blockFiles: {
+        'blocks/_intro.qmd': '# Intro {#sec-intro .deo-bogus}\n\nbody',
+        'blocks/_other.qmd': '# Other {#sec-other .deo-wrong}\n\nbody',
+      },
+      files: ['_intro.qmd', '_other.qmd'],
+    });
+
+    const classErrors = result.errors.filter((error) => error.message.includes('unknown heading class'));
+    expect(classErrors).toHaveLength(2);
+    expect(classErrors[0].code).toBe(classErrors[1].code);
+    expect(classErrors[0].code).toBeDefined();
+  });
+
+  it('gives a duplicate anchor a code distinct from the heading-class code', () => {
+    const result = validateAssembly({
+      assembly: ['{{< include blocks/_intro.qmd >}}', '{{< include blocks/_other.qmd >}}'].join('\n'),
+      blockFiles: {
+        'blocks/_intro.qmd': '# Intro {#sec-intro .deo-bogus}\n\nbody',
+        'blocks/_other.qmd': '# Other {#sec-intro .doco-section {-}}\n\nbody',
+      },
+      files: ['_intro.qmd', '_other.qmd'],
+    });
+
+    const classError = result.errors.find((error) => error.message.includes('unknown heading class'));
+    const duplicate = result.errors.find((error) => error.message.includes('duplicate anchor'));
+    expect(classError?.code).toBeDefined();
+    expect(duplicate?.code).toBeDefined();
+    expect(duplicate?.code).not.toBe(classError?.code);
   });
 });

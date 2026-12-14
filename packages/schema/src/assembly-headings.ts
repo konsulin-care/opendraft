@@ -96,7 +96,7 @@ export function analyzeBlockHeading(path: string, content: string): BlockHeading
   }
 
   if (first === null) {
-    warnings.push({ path, message: `missing heading in ${path}` });
+    warnings.push({ path, message: `missing heading in ${path}`, code: 'OD309' });
     return { errors, warnings, anchor: null };
   }
 
@@ -105,13 +105,14 @@ export function analyzeBlockHeading(path: string, content: string): BlockHeading
     if (!isAllowedClass(className)) {
       errors.push({
         path,
+        code: 'OD308',
         message: `unknown heading class .${className} in ${path} (allowed: .doco-section or .deo-<role> section role)`,
       });
     }
   }
   for (const index of headingIndexes) {
     if (index > 0) {
-      warnings.push({ path, message: `level-1 heading in body of ${path}` });
+      warnings.push({ path, message: `level-1 heading in body of ${path}`, code: 'OD310' });
     }
   }
   return { errors, warnings, anchor };
@@ -135,6 +136,7 @@ export function duplicateAnchorError(
   if (previous !== undefined) {
     return {
       path: 'assembly',
+      code: 'OD307',
       message: `duplicate anchor ${anchor}: ${previous} and ${path}`,
     };
   }

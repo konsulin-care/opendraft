@@ -94,7 +94,11 @@ function invalidIncludeErrors(assembly: string): ValidationError[] {
     if (!INCLUDE_LIKE_RE.test(trimmed)) continue;
     const canonical = canonicalLine(trimmed);
     if (BLOCK_INCLUDE_RE.test(canonical)) continue;
-    errors.push({ path: 'assembly', message: `invalid include path: ${trimmed}${normalizeHint(canonical)}` });
+    errors.push({
+      path: 'assembly',
+      code: 'OD301',
+      message: `invalid include path: ${trimmed}${normalizeHint(canonical)}`,
+    });
   }
   return errors;
 }
@@ -123,6 +127,7 @@ function fileFindings(files: string[], seen: Set<string>): FileFindings {
     if (parseBlockFileName(file) === null) {
       errors.push({
         path: 'blocks',
+        code: file.startsWith('_') ? 'OD304' : 'OD305',
         message: file.startsWith('_')
           ? `invalid block file name: ${file} (short name must match ${SHORT_NAME_PATTERN})`
           : `legacy block file name: ${file}; run 'opendraft block normalize' to rename it to _${file}`,
@@ -130,7 +135,7 @@ function fileFindings(files: string[], seen: Set<string>): FileFindings {
       continue;
     }
     if (!seen.has(`blocks/${file}`)) {
-      warnings.push({ path: 'blocks', message: `orphan block file (draft): ${file}` });
+      warnings.push({ path: 'blocks', message: `orphan block file (draft): ${file}`, code: 'OD306' });
     }
   }
   return { errors, warnings };
@@ -163,13 +168,13 @@ export function validateAssembly({ assembly, blockFiles, files }: AssemblyInput)
   for (const path of includes) {
     const repeated = seen.has(path);
     if (repeated) {
-      errors.push({ path: 'assembly', message: `duplicate include: ${path}` });
+      errors.push({ path: 'assembly', code: 'OD302', message: `duplicate include: ${path}` });
     }
     seen.add(path);
 
     const content = blockFiles[path];
     if (content === undefined) {
-      errors.push({ path: 'assembly', message: `missing block file: ${path}` });
+      errors.push({ path: 'assembly', code: 'OD303', message: `missing block file: ${path}` });
       continue;
     }
     if (repeated) continue;
@@ -183,7 +188,11 @@ export function validateAssembly({ assembly, blockFiles, files }: AssemblyInput)
     const expectedAnchor = sectionAnchor(short);
     if (heading.anchor !== null) {
       if (heading.anchor !== expectedAnchor) {
-        errors.push({ path, message: `heading anchor mismatch in ${path}: expected ${expectedAnchor}, found ${heading.anchor}` });
+        errors.push({
+          path,
+          code: 'OD311',
+          message: `heading anchor mismatch in ${path}: expected ${expectedAnchor}, found ${heading.anchor}`,
+        });
       }
       const duplicate = duplicateAnchorError(anchorSeen, heading.anchor, path);
       if (duplicate !== null) errors.push(duplicate);

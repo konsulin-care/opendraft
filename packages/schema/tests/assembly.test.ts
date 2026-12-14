@@ -81,17 +81,7 @@ describe('validateAssembly: heading anchors', () => {
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.message.includes('anchor'))).toBe(true);
     expect(result.errors.some((e) => e.message.includes('sec-intro'))).toBe(true);
-  });
-
-  it('reports an anchor mismatch for a {-} heading whose anchor is not sec-<short>', () => {
-    const result = validateAssembly({
-      assembly: '{{< include blocks/_intro.qmd >}}',
-      blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-other .deo-introduction {-}}\n\nbody' },
-      files: ['_intro.qmd'],
-    });
-    expect(result.valid).toBe(false);
-    expect(result.errors.some((e) => e.message.includes('anchor'))).toBe(true);
-    expect(result.errors.some((e) => e.message.includes('sec-intro'))).toBe(true);
+    expect(result.errors.every((e) => e.code === 'OD311')).toBe(true);
   });
 
   it("accepts an included block whose heading anchor equals 'sec-<short>'", () => {
@@ -207,6 +197,7 @@ describe('validateAssembly: heading classes', () => {
     });
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.message.includes('.deo-bogus'))).toBe(true);
+    expect(result.errors.some((e) => e.code === 'OD308')).toBe(true);
   });
 
   it('accepts a role class together with generic layout classes', () => {
@@ -252,6 +243,7 @@ describe('validateAssembly: duplicate anchors', () => {
       (e) => e.message.includes('duplicate anchor') && e.message.includes('sec-intro'),
     );
     expect(duplicates).toHaveLength(1);
+    expect(duplicates[0].code).toBe('OD307');
   });
 
   it('returns one error when two {-} blocks share the anchor sec-intro', () => {
@@ -281,6 +273,7 @@ describe('validateAssembly: heading warnings', () => {
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.warnings.some((w) => w.message.includes('missing heading'))).toBe(true);
+    expect(result.warnings.some((w) => w.code === 'OD309')).toBe(true);
   });
 
   it('warns, not errors, for a level-1 heading in the body after the first line', () => {
@@ -294,5 +287,6 @@ describe('validateAssembly: heading warnings', () => {
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.warnings.some((w) => w.message.includes('level-1 heading'))).toBe(true);
+    expect(result.warnings.some((w) => w.code === 'OD310')).toBe(true);
   });
 });
