@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import type { ManifestChunk } from 'vite';
-import { checkBudget, routeClosure } from './bundle-budget';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { BundleBudget } from './bundle-budget';
+import { checkBudget, checkChunkSizes, routeClosure } from './bundle-budget';
 
 const manifest: Record<string, ManifestChunk> = {
   'index.html': {
@@ -99,5 +102,49 @@ describe('checkBudget', () => {
     expect(result.largest.map((entry) => entry.file)).not.toContain(
       '@assets/lazy.js',
     );
+  });
+});
+
+describe('checkChunkSizes', () => {
+  const files = [
+    { file: '@assets/small.js', bytes: 100_000 },
+    { file: '@assets/at-limit.js', bytes: 500_000 },
+    { file: '@assets/big.js', bytes: 500_001 },
+    { file: '@assets/huge.js', bytes: 866_600 },
+  ];
+
+  it('reports every file above maxChunkKb with its size and passes files at or below it', () => {
+    const offenders = checkChunkSizes(files, 500);
+
+    expect(offenders.map((entry) => entry.file)).toEqual([
+      '@assets/big.js',
+      '@assets/huge.js',
+    ]);
+    expect(offenders[1].kb).toBeCloseTo(866.6, 5);
+  });
+
+  it('reports nothing when every file fits', () => {
+    expect(checkChunkSizes(files, 1000)).toEqual([]);
+  });
+});
+
+describe('bundle-budget.json', () => {
+  const budget = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL('../bundle-budget.json', import.meta.url)),
+      'utf8',
+    ),
+  ) as BundleBudget;
+
+  it('declares the 500 kB chunk policy and the editor route at 700 kB gzip', () => {
+    expect(budget.maxChunkKb).toBe(500);
+    expect(budget.routes.editor.maxGzipKb).toBe(700);
+  });
+
+  it('declares an editor-open route over the ManuscriptEditor and BlockEditor entries', () => {
+    expect(budget.routes['editor-open'].entries).toEqual([
+      'src/components/ManuscriptEditor.tsx',
+      'src/block-editor/BlockEditor.tsx',
+    ]);
   });
 });

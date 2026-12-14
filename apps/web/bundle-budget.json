@@ -1,4 +1,5 @@
 {
+  "maxChunkKb": 500,
   "routes": {
     "reader": {
       "entries": ["index.html", "src/reader/ReaderPage.tsx"],
@@ -6,7 +7,14 @@
     },
     "editor": {
       "entries": ["index.html", "src/App.tsx"],
-      "maxGzipKb": 1000
+      "maxGzipKb": 700
+    },
+    "editor-open": {
+      "entries": [
+        "src/components/ManuscriptEditor.tsx",
+        "src/block-editor/BlockEditor.tsx"
+      ],
+      "maxGzipKb": 1200
     },
     "demo": {
       "entries": ["index.html", "src/demo/DemoShell.tsx"],
