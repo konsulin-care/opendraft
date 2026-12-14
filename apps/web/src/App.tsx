@@ -223,9 +223,7 @@ function DrawerSection({
 }
 
 export function App() {
-  const {
-    workspace, projects, active, loading, error, switchTo, create, rename, remove,
-  } = useProjects();
+  const { workspace, projects, active, loading, error, switchTo, create, rename, remove } = useProjects();
   const { activePath, openFile } = useActiveFile(workspace, active?.id ?? null);
   const paths = useWorkspacePaths(workspace, active);
   const { session, loginEnabled, logout } = useSession(); const owners = useOwners(session);
@@ -239,7 +237,6 @@ export function App() {
     upstreamAhead: freshnessState.freshness?.state === 'behind', onUpdateFromMain: freshnessState.update,
     manuscriptDir: dirName, deps: createDraftSectionDeps(session),
   });
-
   if (loading) return <div>Loading workspace...</div>;
   if (error) return <div>Error: {error.message}</div>;
   if (!workspace || !activePath) return <div>Empty workspace</div>;
@@ -258,17 +255,15 @@ export function App() {
         workspace={workspace} activePath={activePath} isDir={isDir}
         file={file !== null && file.path === contentPath ? file : null}
         projectId={active?.id ?? ''} onSaveStatusChange={setSaveStatus}
-        formattingToolbar openFile={openFile}
-        source={active?.source} session={session}
-        onReviewUnsavedChange={setPendingReview}
-        onReviewRoundCountChange={setReviewRoundCount}
+        formattingToolbar openFile={openFile} source={active?.source} session={session}
+        onReviewUnsavedChange={setPendingReview} onReviewRoundCountChange={setReviewRoundCount}
       />
       <DrawerSection
         projects={projects} active={active} switchTo={switchTo}
         create={create} rename={rename} remove={remove} drawer={drawer}
         workspace={workspace} paths={paths} activePath={activePath} onOpen={openFile}
       />
-      {draft.dialogs}
+      {draft.panel}{draft.dialogs}
     </div>
   );
 }

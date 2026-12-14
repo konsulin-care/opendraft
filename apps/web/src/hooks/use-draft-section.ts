@@ -5,7 +5,8 @@ import type { ProjectRecord, WorkspaceAdapter } from '@opendraft/workspace';
 import type { BffSession, Owner } from '../github/bff-client';
 import { DraftAction, type DraftActionItem } from '../components/draft/DraftAction';
 import { ReviewLinkDialog } from '../components/draft/ReviewLinkDialog';
-import { SubmitPreviewBar, useSubmitPreview, type SubmitPreviewMode } from '../components/draft/SubmitPreviewBar';
+import { SubmitPanel } from '../components/draft/SubmitPanel';
+import { useSubmitPanel, type SubmitPanel as SubmitPanelState, type SubmitPanelMode } from './use-submit-panel';
 import { PublishDialog, type PublishDialogDraft, type PublishDialogInput } from '../components/publish/PublishDialog';
 import { PublishRepoForm, type PublishRepoInput } from '../components/publish/PublishRepoForm';
 import { ConflictList } from '../components/conflicts/ConflictList';
@@ -39,13 +40,12 @@ export interface UseDraftSectionInput {
   manuscriptDir?: string | null; reviewRoundCount?: number; upstreamAhead?: boolean;
   onUpdateFromMain?: () => unknown;
 }
-export interface DraftSection { action: ReactNode; status: HeaderStatus | null; dialogs: ReactNode }
+export interface DraftSection { action: ReactNode; status: HeaderStatus | null; dialogs: ReactNode; panel: ReactNode }
 interface RoundState { result: PublishRoundResult | null; busy: boolean; pendingSaves: number }
 interface SectionContext {
   project: ProjectRecord; workspace: WorkspaceAdapter | null; session: BffSession | null;
   owners: readonly Owner[]; draft: UseDraftResult; deps: DraftSectionDeps;
-  preview: SubmitPreviewMode | null; startPreview: (mode: SubmitPreviewMode) => void;
-  confirmPreview: () => void; cancelPreview: () => void; openDialog: (mode: DialogMode) => void;
+  startPreview: (mode: SubmitPanelMode) => void; openDialog: (mode: DialogMode) => void;
   openGate: (gate: Gate) => void; round: RoundState | null; roundIndex: number; manuscript: string | undefined;
   startRound: () => void; closeRound: () => void; reportCopy: (url: string) => void;
   reportFailure: (error: unknown) => void; onUpdateFromMain?: () => unknown;
@@ -181,13 +181,28 @@ function dialogNodes(props: DialogNodesProps): ReactNode {
   const { context, mode, gate, running, result, closeDialog, closeGate } = props;
   const source = context.project.source;
   const children: ReactNode[] = [];
-  if (context.preview !== null) children.push(h(SubmitPreviewBar, { key: 'preview', onConfirm: context.confirmPreview, onBack: context.cancelPreview }));
   if (mode === 'publish') children.push(publishDialog(context, { running, result, closeDialog }));
   else if (mode !== null && source.kind === 'github') children.push(sendDialog(context, mode, closeDialog));
   const link = reviewLinkDialog(context);
   if (link !== null) children.push(link);
   if (gate !== null) children.push(gatePopover(gate, context, closeGate));
   return children.length === 0 ? null : h(Fragment, null, ...children);
+}
+function panelNode(context: SectionContext | null, panel: SubmitPanelState): ReactNode {
+  const mode = panel.mode;
+  if (context === null || mode === null || context.project.source.kind !== 'github') return null;
+  const { deps, workspace } = context;
+  const runner = deps.runPreflight;
+  const onSubmit = async (input: PublishDialogInput): Promise<void> => {
+    await submitDialog(mode, context.draft, input);
+    panel.submitted();
+  };
+  return h(SubmitPanel, {
+    mode, changedPaths: panel.changedPaths, checking: panel.checking, noChanges: panel.noChanges,
+    onOpenFile: deps.openFile ?? (() => undefined), onCancel: panel.close,
+    form: { draft: dialogDraft(context.project, context.session), runPreflight: runner ? () => runner(workspace) : undefined,
+      checkName: deps.checkName, onOpenFile: deps.openFile, onSubmit },
+  });
 }
 function useLocalPreflight(enabled: boolean, workspace: WorkspaceAdapter | null, runner: DraftSectionDeps['runPreflight']): {
   running: boolean; result: PreflightResult | null;
@@ -249,9 +264,10 @@ export function useDraftSection({
   const manuscript = manuscriptId(manuscriptDir);
   const roundIndex = reviewRoundCount + 1;
   const { round, notice, startRound, closeRound, showNotice } = useRoundController({ project, session, manuscript, roundIndex, deps });
-  const preview = useSubmitPreview({
+  const panel = useSubmitPanel({
     hasForkBase: project !== null && project.source.kind === 'github' && project.source.forkBase !== undefined,
-    showingChanges: draft.showingChanges, showChanges: draft.showChanges, onConfirm: setMode,
+    showingChanges: draft.showingChanges, showChanges: draft.showChanges,
+    recheck: tracker.recheck, changedPaths: tracker.changedPaths,
   });
   const local = useLocalPreflight(mode === 'publish', workspace, deps.runPreflight);
   const closeDialog = useCallback(() => setMode(null), []);
@@ -261,8 +277,7 @@ export function useDraftSection({
     showNotice(`Could not copy review link: ${messageOf(error)}`);
   }, [showNotice]);
   const context: SectionContext | null = project === null ? null : {
-    project, workspace, session, owners, draft, deps, preview: preview.mode, startPreview: preview.start,
-    confirmPreview: preview.confirm, cancelPreview: preview.cancel, openDialog: setMode, openGate: setGate,
+    project, workspace, session, owners, draft, deps, startPreview: panel.open, openDialog: setMode, openGate: setGate,
     round, roundIndex, manuscript, startRound, closeRound, reportCopy, reportFailure, onUpdateFromMain,
   };
   return {
@@ -274,6 +289,7 @@ export function useDraftSection({
     dialogs: context === null ? null : withConflicts(context, h(Fragment, null, h(ConflictList),
       dialogNodes({ context, mode, gate, running: local.running, result: local.result, closeDialog, closeGate }),
     )),
+    panel: context === null ? null : withConflicts(context, panelNode(context, panel)),
   };
 }
 export default useDraftSection;
