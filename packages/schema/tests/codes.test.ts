@@ -9,6 +9,8 @@ import {
   validateAssembly,
   validateBlockStructure,
   validateManifest,
+  validateMetadata,
+  validateOpendraft,
   validateManuscript,
   checkAuthorIntegrity,
   type ValidationCodeDefinition,
@@ -219,6 +221,40 @@ describe('validateBlockStructure: finding codes', () => {
       { 'missing.qmd': '' },
     );
     expectAllDeclared(errors);
+  });
+});
+
+describe('Ajv-backed validators: finding codes', () => {
+  it('codes every validateOpendraft error', () => {
+    const { errors } = validateOpendraft({
+      protocol: { name: 'wrong', version: 'not-a-sha' },
+      manuscripts: [{ path: 'manuscripts/x' }],
+    });
+    expectAllDeclared(errors);
+    for (const error of errors) {
+      expect(error.code).toBe('OD101');
+    }
+  });
+
+  it('codes every validateMetadata error', () => {
+    const cases = [
+      validateMetadata({}, 'frontmatter'),
+      validateMetadata({ title: 123, license: 123 }, 'frontmatter'),
+      validateMetadata({ authors: [{ id: 'no-name' }] }, 'author'),
+      validateMetadata({ abstract: 123 }, 'abstract'),
+    ];
+    for (const result of cases) {
+      expectAllDeclared(result.errors);
+    }
+  });
+
+  it('shares one code between different metadata schema violations', () => {
+    const missingTitle = validateMetadata({}, 'frontmatter').errors;
+    const badLicense = validateMetadata({ title: 'Article', license: 123 }, 'frontmatter').errors;
+    const missingName = validateMetadata({ authors: [{ id: 'no-name' }] }, 'author').errors;
+
+    expect(missingTitle[0].code).toBe(badLicense[0].code);
+    expect(missingTitle[0].code).toBe(missingName[0].code);
   });
 });
 

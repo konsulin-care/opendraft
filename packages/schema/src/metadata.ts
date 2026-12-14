@@ -36,6 +36,10 @@ function mapErrors(errors: AjvError[] | undefined | null): ValidationError[] {
     return {
       path: path || 'root',
       message: err.message ?? 'unknown error',
+      // Every schema violation in a metadata document is the same finding
+      // kind, regardless of type, keyword or field: the document does not
+      // satisfy its schema. The message and path carry the specifics.
+      code: 'OD201',
     };
   });
 }
