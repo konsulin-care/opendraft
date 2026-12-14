@@ -14,7 +14,7 @@
         "src/components/ManuscriptEditor.tsx",
         "src/block-editor/BlockEditor.tsx"
       ],
-      "maxGzipKb": 1200
+      "maxGzipKb": 950
     },
     "demo": {
       "entries": ["index.html", "src/demo/DemoShell.tsx"],

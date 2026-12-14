@@ -146,5 +146,6 @@ describe('bundle-budget.json', () => {
       'src/components/ManuscriptEditor.tsx',
       'src/block-editor/BlockEditor.tsx',
     ]);
+    expect(budget.routes['editor-open'].maxGzipKb).toBe(950);
   });
 });
