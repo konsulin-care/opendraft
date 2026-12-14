@@ -17,9 +17,6 @@ const ATTRIBUTES_RE = /\{([^}]*)\}\s*$/;
 /** Matches a `.class` token inside a heading attribute block. */
 const CLASS_TOKEN_RE = /^\.[A-Za-z0-9_-]+$/;
 
-/** Generic section class allowed on any block heading. */
-const GENERIC_CLASS = 'doco-section';
-
 /** Prefix of a `.deo-<role>` role class token. */
 const ROLE_PREFIX = 'deo-';
 
@@ -34,18 +31,17 @@ export interface BlockHeadingFindings {
 }
 
 /**
- * Test a heading class against the allowed set: `.doco-section` or
- * `.deo-<role>` with the role drawn from SECTION_ROLES.
+ * Test a heading class against the allowed set: any non-role class
+ * (such as `.unnumbered`, `.wide`, `.columns` or `.doco-section`) is
+ * accepted, while `.deo-<role>` must use a role from SECTION_ROLES.
  *
  * @param className - Class token without the leading dot.
  * @returns True when the class is allowed on a block heading.
  */
 function isAllowedClass(className: string): boolean {
-  if (className === GENERIC_CLASS) return true;
-  const role = className.startsWith(ROLE_PREFIX)
-    ? className.slice(ROLE_PREFIX.length)
-    : null;
-  return role !== null && SECTION_ROLES.includes(role);
+  if (!className.startsWith(ROLE_PREFIX)) return true;
+  const role = className.slice(ROLE_PREFIX.length);
+  return SECTION_ROLES.includes(role);
 }
 
 /**
@@ -73,8 +69,8 @@ function parseHeadingAttributes(line: string): { anchor: string | null; classes:
 /**
  * Apply the heading rules to one included block's content.
  *
- * Errors: the block heading carries a class that is neither
- * `.doco-section` nor `.deo-<role>` with role in SECTION_ROLES.
+ * Errors: the block heading carries a `.deo-<role>` class whose role
+ * is not in SECTION_ROLES. Any other class is accepted.
  * Warnings: the block has no level-1 heading at all, or a level-1
  * heading appears after the first line (a stray H1 in the body).
  * The anchor comes from the first level-1 heading line.

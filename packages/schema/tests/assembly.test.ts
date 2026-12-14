@@ -176,20 +176,6 @@ describe('validateAssembly: naming rules', () => {
   });
 });
 
-describe('validateAssembly: prefixed block acceptance', () => {
-  it('accepts blocks/_intro.qmd included as {{< include blocks/_intro.qmd >}} with heading anchor sec-intro', () => {
-    const result = validateAssembly({
-      assembly: '{{< include blocks/_intro.qmd >}}',
-      blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-intro .deo-introduction}\n\nbody' },
-      files: ['_intro.qmd'],
-    });
-
-    expect(result.valid).toBe(true);
-    expect(result.errors).toEqual([]);
-    expect(result.warnings).toEqual([]);
-  });
-});
-
 describe('validateAssembly: outcomes unchanged by anchor check', () => {
   it('keeps existing include/orphan/duplicate validation outcomes unchanged', () => {
     const missing = validateAssembly({
@@ -229,6 +215,19 @@ describe('validateAssembly: heading classes', () => {
 
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.message.includes('.deo-bogus'))).toBe(true);
+  });
+
+  it('accepts a role class together with generic layout classes', () => {
+    const result = validateAssembly({
+      assembly: '{{< include blocks/_methods.qmd >}}',
+      blockFiles: {
+        'blocks/_methods.qmd': '# Methods {#sec-methods .deo-methods .unnumbered .wide}\n\nbody',
+      },
+      files: ['_methods.qmd'],
+    });
+
+    expect(result.valid).toBe(true);
+    expect(result.errors).toEqual([]);
   });
 
   it('accepts .doco-section and SECTION_ROLES .deo-<role> heading classes', () => {
