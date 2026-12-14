@@ -1,12 +1,11 @@
 /**
  * Shell for one in-browser demo scenario (`/@demo/<scenarioId>/<inner path>`).
  *
- * Booting happens before any app module loads: the shell resolves the scenario,
- * optionally restarts it (`?restart=1`, then the flag is stripped from the URL),
- * runs {@link bootDemo} to install the storage namespace, gitstub and fetch
- * interceptor, and installs the navigation adapter so history and anchors stay
- * under the scenario prefix. Only then does it render the demo bar and the
- * shared route switch with the inner app path.
+ * Boot happens before any app module loads: resolve the scenario, optionally
+ * restart it (`?restart=1`, then the flag is stripped from the URL), run
+ * {@link bootDemo} to install the storage namespace, gitstub and fetch
+ * interceptor, then install the navigation adapter so history and anchors stay
+ * under the scenario prefix. Only then does the demo bar and route switch render.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -106,12 +105,22 @@ function clearRestart(win: DemoShellWindow, pathname: string, search: string): v
   win.history.replaceState(null, '', `${pathname}${cleaned}`);
 }
 
-/** Notice shown for a scenario id that is not in the registry. */
-function NotFound({ scenarioId }: { scenarioId: string }) {
+/**
+ * Render the notice shown instead of a demo that cannot run: an unknown id, or
+ * a registered scenario whose boot rejected. The error stays in the console.
+ * @param props - Variant and, for an unknown id, the id from the URL.
+ * @returns The notice page.
+ */
+function DemoNotice({ kind, id }: { kind: 'not-found' | 'boot-failed'; id?: string }) {
+  const bootFailed = kind === 'boot-failed';
+  const heading = bootFailed ? 'The demo could not start' : 'Scenario not found';
+  const detail = bootFailed
+    ? 'Reloading the page usually fixes this.'
+    : `The demo scenario “${id}” does not exist.`;
   return (
-    <main className="demo-not-found">
-      <h1>Scenario not found</h1>
-      <p>The demo scenario “{scenarioId}” does not exist.</p>
+    <main className={`demo-${kind}`} data-testid={`demo-${kind}`}>
+      <h1>{heading}</h1>
+      <p>{detail}</p>
       <a href="/@demo">Back to the demo scenarios</a>
     </main>
   );
@@ -141,20 +150,26 @@ function resolveScenario(parsed: DemoPath | null): ResolvedScenario {
   };
 }
 
-/** Inputs of the scenario boot hook. */
-interface BootArgs {
+/** Inputs of one scenario boot. */
+interface ScenarioBoot {
   /** Scenario to boot, or undefined for unknown ids. */
   scenario?: Scenario;
-  /** Scenario URL base. */
-  base: string;
-  /** Current pathname. */
-  pathname: string;
-  /** Current query string. */
-  search: string;
+  /** Scenario URL base, current pathname and current query string. */
+  route: { base: string; pathname: string; search: string };
   /** Demo window the scenario runs in. */
   win: DemoShellWindow;
   /** Boot implementation. */
   boot: DemoBootFn;
+}
+
+/** State setters and persona ref owned by the hook that runs the boot. */
+interface ScenarioBootSetters {
+  /** Setter for the booted demo. */
+  setBooted: (demo: BootedDemo | null) => void;
+  /** Setter for the failure flag. */
+  setFailed: (failed: boolean) => void;
+  /** Ref to the persona select opened by auth links. */
+  switcherRef: RefObject<HTMLSelectElement | null>;
 }
 
 /** State the boot hook exposes to the shell. */
@@ -167,20 +182,14 @@ interface ScenarioBootState {
   switcherRef: RefObject<HTMLSelectElement | null>;
 }
 
-/** State setters and ref the scenario bootstrap needs. */
-interface ScenarioBootHooks {
-  /** Setter for the booted demo. */
-  setBooted: (demo: BootedDemo | null) => void;
-  /** Setter for the failure flag. */
-  setFailed: (failed: boolean) => void;
-  /** Ref to the persona select opened by auth links. */
-  switcherRef: RefObject<HTMLSelectElement | null>;
-}
-
-function runScenarioBoot(
-  { scenario, base, pathname, search, win, boot }: BootArgs,
-  { setBooted, setFailed, switcherRef }: ScenarioBootHooks,
-): () => void {
+/**
+ * Run the boot sequence of one scenario.
+ * @param boot - Scenario, route, window, boot implementation and setters.
+ * @returns Cleanup that cancels the boot and uninstalls navigation.
+ */
+function runScenarioBoot(args: ScenarioBoot & ScenarioBootSetters): () => void {
+  const { scenario, route, boot, win, setBooted, setFailed, switcherRef } = args;
+  const { base, pathname, search } = route;
   if (!scenario) return () => undefined;
 
   let cancelled = false;
@@ -219,28 +228,20 @@ function runScenarioBoot(
 }
 
 /**
- * Boot the scenario and install demo navigation for as long as it is active.
- * @param args - Scenario, URL parts, window and boot implementation.
+ * Boot the scenario and install demo navigation while it is active.
+ * @param args - Scenario, route, window, boot implementation and setters.
  * @returns The booted demo, failure flag and persona switcher ref.
  */
-function useScenarioBoot({
-  scenario,
-  base,
-  pathname,
-  search,
-  win,
-  boot,
-}: BootArgs): ScenarioBootState {
+function useScenarioBoot(args: ScenarioBoot): ScenarioBootState {
+  const { base, pathname, search } = args.route;
+  const { boot, scenario, win } = args;
   const [booted, setBooted] = useState<BootedDemo | null>(null);
   const [failed, setFailed] = useState(false);
   const switcherRef = useRef<HTMLSelectElement | null>(null);
 
+  // Deps stay scalar: `route` is a fresh object on every render.
   useEffect(
-    () =>
-      runScenarioBoot(
-        { scenario, base, pathname, search, win, boot },
-        { setBooted, setFailed, switcherRef },
-      ),
+    () => runScenarioBoot({ ...args, setBooted, setFailed, switcherRef }),
     [base, boot, pathname, scenario, search, win],
   );
 
@@ -268,16 +269,16 @@ export function DemoShell({
   const resolved = resolveScenario(parsed);
   const { booted, failed, switcherRef } = useScenarioBoot({
     scenario: resolved.scenario,
-    base: resolved.base,
-    pathname: currentPath,
-    search: currentSearch,
+    route: { base: resolved.base, pathname: currentPath, search: currentSearch },
     win: shell,
     boot,
   });
 
   if (parsed === null || parsed.kind === 'index') return null;
-  if (!resolved.scenario) return <NotFound scenarioId={resolved.scenarioId} />;
-  if (failed) return <NotFound scenarioId={resolved.scenarioId} />;
+  if (!resolved.scenario) {
+    return <DemoNotice kind="not-found" id={resolved.scenarioId} />;
+  }
+  if (failed) return <DemoNotice kind="boot-failed" />;
   if (!booted) return <RouteLoading />;
 
   return (

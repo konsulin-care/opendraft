@@ -129,6 +129,42 @@ describe('DemoShell routing', () => {
   });
 });
 
+describe('DemoShell boot failures', () => {
+  it('renders the boot-failed notice when boot rejects', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const boot: DemoBootFn = () => Promise.reject(new Error('storage unavailable'));
+
+    renderShell(boot);
+
+    const notice = await screen.findByTestId('demo-boot-failed');
+    expect(notice).toHaveTextContent(/could not start/i);
+    expect(notice).toHaveTextContent(/reload/i);
+    expect(within(notice).getByRole('link', { name: /back to the demo scenarios/i })).toHaveAttribute(
+      'href',
+      '/@demo',
+    );
+    expect(screen.queryByText('Scenario not found')).toBeNull();
+  });
+
+  it('renders the not-found notice for an id missing from the registry', () => {
+    const boot = vi.fn<DemoBootFn>();
+
+    render(
+      <DemoShell
+        pathname="/@demo/nope/"
+        search=""
+        boot={boot}
+        reload={() => undefined}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Scenario not found' })).toBeInTheDocument();
+    expect(screen.getByText(/“nope” does not exist/)).toBeInTheDocument();
+    expect(screen.queryByTestId('demo-boot-failed')).toBeNull();
+    expect(boot).not.toHaveBeenCalled();
+  });
+});
+
 describe('DemoBanner', () => {
   it('always shows the scenario title and the nothing-is-saved notice', async () => {
     const scenario = getScenario(SCENARIO_ID);
