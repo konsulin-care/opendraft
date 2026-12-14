@@ -13,6 +13,9 @@
  * 5. create gitstub and install the fetch interceptor.
  */
 
+// isomorphic-git and lightning-fs read and write through a global `Buffer`,
+// which browsers do not provide; the polyfill must run before git loads.
+import '../github/buffer-polyfill';
 import { openProjectFs } from '@opendraft/git';
 import type { Gitstub } from '../gitstub';
 import { createGitstub } from '../gitstub';
