@@ -5,10 +5,11 @@ import { printReport, type Finding } from '../output.js';
 import { applyPolicy, isKnownCode, readPolicy, splitIgnoreArgs } from '../policy.js';
 import { cliProtocolOptions } from '../protocol.js';
 import { resolveManuscript } from '../resolve-manuscript.js';
+import { applyValidationFixes } from './validate-fix.js';
 
 /** Flags accepted by the `validate` command. */
 const VALIDATE_ARG_SPEC: ArgSpec = {
-  flags: ['--json', '--offline', '--release'],
+  flags: ['--json', '--offline', '--release', '--fix'],
   values: { '-m': 'manuscript', '--manuscript': 'manuscript' },
 };
 
@@ -62,8 +63,8 @@ function toFindings(found: Awaited<ReturnType<typeof validateProject>>): Finding
  * validating leniently.
  *
  * @param args - Optional project root (defaults to cwd) plus the flags
- *               `--json`, `--offline`, `--release`, repeatable `--ignore`
- *               and `-m`/`--manuscript`.
+ *               `--json`, `--offline`, `--release`, `--fix`, repeatable
+ *               `--ignore` and `-m`/`--manuscript`.
  * @returns Exit code: 0 when no errors remain after policy (warnings allowed),
  *          1 otherwise, 2 on usage errors or an unknown manuscript id.
  */
@@ -87,12 +88,18 @@ export async function validateCommand(args: string[]): Promise<number> {
   const root = parsed.positionals[0] ?? process.cwd();
   const selected = selectManuscript(root, parsed.options.manuscript);
   if (!selected.ok) return 2;
-  const found = await validateProject(new NodeFsWorkspace(root), {
+  const ws = new NodeFsWorkspace(root);
+  const options = {
     ...cliProtocolOptions({ offline: parsed.options['--offline'] === true }),
     offline: parsed.options['--offline'] === true,
     release: parsed.options['--release'] === true,
     manuscript: selected.manuscript,
-  });
+  };
+  let found = await validateProject(ws, options);
+  if (parsed.options['--fix'] === true) {
+    const changed = await applyValidationFixes(ws, toFindings(found));
+    if (changed.length > 0) found = await validateProject(ws, options);
+  }
   const policy = readPolicy(root);
   const applied = applyPolicy(toFindings(found), {
     ignore: new Set([...policy.ignore, ...ignores.codes]),
