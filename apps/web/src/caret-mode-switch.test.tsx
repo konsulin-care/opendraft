@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from 'vitest';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { Editor, rootCtx, defaultValueCtx, editorViewCtx } from '@milkdown/kit/core';
 import { commonmark } from '@milkdown/kit/preset/commonmark';
 import { getMarkdown } from '@milkdown/kit/utils';
@@ -11,6 +11,7 @@ import {
   requestFocusForShort,
 } from './caret-mode-switch';
 import { fulfillPendingFocus } from './block-editor/editor-inspection';
+import { INACTIVE_STATE } from './editor-commands/types';
 import { useEditorCommands } from './hooks/useEditorCommands';
 
 const DOC = '# Title\n\nFirst paragraph.\n\nLast paragraph here.\n';
@@ -64,6 +65,7 @@ describe('toolbar commands target the focused block editor', () => {
     const first = await mountBlockEditor();
     const second = await mountBlockEditor('# Second\n\nOther text.\n');
     const { result } = renderHook(() => useEditorCommands('wysiwyg', noSourceView));
+    await waitFor(() => expect(result.current.canFormat).toBe(true));
     const pm = first.action((ctx) => ctx.get(editorViewCtx)).dom as HTMLElement;
     expect(pm.classList.contains('ProseMirror')).toBe(true);
     // The focus pointer picks the target (crepe-config wires focusin to it).
@@ -75,13 +77,22 @@ describe('toolbar commands target the focused block editor', () => {
     expect(markdownOf(second)).toBe(beforeSecond);
   }, 20000);
 
-  it('treats commands as no-ops while no block editor is registered', () => {
+  it('treats commands as no-ops while no block editor is registered', async () => {
     const { result } = renderHook(() => useEditorCommands('wysiwyg', noSourceView));
+    await waitFor(() => expect(result.current.canFormat).toBe(true));
     act(() => {
       result.current.toggleBold();
       result.current.setHeading(1);
     });
     expect(result.current.activeState()).toMatchObject({ bold: false, heading: 0 });
+  }, 20000);
+
+  it('reports a non-formattable inactive command set until the milkdown set resolves', async () => {
+    const { result } = renderHook(() => useEditorCommands('wysiwyg', noSourceView));
+    expect(result.current.canFormat).toBe(false);
+    expect(result.current.activeState()).toEqual(INACTIVE_STATE);
+    await waitFor(() => expect(result.current.canFormat).toBe(true));
+    expect(result.current.activeState()).toEqual(INACTIVE_STATE);
   }, 20000);
 });
 
