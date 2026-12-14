@@ -14,7 +14,6 @@ describe('validateAssembly: consistency', () => {
       blockFiles: { 'blocks/_intro.qmd': '# Intro\n\nbody', 'blocks/_methods.qmd': '# Methods\n\nm1' },
       files: ['_intro.qmd', '_methods.qmd'],
     });
-
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.warnings).toEqual([]);
@@ -26,7 +25,6 @@ describe('validateAssembly: consistency', () => {
       blockFiles: {},
       files: [],
     });
-
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.message.includes('ghost.qmd'))).toBe(true);
   });
@@ -37,7 +35,6 @@ describe('validateAssembly: consistency', () => {
       blockFiles: { 'blocks/_intro.qmd': '# Intro\n\nbody' },
       files: ['_intro.qmd'],
     });
-
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.message.includes('duplicate'))).toBe(true);
   });
@@ -48,7 +45,6 @@ describe('validateAssembly: consistency', () => {
       blockFiles: { 'blocks/_intro.qmd': '' },
       files: ['_intro.qmd'],
     });
-
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
   });
@@ -61,7 +57,6 @@ describe('validateAssembly: drafts and paths', () => {
       blockFiles: { 'blocks/_intro.qmd': '# Intro\n\nbody' },
       files: ['_intro.qmd', '_scratch.qmd'],
     });
-
     expect(result.valid).toBe(true);
     expect(result.warnings.some((e) => e.message.includes('scratch.qmd'))).toBe(true);
   });
@@ -72,7 +67,6 @@ describe('validateAssembly: drafts and paths', () => {
       blockFiles: {},
       files: [],
     });
-
     expect(result.valid).toBe(false);
   });
 });
@@ -81,10 +75,20 @@ describe('validateAssembly: heading anchors', () => {
   it("rejects an included block whose heading anchor differs from 'sec-<short>'", () => {
     const result = validateAssembly({
       assembly: '{{< include blocks/_intro.qmd >}}',
-      blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-other .deo-introduction}\n\nbody' },
+      blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-other .deo-introduction {-}}\n\nbody' },
       files: ['_intro.qmd'],
     });
+    expect(result.valid).toBe(false);
+    expect(result.errors.some((e) => e.message.includes('anchor'))).toBe(true);
+    expect(result.errors.some((e) => e.message.includes('sec-intro'))).toBe(true);
+  });
 
+  it('reports an anchor mismatch for a {-} heading whose anchor is not sec-<short>', () => {
+    const result = validateAssembly({
+      assembly: '{{< include blocks/_intro.qmd >}}',
+      blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-other .deo-introduction {-}}\n\nbody' },
+      files: ['_intro.qmd'],
+    });
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.message.includes('anchor'))).toBe(true);
     expect(result.errors.some((e) => e.message.includes('sec-intro'))).toBe(true);
@@ -96,7 +100,6 @@ describe('validateAssembly: heading anchors', () => {
       blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-intro .deo-introduction}\n\nbody' },
       files: ['_intro.qmd'],
     });
-
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.warnings).toEqual([]);
@@ -108,7 +111,6 @@ describe('validateAssembly: heading anchors', () => {
       blockFiles: { 'blocks/_intro.qmd': 'plain body text\nsecond line' },
       files: ['_intro.qmd'],
     });
-
     expect(result.valid).toBe(true);
     expect(result.errors.some((e) => e.message.includes('anchor'))).toBe(false);
   });
@@ -126,7 +128,6 @@ describe('validateAssembly: optional role class', () => {
       blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-intro}\n\nbody' },
       files: ['_intro.qmd'],
     });
-
     expect(withClass.valid).toBe(true);
     expect(withClass.errors).toEqual([]);
     expect(withoutClass.valid).toBe(true);
@@ -141,7 +142,6 @@ describe('validateAssembly: naming rules', () => {
       blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-intro}\n\nbody' },
       files: ['_intro.qmd', 'intro.qmd'],
     });
-
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.message.includes('opendraft block normalize'))).toBe(true);
   });
@@ -152,25 +152,20 @@ describe('validateAssembly: naming rules', () => {
       blockFiles: {},
       files: [],
     });
-
     expect(legacyInclude.valid).toBe(false);
     expect(legacyInclude.errors.some((e) => e.message.includes('opendraft block normalize'))).toBe(true);
-
     const longStem = 'a'.repeat(41);
     const longInclude = validateAssembly({
       assembly: `{{< include blocks/_${longStem}.qmd >}}`,
       blockFiles: {},
       files: [],
     });
-
     expect(longInclude.valid).toBe(false);
-
     const longFile = validateAssembly({
       assembly: '',
       blockFiles: {},
       files: [`_${longStem}.qmd`],
     });
-
     expect(longFile.valid).toBe(false);
     expect(longFile.errors.some((e) => e.message.includes('invalid block file name'))).toBe(true);
   });
@@ -185,7 +180,6 @@ describe('validateAssembly: outcomes unchanged by anchor check', () => {
     });
     expect(missing.valid).toBe(false);
     expect(missing.errors.some((e) => e.message.includes('ghost.qmd'))).toBe(true);
-
     const duplicate = validateAssembly({
       assembly: ['{{< include blocks/_intro.qmd >}}', '{{< include blocks/_intro.qmd >}}'].join('\n'),
       blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-intro}\n\nbody' },
@@ -193,7 +187,6 @@ describe('validateAssembly: outcomes unchanged by anchor check', () => {
     });
     expect(duplicate.valid).toBe(false);
     expect(duplicate.errors.some((e) => e.message.includes('duplicate'))).toBe(true);
-
     const orphan = validateAssembly({
       assembly: '{{< include blocks/_intro.qmd >}}',
       blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-intro}\n\nbody' },
@@ -212,7 +205,6 @@ describe('validateAssembly: heading classes', () => {
       blockFiles: { 'blocks/_intro.qmd': '# Intro {#sec-intro .deo-bogus}\n\nbody' },
       files: ['_intro.qmd'],
     });
-
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.message.includes('.deo-bogus'))).toBe(true);
   });
@@ -225,7 +217,6 @@ describe('validateAssembly: heading classes', () => {
       },
       files: ['_methods.qmd'],
     });
-
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
   });
@@ -241,7 +232,6 @@ describe('validateAssembly: heading classes', () => {
       blockFiles: { 'blocks/_methods.qmd': '# Methods {#sec-methods .deo-methods}\n\nbody' },
       files: ['_methods.qmd'],
     });
-
     expect(generic.errors).toEqual([]);
     expect(role.errors).toEqual([]);
   });
@@ -250,17 +240,29 @@ describe('validateAssembly: heading classes', () => {
 describe('validateAssembly: duplicate anchors', () => {
   it('returns one error when two included blocks share the anchor sec-intro', () => {
     const result = validateAssembly({
-      assembly: [
-        '{{< include blocks/_intro.qmd >}}',
-        '{{< include blocks/_other.qmd >}}',
-      ].join('\n'),
+      assembly: ['{{< include blocks/_intro.qmd >}}', '{{< include blocks/_other.qmd >}}'].join('\n'),
       blockFiles: {
-        'blocks/_intro.qmd': '# Intro {#sec-intro .deo-introduction}\n\nbody',
-        'blocks/_other.qmd': '# Other {#sec-intro .doco-section}\n\nbody',
+        'blocks/_intro.qmd': '# Intro {#sec-intro .deo-introduction {-}}\n\nbody',
+        'blocks/_other.qmd': '# Other {#sec-intro .doco-section {-}}\n\nbody',
       },
       files: ['_intro.qmd', '_other.qmd'],
     });
+    expect(result.valid).toBe(false);
+    const duplicates = result.errors.filter(
+      (e) => e.message.includes('duplicate anchor') && e.message.includes('sec-intro'),
+    );
+    expect(duplicates).toHaveLength(1);
+  });
 
+  it('returns one error when two {-} blocks share the anchor sec-intro', () => {
+    const result = validateAssembly({
+      assembly: ['{{< include blocks/_intro.qmd >}}', '{{< include blocks/_other.qmd >}}'].join('\n'),
+      blockFiles: {
+        'blocks/_intro.qmd': '# Intro {#sec-intro .deo-introduction {-}}\n\nbody',
+        'blocks/_other.qmd': '# Other {#sec-intro .doco-section {-}}\n\nbody',
+      },
+      files: ['_intro.qmd', '_other.qmd'],
+    });
     expect(result.valid).toBe(false);
     const duplicates = result.errors.filter(
       (e) => e.message.includes('duplicate anchor') && e.message.includes('sec-intro'),
@@ -276,7 +278,6 @@ describe('validateAssembly: heading warnings', () => {
       blockFiles: { 'blocks/_intro.qmd': 'plain body text\nsecond line' },
       files: ['_intro.qmd'],
     });
-
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.warnings.some((w) => w.message.includes('missing heading'))).toBe(true);
@@ -290,7 +291,6 @@ describe('validateAssembly: heading warnings', () => {
       },
       files: ['_intro.qmd'],
     });
-
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.warnings.some((w) => w.message.includes('level-1 heading'))).toBe(true);

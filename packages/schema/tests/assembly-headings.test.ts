@@ -38,3 +38,16 @@ describe('analyzeBlockHeading: class rule', () => {
     expect(result.errors).toEqual([]);
   });
 });
+
+describe('analyzeBlockHeading: {-} unnumbered token', () => {
+  it('parses anchor and class from a heading with a {-} unnumbered token', () => {
+    const result = analyzeBlockHeading(
+      PATH,
+      '# Declarations {#sec-declarations .doco-section {-}}\n\nbody',
+    );
+
+    expect(result.anchor).toBe('sec-declarations');
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+});

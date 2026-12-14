@@ -11,8 +11,11 @@ import { SECTION_ROLES } from './naming.js';
 /** Matches a level-1 Markdown heading line (after trimming). */
 const LEVEL_ONE_RE = /^#\s/;
 
-/** Matches the trailing attribute block of a heading, e.g. `{#sec-intro .deo-intro}`. */
-const ATTRIBUTES_RE = /\{([^}]*)\}\s*$/;
+/**
+ * Matches the trailing attribute block of a heading, e.g.
+ * `{#sec-intro .deo-intro}`. Allows a nested `{-}` unnumbered token.
+ */
+const ATTRIBUTES_RE = /\{((?:[^{}]|\{[^{}]*\})*)\}\s*$/;
 
 /** Matches a `.class` token inside a heading attribute block. */
 const CLASS_TOKEN_RE = /^\.[A-Za-z0-9_-]+$/;
@@ -56,7 +59,7 @@ function parseHeadingAttributes(line: string): { anchor: string | null; classes:
   let anchor: string | null = null;
   const classes: string[] = [];
   for (const token of attributes[1].split(/\s+/)) {
-    if (token === '') continue;
+    if (token === '' || token === '{-}') continue;
     if (token.startsWith('#') && anchor === null) {
       anchor = token.slice(1);
     } else if (token.startsWith('.') && CLASS_TOKEN_RE.test(token)) {
