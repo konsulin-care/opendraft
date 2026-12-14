@@ -74,6 +74,13 @@ function isLanguageMode(pkg: string | undefined): boolean {
  * @returns The chunk name, or undefined to leave the module in its default chunk.
  */
 export function vendorChunk(id: string): string | undefined {
+  // Vite's __vitePreload helper is a synthetic module with no node_modules
+  // segment, so without this it landed in whichever vendor chunk imported it
+  // first. That put it in vendor-milkdown-crepe, and every bundle entry that
+  // calls __vitePreload then imported that chunk, dragging the whole editor
+  // stack onto the first-paint path.
+  if (id.includes('vite/preload-helper')) return 'vite-preload';
+
   const pkg = packageName(id);
   if (!pkg) return undefined;
 

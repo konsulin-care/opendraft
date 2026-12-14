@@ -29,6 +29,15 @@ describe('vendorChunk', () => {
       ),
     ).toBe('vendor-codemirror-core');
   });
+
+  it('gives the Vite preload helper its own chunk', () => {
+    expect(vendorChunk('\0vite/preload-helper.js')).toBe('vite-preload');
+  });
+
+  it('leaves application source ids outside node_modules unchunked', () => {
+    expect(vendorChunk('/repo/apps/web/src/main.tsx')).toBeUndefined();
+    expect(vendorChunk('apps/web/src/components/EditorArea.tsx')).toBeUndefined();
+  });
 });
 
 describe('vendorChunk editor stacks', () => {
