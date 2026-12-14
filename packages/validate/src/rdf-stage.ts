@@ -61,6 +61,7 @@ export async function validateRdfStage(
 ): Promise<Finding[]> {
   const out: Finding[] = [];
   for (const { id, path } of await entries(ws)) {
+    if (options.manuscript !== undefined && id !== options.manuscript) continue;
     const metadataErrors = manuscriptFindings.filter(
       (f) =>
         f.level === 'error' &&
@@ -80,8 +81,15 @@ function metadataSkipReason(count: number): string {
   return `metadata stage has ${count} blocking ${count === 1 ? 'finding' : 'findings'}`;
 }
 
-function skipFinding(path: string, reason: string): Finding {
-  return { level: 'warning', location: path, path: 'rdf', message: `RDF skipped: ${reason}` };
+function skipFinding(path: string, reason: string, code = 'OD502'): Finding {
+  return {
+    level: 'warning',
+    location: path,
+    path: 'rdf',
+    message: `RDF skipped: ${reason}`,
+    code,
+    stage: 'rdf',
+  };
 }
 
 function resultFinding(
@@ -99,7 +107,27 @@ function resultFinding(
     location,
     path: [r.focusNode.value, r.path?.value].filter(Boolean).join(' '),
     message: r.message[0]?.value ?? `SHACL ${sev}`,
+    code: 'OD501',
+    stage: 'rdf',
   };
+}
+
+function statusSkip(
+  path: string,
+  pin: string,
+  resolved: { status: string; reason?: string },
+): Finding | null {
+  if (resolved.status === 'unavailable') {
+    return skipFinding(
+      path,
+      `protocol ${pin} unavailable (${resolved.reason}); try \`opendraft protocol upgrade\``,
+      'OD503',
+    );
+  }
+  if (resolved.status === 'incompatible') {
+    return skipFinding(path, `protocol ${pin} is incompatible; run \`opendraft protocol upgrade\``, 'OD504');
+  }
+  return null;
 }
 
 async function validateOne(
@@ -110,39 +138,35 @@ async function validateOne(
 ): Promise<Finding[]> {
   const out: Finding[] = [];
   const skip = (reason: string): Finding[] => [skipFinding(path, reason)];
-  {
-    const snapshot = await loadManuscriptSnapshot(ws, { id, path }, { sourceRevision: options.sourceRevision });
-    const pin = options.protocol ?? snapshot.protocolCommit;
-    if (!pin) return skip('no protocol pin in opendraft.yml');
-    if (!options.history) return skip('protocol history unavailable');
-    const resolved = await resolveProtocol(pin, {
-      history: options.history,
-      repository: (options.repository ?? snapshot.protocolRepository ?? 'konsulin-care/opendraft')
-        .replace(/^https?:\/\/github\.com\//, '')
-        .replace(/\/+$/, ''),
-      fetch: options.fetch,
-      cache: options.cache,
-      offline: options.offline,
-    });
-    if (resolved.status === 'unavailable') {
-      return skip(`protocol ${pin} unavailable (${resolved.reason}); try \`opendraft protocol upgrade\``);
-    }
-    if (resolved.status === 'incompatible') {
-      return skip(`protocol ${pin} is incompatible; run \`opendraft protocol upgrade\``);
-    }
-    if (resolved.status === 'fetched') {
-      out.push({
-        level: 'warning',
-        location: path,
-        path: 'rdf',
-        message: `protocol ${pin} is unknown to this opendraft; upgrade opendraft`,
-      });
-    }
-    const data = parseTurtle(compileManuscriptGraph(snapshot));
-    const base = parseTurtle(fileEnding(resolved.files, 'article.shacl.ttl'));
-    const release = parseTurtle(fileEnding(resolved.files, 'article-release.shacl.ttl'));
-    const { report } = await validateWithProfile(data, { base, release });
-    out.push(...report.results.map((r) => resultFinding(r, path)));
+  const snapshot = await loadManuscriptSnapshot(ws, { id, path }, { sourceRevision: options.sourceRevision });
+  const pin = options.protocol ?? snapshot.protocolCommit;
+  if (!pin) return skip('no protocol pin in opendraft.yml');
+  if (!options.history) return skip('protocol history unavailable');
+  const resolved = await resolveProtocol(pin, {
+    history: options.history,
+    repository: (options.repository ?? snapshot.protocolRepository ?? 'konsulin-care/opendraft')
+      .replace(/^https?:\/\/github\.com\//, '')
+      .replace(/\/+$/, ''),
+    fetch: options.fetch,
+    cache: options.cache,
+    offline: options.offline,
+  });
+  if (resolved.status === 'unavailable' || resolved.status === 'incompatible') {
+    const skipped = statusSkip(path, pin, resolved);
+    return skipped === null ? [] : [skipped];
   }
+  if (resolved.status === 'fetched') {
+    out.push({
+      level: 'warning',
+      location: path,
+      path: 'rdf',
+      message: `protocol ${pin} is unknown to this opendraft; upgrade opendraft`,
+    });
+  }
+  const data = parseTurtle(compileManuscriptGraph(snapshot));
+  const base = parseTurtle(fileEnding(resolved.files, 'article.shacl.ttl'));
+  const release = parseTurtle(fileEnding(resolved.files, 'article-release.shacl.ttl'));
+  const { report } = await validateWithProfile(data, { base, release });
+  out.push(...report.results.map((r) => resultFinding(r, path)));
   return out;
 }
