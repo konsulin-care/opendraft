@@ -25,23 +25,25 @@ function idMismatches(config: unknown): string[] {
  */
 export async function validateProjectStage(ws: WorkspaceAdapter): Promise<Finding[]> {
   const findings: Finding[] = [];
-  const err = (path: string, message: string): void => {
-    findings.push({ level: 'error', location: LOCATION, path, message });
+  const err = (path: string, message: string, code: string): void => {
+    findings.push({ level: 'error', location: LOCATION, path, message, code, stage: 'project' });
   };
   const raw = await ws.readFile('opendraft.yml');
   if (raw === null) {
-    err('opendraft.yml', 'opendraft.yml is missing');
+    err('opendraft.yml', 'opendraft.yml is missing', 'OD101');
   } else {
     let config: unknown;
     try {
       config = parse(raw);
     } catch (e) {
-      err('opendraft.yml', `invalid YAML: ${e instanceof Error ? e.message : String(e)}`);
+      err('opendraft.yml', `invalid YAML: ${e instanceof Error ? e.message : String(e)}`, 'OD101');
     }
     if (config !== undefined) {
       const result = validateOpendraft(config);
-      for (const e of result.errors) err('opendraft.yml', `${e.path}: ${e.message}`);
-      for (const msg of idMismatches(config)) err('opendraft.yml', msg);
+      for (const e of result.errors) {
+        err('opendraft.yml', `${e.path}: ${e.message}`, e.code ?? 'OD101');
+      }
+      for (const msg of idMismatches(config)) err('opendraft.yml', msg, 'OD102');
     }
   }
   if ((await ws.readFile('manuscripts/references.bib')) === null) {
@@ -50,6 +52,8 @@ export async function validateProjectStage(ws: WorkspaceAdapter): Promise<Findin
       location: LOCATION,
       path: 'manuscripts/references.bib',
       message: 'manuscripts/references.bib is missing',
+      code: 'OD103',
+      stage: 'project',
     });
   }
   return findings;

@@ -16,6 +16,9 @@ describe('manuscript stage', () => {
   it('reports missing required files as errors at the manuscript', async () => {
     const f = await run({});
     expect(f.some((x) => x.level === 'error' && x.location === 'manuscripts/m')).toBe(true);
+    const metadata = f.filter((x) => x.level === 'error' && x.location === 'manuscripts/m');
+    expect(metadata.every((x) => x.stage === 'metadata')).toBe(true);
+    expect(metadata.every((x) => /^OD2\d{2}$/.test(x.code ?? ''))).toBe(true);
   });
 
   it('reports legacy blocks and orphans, located at project-relative files', async () => {
@@ -30,6 +33,9 @@ describe('manuscript stage', () => {
     expect(f.some((x) => x.level === 'warning' && x.location === 'manuscripts/m/article.qmd')).toBe(
       true,
     );
+    const assembly = f.filter((x) => x.location === 'manuscripts/m/article.qmd');
+    expect(assembly.every((x) => x.stage === 'assembly')).toBe(true);
+    expect(assembly.every((x) => /^OD3\d{2}$/.test(x.code ?? ''))).toBe(true);
   });
 
   it('publish issues are warnings, errors with release', async () => {
@@ -38,6 +44,8 @@ describe('manuscript stage', () => {
     const b = await run(files, true);
     const pa = a.filter((x) => x.location.endsWith('.yml'));
     expect(pa.every((x) => x.level !== 'error' || x.message.length > 0)).toBe(true);
+    expect(pa.every((x) => x.stage === 'metadata')).toBe(true);
+    expect(pa.every((x) => /^OD2\d{2}$/.test(x.code ?? ''))).toBe(true);
     expect(b.filter((x) => x.level === 'error').length).toBeGreaterThanOrEqual(
       a.filter((x) => x.level === 'error').length,
     );

@@ -32,15 +32,117 @@ export async function checkManuscriptAssembly(
     if (text !== null) blockFiles[`blocks/${f}`] = text;
   }
   const result = validateAssembly({ assembly, blockFiles, files });
-  const push = (level: 'error' | 'warning', e: { path: string; message: string }): void => {
-    out.push({ level, location: `${mpath}/article.qmd`, path: e.path, message: e.message });
+  const push = (
+    level: 'error' | 'warning',
+    e: { path: string; message: string; code?: string },
+  ): void => {
+    out.push({
+      level,
+      location: `${mpath}/article.qmd`,
+      path: e.path,
+      message: e.message,
+      code: e.code,
+      stage: 'assembly',
+    });
   };
   for (const e of result.errors) push('error', e);
   for (const e of result.warnings) push('warning', e);
   for (const c of await checkCitekeys(ws, mpath, assembly, blockFiles)) {
-    out.push({ level: 'error', location: c.location, path: 'citekeys', message: c.message });
+    out.push({
+      level: 'error',
+      location: c.location,
+      path: 'citekeys',
+      message: c.message,
+      code: c.message.startsWith('Failed to parse bibliography') ? 'OD402' : 'OD401',
+      stage: 'citekeys',
+    });
   }
   return out;
+}
+
+interface MetaDocs {
+  docs: Record<string, unknown>;
+  parseErrors: Partial<Record<PublishFileKey, string>>;
+  findings: Finding[];
+}
+
+async function loadMetaDocs(ws: WorkspaceAdapter, path: string): Promise<MetaDocs> {
+  const docs: Record<string, unknown> = {};
+  const parseErrors: Partial<Record<PublishFileKey, string>> = {};
+  const findings: Finding[] = [];
+  for (const [key, file] of META_FILES) {
+    const text = await ws.readFile(`${path}/${file}`);
+    if (text === null) continue;
+    try {
+      docs[key] = parse(text);
+    } catch (e) {
+      parseErrors[key] = e instanceof Error ? e.message : String(e);
+      findings.push({
+        level: 'error',
+        location: `${path}/${file}`,
+        path: key,
+        message: `invalid YAML: ${parseErrors[key]}`,
+        code: 'OD202',
+        stage: 'metadata',
+      });
+    }
+  }
+  return { docs, parseErrors, findings };
+}
+
+function metaLevel(level: string, release: boolean): Finding['level'] {
+  if (level === 'commit') return 'error';
+  if (level === 'publish' && release) return 'error';
+  return 'warning';
+}
+
+interface MetaContext {
+  id: string;
+  path: string;
+  release: boolean;
+  docs: Record<string, unknown>;
+  parseErrors: Partial<Record<PublishFileKey, string>>;
+}
+
+function metadataIssueFindings(ctx: MetaContext): Finding[] {
+  const findings: Finding[] = [];
+  const input = { ...ctx.docs, manuscriptId: ctx.id, parseErrors: ctx.parseErrors };
+  for (const issue of checkMetadata(input)) {
+    const file = META_FILES.find(([k]) => issue.path.startsWith(k))?.[1] ?? '_frontmatter.yml';
+    findings.push({
+      level: metaLevel(issue.level, ctx.release),
+      location: `${ctx.path}/${file}`,
+      path: issue.path,
+      message: issue.message,
+      code: issue.code,
+      stage: 'metadata',
+    });
+  }
+  return findings;
+}
+
+async function metadataFindings(
+  ws: WorkspaceAdapter,
+  id: string,
+  path: string,
+  release: boolean,
+): Promise<Finding[]> {
+  const findings: Finding[] = [];
+  const names = await ws.listFiles(path);
+  for (const e of validateManuscript(id, names).errors) {
+    findings.push({
+      level: 'error',
+      location: path,
+      path: e.path,
+      message: e.message,
+      code: e.code,
+      stage: 'metadata',
+    });
+  }
+  const { docs, parseErrors, findings: parseFindings } = await loadMetaDocs(ws, path);
+  findings.push(...parseFindings);
+  findings.push(...metadataIssueFindings({ id, path, release, docs, parseErrors }));
+  return findings;
 }
 
 async function manuscriptEntries(ws: WorkspaceAdapter): Promise<Array<{ id: string; path: string }>> {
@@ -76,39 +178,7 @@ export async function validateManuscriptStage(
 ): Promise<Finding[]> {
   const findings: Finding[] = [];
   for (const { id, path } of await manuscriptEntries(ws)) {
-    const names = await ws.listFiles(path);
-    for (const e of validateManuscript(id, names).errors) {
-      findings.push({ level: 'error', location: path, path: e.path, message: e.message });
-    }
-    const docs: Record<string, unknown> = {};
-    const parseErrors: Partial<Record<PublishFileKey, string>> = {};
-    for (const [key, file] of META_FILES) {
-      const text = await ws.readFile(`${path}/${file}`);
-      if (text === null) continue;
-      try {
-        docs[key] = parse(text);
-      } catch (e) {
-        parseErrors[key] = e instanceof Error ? e.message : String(e);
-        findings.push({
-          level: 'error',
-          location: `${path}/${file}`,
-          path: key,
-          message: `invalid YAML: ${parseErrors[key]}`,
-        });
-      }
-    }
-    for (const issue of checkMetadata({ ...docs, manuscriptId: id, parseErrors })) {
-      const level =
-        issue.level === 'commit'
-          ? 'error'
-          : issue.level === 'publish'
-            ? release
-              ? 'error'
-              : 'warning'
-            : 'warning';
-      const file = META_FILES.find(([k]) => issue.path.startsWith(k))?.[1] ?? '_frontmatter.yml';
-      findings.push({ level, location: `${path}/${file}`, path: issue.path, message: issue.message });
-    }
+    findings.push(...(await metadataFindings(ws, id, path, release)));
     findings.push(...(await checkManuscriptAssembly(ws, path)));
   }
   return findings;
