@@ -30,6 +30,42 @@ const SESSION: BffSession = {
 };
 
 const captured = vi.hoisted(() => ({ view: null as ManuscriptViewProps | null, boom: false }));
+const conflict = vi.hoisted(() => ({
+  file: null as { path: string } | null,
+  evaluated: [] as string[],
+}));
+
+vi.mock('./conflicts/ConflictFileView', () => {
+  conflict.evaluated.push('conflict-view');
+  return {
+    ConflictFileView: ({ path }: { path: string }) => (
+      <div data-testid="conflict-file-view">{path}</div>
+    ),
+  };
+});
+
+vi.mock('./conflicts/preload-conflict-view', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('./conflicts/preload-conflict-view')
+  >();
+  return {
+    ...actual,
+    preloadConflictFileView: vi.fn(actual.preloadConflictFileView),
+  };
+});
+
+vi.mock('../conflicts/conflict-context', async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import('../conflicts/conflict-context')
+  >();
+  return {
+    ...actual,
+    useFileConflict: (path: string) => ({
+      ...actual.useFileConflict(path),
+      file: conflict.file,
+    }),
+  };
+});
 
 vi.mock('./ManuscriptEditor', () => ({
   ManuscriptEditor: ({ defaultValue, path }: { defaultValue: string; path: string }) => (
@@ -122,6 +158,42 @@ describe('EditorArea', () => {
 
     expect(screen.getByTestId('manuscript-view').textContent).toBe('manuscripts/paper');
     expect(screen.queryByTestId('manuscript-editor')).toBeNull();
+  });
+});
+
+describe('EditorArea pending merge', () => {
+  it('preloads the conflict view before rendering the merge pane', async () => {
+    expect(conflict.evaluated).toEqual([]);
+    const { preloadConflictFileView } = await import(
+      './conflicts/preload-conflict-view'
+    );
+
+    await preloadConflictFileView();
+
+    expect(conflict.evaluated).toContain('conflict-view');
+  });
+
+  it('prefetches the conflict view and renders it for the active path', async () => {
+    conflict.file = { path: 'manuscripts/paper/article.qmd' };
+    const { preloadConflictFileView } = await import(
+      './conflicts/preload-conflict-view'
+    );
+    vi.mocked(preloadConflictFileView).mockClear();
+    try {
+      render(
+        <EditorArea
+          {...props({
+            file: { path: 'manuscripts/paper/article.qmd', text: '# body' },
+          })}
+        />,
+      );
+
+      expect(preloadConflictFileView).toHaveBeenCalledTimes(1);
+      const pane = await screen.findByTestId('conflict-file-view');
+      expect(pane.textContent).toBe('manuscripts/paper/article.qmd');
+    } finally {
+      conflict.file = null;
+    }
   });
 });
 
