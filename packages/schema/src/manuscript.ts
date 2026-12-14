@@ -31,6 +31,7 @@ export function validateManuscript(id: string, files: string[]): ValidationResul
   if (!id || !MANUSCRIPT_ID_PATTERN.test(id)) {
     errors.push({
       path: 'id',
+      code: 'OD204',
       message: `Invalid manuscript identifier "${id}". Must match ${MANUSCRIPT_ID_PATTERN}.`,
     });
   }
@@ -39,6 +40,7 @@ export function validateManuscript(id: string, files: string[]): ValidationResul
     if (!files.includes(required)) {
       errors.push({
         path: `files[${required}]`,
+        code: 'OD203',
         message: `Missing required file "${required}".`,
       });
     }

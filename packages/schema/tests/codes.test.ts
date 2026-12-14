@@ -7,6 +7,10 @@ import {
   getCodeDefinition,
   stageForCode,
   validateAssembly,
+  validateBlockStructure,
+  validateManifest,
+  validateManuscript,
+  checkAuthorIntegrity,
   type ValidationCodeDefinition,
 } from '../src/index.js';
 
@@ -143,5 +147,108 @@ describe('validateAssembly: finding codes', () => {
     expect(classError?.code).toBeDefined();
     expect(duplicate?.code).toBeDefined();
     expect(duplicate?.code).not.toBe(classError?.code);
+  });
+});
+
+/** Assert every finding carries a code declared in the registry. */
+function expectAllDeclared(errors: ReadonlyArray<{ code?: string }>): void {
+  expect(errors.length).toBeGreaterThan(0);
+  for (const error of errors) {
+    expect(error.code).toBeDefined();
+    expect(CODE_REGISTRY[error.code as string]).toBeDefined();
+  }
+}
+
+describe('validateManuscript: finding codes', () => {
+  it('codes every validateManuscript finding', () => {
+    expectAllDeclared(validateManuscript('Bad_ID!', []).errors);
+  });
+
+  it('shares one code between all missing required files', () => {
+    const { errors } = validateManuscript('my-article', []);
+    const missing = errors.filter((error) => error.path.startsWith('files['));
+    expect(missing).toHaveLength(4);
+    expect(new Set(missing.map((error) => error.code)).size).toBe(1);
+    expectAllDeclared(missing);
+  });
+
+  it('gives a manuscript id violation a code distinct from the missing-file code', () => {
+    const { errors } = validateManuscript('Bad_ID!', []);
+    const idError = errors.find((error) => error.path === 'id');
+    const fileError = errors.find((error) => error.path.startsWith('files['));
+    expect(idError?.code).toBeDefined();
+    expect(fileError?.code).toBeDefined();
+    expect(idError?.code).not.toBe(fileError?.code);
+  });
+});
+
+describe('validateManifest: finding codes', () => {
+  it('codes every validateManifest finding', () => {
+    const { errors } = validateManifest({
+      version: '1.0.0',
+      blocks: [{ id: 'a1b2c3d4', file: 'wrong-file.qmd', title: 'Intro' }],
+    });
+    expectAllDeclared(errors);
+  });
+
+  it('shares one code between duplicate manifest block ids on different paths', () => {
+    const { errors } = validateManifest({
+      version: '1.0.0',
+      blocks: [
+        { id: 'a1b2c3d4', file: 'a1b2c3d4.qmd', title: 'One' },
+        { id: 'a1b2c3d4', file: 'a1b2c3d4.qmd', title: 'Two' },
+        { id: 'a1b2c3d4', file: 'a1b2c3d4.qmd', title: 'Three' },
+      ],
+    });
+    const duplicates = errors.filter((error) => error.message.includes('Duplicate id'));
+    expect(duplicates).toHaveLength(2);
+    expect(duplicates[0].path).not.toBe(duplicates[1].path);
+    expect(duplicates[0].code).toBe(duplicates[1].code);
+    expectAllDeclared(duplicates);
+  });
+});
+
+describe('validateBlockStructure: finding codes', () => {
+  it('codes every validateBlockStructure finding', () => {
+    const { errors } = validateBlockStructure(
+      {
+        version: '9.0.0',
+        blocks: [{ id: 'A1b2c3d4', file: 'missing.qmd', title: 'Intro' }],
+      },
+      ['orphan.qmd'],
+      { 'missing.qmd': '' },
+    );
+    expectAllDeclared(errors);
+  });
+});
+
+describe('checkAuthorIntegrity: finding codes', () => {
+  it('codes every checkAuthorIntegrity finding', () => {
+    const errors = checkAuthorIntegrity({
+      affiliations: [
+        { id: 'ui', name: 'University of Indonesia' },
+        { id: 'ui', name: 'Duplicate' },
+      ],
+      authors: [
+        { name: { family: 'Lee' }, id: 'dup', affiliations: [{ ref: 'ghost' }] },
+        { name: { family: 'Kim' }, id: 'dup', 'on-behalf-of': 'nobody' },
+      ],
+    });
+    expectAllDeclared(errors);
+  });
+
+  it('shares one code between duplicate author ids on different paths', () => {
+    const errors = checkAuthorIntegrity({
+      authors: [
+        { name: { family: 'Lee' }, id: 'dup' },
+        { name: { family: 'Kim' }, id: 'dup' },
+        { name: { family: 'Park' }, id: 'dup' },
+      ],
+    });
+    const duplicates = errors.filter((error) => error.message.includes('duplicate author id'));
+    expect(duplicates).toHaveLength(2);
+    expect(duplicates[0].path).not.toBe(duplicates[1].path);
+    expect(duplicates[0].code).toBe(duplicates[1].code);
+    expectAllDeclared(duplicates);
   });
 });
