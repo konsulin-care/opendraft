@@ -5,8 +5,10 @@ import { resolvePublishIdentity } from './publish-identity.js';
 /** Severity of a publish profile issue. */
 export type PublishIssueLevel = 'commit' | 'publish' | 'warning';
 
-/** A single publish readiness issue: severity, dotted field path and message. */
+/** A single publish readiness issue: stable code, severity, dotted field path and message. */
 export interface PublishIssue {
+  /** Stable validation code declared in the registry, e.g. "OD206". */
+  code: string;
   level: PublishIssueLevel;
   /** Dotted field path, e.g. 'authors.1.affiliations' or 'license'. */
   path: string;
@@ -41,9 +43,9 @@ export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ROR_ID_PATTERN = /^[0-9a-z]{9}$/i;
 const FILE_KEYS: readonly PublishFileKey[] = ['frontmatter', 'author', 'abstract', 'opendraft'];
 
-/** Build one issue entry. */
-function issue(level: PublishIssueLevel, path: string, message: string): PublishIssue {
-  return { level, path, message };
+/** Build one issue entry with its registry code. */
+function issue(code: string, level: PublishIssueLevel, path: string, message: string): PublishIssue {
+  return { code, level, path, message };
 }
 
 /** Type guard for plain objects (YAML mappings parsed to records). */
@@ -90,14 +92,14 @@ function formatIssue(
   label: string,
 ): PublishIssue | null {
   const raw = text(value);
-  if (raw && !pattern.test(raw)) return issue('commit', path, `invalid ${label}: '${raw}'`);
+  if (raw && !pattern.test(raw)) return issue('OD206', 'commit', path, `invalid ${label}: '${raw}'`);
   return null;
 }
 
 /** Commit issue for a present ROR value that fails ROR id format, or null. */
 function rorIssue(value: unknown, path: string): PublishIssue | null {
   const raw = text(value);
-  if (raw && !isValidRor(raw)) return issue('commit', path, `invalid ROR id: '${raw}'`);
+  if (raw && !isValidRor(raw)) return issue('OD206', 'commit', path, `invalid ROR id: '${raw}'`);
   return null;
 }
 
@@ -141,7 +143,7 @@ function parseIssues(parseErrors: Partial<Record<PublishFileKey, string>>): Publ
   for (const key of FILE_KEYS) {
     const detail = parseErrors[key];
     if (detail === undefined) continue;
-    issues.push(issue('commit', key, detail ? `YAML parse error: ${detail}` : `YAML parse error in ${key}`));
+    issues.push(issue('OD202', 'commit', key, detail ? `YAML parse error: ${detail}` : `YAML parse error in ${key}`));
   }
   return issues;
 }
@@ -155,14 +157,14 @@ function documentIssues(
   const issues: PublishIssue[] = [];
   if (!errors.frontmatter) {
     if (!isRecord(frontmatter) || !text(frontmatter.title)) {
-      issues.push(issue('commit', 'title', 'missing title'));
+      issues.push(issue('OD201', 'commit', 'title', 'missing title'));
     }
     if (!isRecord(frontmatter) || !text(frontmatter.license)) {
-      issues.push(issue('warning', 'license', 'missing license'));
+      issues.push(issue('OD205', 'warning', 'license', 'missing license'));
     }
   }
   if (!errors.abstract && (!isRecord(abstract) || !text(abstract.abstract))) {
-    issues.push(issue('warning', 'abstract', 'missing abstract'));
+    issues.push(issue('OD205', 'warning', 'abstract', 'missing abstract'));
   }
   return issues;
 }
@@ -172,12 +174,12 @@ function authorPublishIssues(author: unknown): PublishIssue[] {
   const data = isRecord(author) ? author : null;
   const source = data && Array.isArray(data.authors) ? data.authors : data?.author;
   const authors = Array.isArray(source) ? source : [];
-  if (authors.length === 0) return [issue('publish', 'authors', 'no authors')];
+  if (authors.length === 0) return [issue('OD205', 'publish', 'authors', 'no authors')];
 
   const issues: PublishIssue[] = [];
   authors.forEach((entry, index) => {
     if (isPerson(entry) && !(isRecord(entry) && Array.isArray(entry.affiliations) && entry.affiliations.length)) {
-      issues.push(issue('publish', `authors.${index}.affiliations`, 'person author has no affiliation'));
+      issues.push(issue('OD205', 'publish', `authors.${index}.affiliations`, 'person author has no affiliation'));
     }
   });
 
@@ -190,7 +192,7 @@ function authorPublishIssues(author: unknown): PublishIssue[] {
   });
   if (!hasEmail) {
     const path = flaggedNoEmail >= 0 ? `authors.${flaggedNoEmail}.email` : 'authors';
-    issues.push(issue('warning', path, 'no corresponding person with email'));
+    issues.push(issue('OD205', 'warning', path, 'no corresponding person with email'));
   }
   return issues;
 }
@@ -226,12 +228,12 @@ function identityIssues(input: PublishReadinessInput): PublishIssue[] {
   });
   if (result.kind === 'repository-mismatch') {
     return [
-      issue('publish', 'repository', 'repository mismatch: current repository is not the registered repository'),
+      issue('OD207', 'publish', 'repository', 'repository mismatch: current repository is not the registered repository'),
     ];
   }
   if (result.kind === 'integrity-error') {
     const path = index >= 0 ? `manuscripts.${index}.concept-doi-repository` : 'repository';
-    return [issue('commit', path, 'concept DOI is bound to a different repository')];
+    return [issue('OD207', 'commit', path, 'concept DOI is bound to a different repository')];
   }
   return [];
 }
@@ -265,7 +267,7 @@ export function checkPublishReadiness(input: PublishReadinessInput): PublishIssu
   if (!parseErrors.author) {
     const data = isRecord(input.author) ? input.author : null;
     if (data) {
-      commit.push(...checkAuthorIntegrity(data).map((e) => issue('commit', e.path, e.message)));
+      commit.push(...checkAuthorIntegrity(data).map((e) => issue(e.code ?? 'OD206', 'commit', e.path, e.message)));
       commit.push(...registryFormatIssues(data.affiliations));
       const authors = Array.isArray(data.authors) ? data.authors : [];
       authors.forEach((author, index) => commit.push(...authorFormatIssues(author, index)));

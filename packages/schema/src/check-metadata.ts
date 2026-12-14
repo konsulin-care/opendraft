@@ -49,7 +49,7 @@ function prefixedPath(key: string, path: string): string {
  * documents that are absent.
  *
  * @param input - Publish readiness input carrying the parsed documents.
- * @returns One commit-level issue per schema error, prefixed by file key.
+ * @returns One commit-level issue per schema error, with its code, prefixed by file key.
  */
 function schemaIssues(input: PublishReadinessInput): PublishIssue[] {
   const parseErrors = input.parseErrors ?? {};
@@ -64,7 +64,12 @@ function schemaIssues(input: PublishReadinessInput): PublishIssue[] {
     if (data === undefined || parseErrors[key as keyof typeof parseErrors] !== undefined) continue;
     const result = validateMetadata(data, type);
     for (const error of result.errors) {
-      issues.push({ level: 'commit', path: prefixedPath(key, error.path), message: error.message });
+      issues.push({
+        code: error.code ?? 'OD201',
+        level: 'commit',
+        path: prefixedPath(key, error.path),
+        message: error.message,
+      });
     }
   }
   return issues;
@@ -77,8 +82,9 @@ function schemaIssues(input: PublishReadinessInput): PublishIssue[] {
  * documents when they are present and did not fail to parse, reporting each
  * schema error as a commit-level issue whose path is prefixed by the file
  * key (e.g. 'author.authors[0].name'). The issues of `checkPublishReadiness`
- * are appended, keeping the order commit, publish, warning; exact duplicates
- * (same level, path and message) are dropped, keeping the first occurrence.
+ * are appended with their registry codes, keeping the order commit, publish,
+ * warning; exact duplicates (same level, path and message) are dropped,
+ * keeping the first occurrence.
  *
  * @param input - Parsed metadata documents plus publish context.
  * @returns Issues ordered commit, publish, warning; empty when clean.

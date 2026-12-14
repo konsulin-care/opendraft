@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkPublishReadiness, EMAIL_PATTERN } from '../src/index.js';
+import { CODE_REGISTRY, checkPublishReadiness, EMAIL_PATTERN } from '../src/index.js';
 import type { PublishReadinessInput } from '../src/publish-profile.js';
 
 const frontmatter = { title: 'Fasting glucose in type 2 diabetes', license: 'CC BY 4.0' };
@@ -62,19 +62,39 @@ describe('checkPublishReadiness — valid manuscript', () => {
   });
 });
 
+describe('checkPublishReadiness — stable issue codes', () => {
+  it('declares a registry code on every issue across all rule families', () => {
+    const issues = checkPublishReadiness(
+      base({
+        frontmatter: {},
+        abstract: {},
+        author: {
+          affiliations: [
+            { id: 'ui', name: 'University of Indonesia', ror: 'not-a-ror' },
+            { id: 'ui', name: 'Clone' },
+          ],
+          authors: [{ id: 'a', orcid: '1234', email: 'nope' }],
+        },
+        currentRepositoryUrl: 'https://github.com/other/fork',
+        parseErrors: { abstract: 'bad indentation' },
+      }),
+    );
+    expect(issues.length).toBeGreaterThan(0);
+    for (const issue of issues) expect(CODE_REGISTRY[issue.code]).toBeDefined();
+  });
+});
+
 describe('checkPublishReadiness — commit: title, refs, ids, ORCID', () => {
   it("reports missing title as level 'commit' at path 'title'", () => {
     const issues = checkPublishReadiness(base({ frontmatter: { license: 'CC BY 4.0' } }));
-    expect(issues).toContainEqual({ level: 'commit', path: 'title', message: 'missing title' });
+    expect(issues).toContainEqual({ code: 'OD201', level: 'commit', path: 'title', message: 'missing title' });
   });
 
   it("reports a broken affiliation ref as level 'commit'", () => {
     const author = { ...authorDoc, authors: [{ ...authorDoc.authors[0], affiliations: [{ ref: 'xyz' }] }, ...authorDoc.authors.slice(1)] };
     const issues = checkPublishReadiness(base({ author }));
     expect(issues).toContainEqual({
-      level: 'commit',
-      path: 'authors.0.affiliations.0.ref',
-      message: "affiliation ref 'xyz' unresolved",
+      code: 'OD206', level: 'commit', path: 'authors.0.affiliations.0.ref', message: "affiliation ref 'xyz' unresolved",
     });
   });
 
@@ -82,9 +102,7 @@ describe('checkPublishReadiness — commit: title, refs, ids, ORCID', () => {
     const author = { ...authorDoc, affiliations: [...authorDoc.affiliations, { id: 'ui', name: 'Clone' }] };
     const issues = checkPublishReadiness(base({ author }));
     expect(issues).toContainEqual({
-      level: 'commit',
-      path: 'affiliations.2.id',
-      message: "duplicate registry id 'ui'",
+      code: 'OD206', level: 'commit', path: 'affiliations.2.id', message: "duplicate registry id 'ui'",
     });
   });
 
@@ -92,24 +110,16 @@ describe('checkPublishReadiness — commit: title, refs, ids, ORCID', () => {
     const author = { ...authorDoc, authors: [{ ...authorDoc.authors[0], orcid: '1234' }, ...authorDoc.authors.slice(1)] };
     const issues = checkPublishReadiness(base({ author }));
     expect(issues).toContainEqual({
-      level: 'commit',
-      path: 'authors.0.orcid',
-      message: "invalid ORCID format: '1234'",
+      code: 'OD206', level: 'commit', path: 'authors.0.orcid', message: "invalid ORCID format: '1234'",
     });
   });
 });
 
 describe('checkPublishReadiness — commit: YAML and integrity', () => {
   it("reports a YAML parse error as level 'commit' and skips that file's checks", () => {
-    const issues = checkPublishReadiness(
-      base({ parseErrors: { frontmatter: 'bad indentation at line 3' } }),
-    );
+    const issues = checkPublishReadiness(base({ parseErrors: { frontmatter: 'bad indentation at line 3' } }));
     expect(issues).toEqual([
-      {
-        level: 'commit',
-        path: 'frontmatter',
-        message: 'YAML parse error: bad indentation at line 3',
-      },
+      { code: 'OD202', level: 'commit', path: 'frontmatter', message: 'YAML parse error: bad indentation at line 3' },
     ]);
   });
 
@@ -125,9 +135,7 @@ describe('checkPublishReadiness — commit: YAML and integrity', () => {
       }),
     );
     expect(issues).toContainEqual({
-      level: 'commit',
-      path: 'manuscripts.0.concept-doi-repository',
-      message: 'concept DOI is bound to a different repository',
+      code: 'OD207', level: 'commit', path: 'manuscripts.0.concept-doi-repository', message: 'concept DOI is bound to a different repository',
     });
   });
 });
@@ -140,9 +148,7 @@ describe('checkPublishReadiness — commit: email and ROR format', () => {
     };
     const issues = checkPublishReadiness(base({ author }));
     expect(issues).toContainEqual({
-      level: 'commit',
-      path: 'authors.0.email',
-      message: "invalid email: 'not-an-email'",
+      code: 'OD206', level: 'commit', path: 'authors.0.email', message: "invalid email: 'not-an-email'",
     });
   });
 
@@ -156,9 +162,7 @@ describe('checkPublishReadiness — commit: email and ROR format', () => {
     };
     const issues = checkPublishReadiness(base({ author }));
     expect(issues).toContainEqual({
-      level: 'commit',
-      path: 'affiliations.0.ror',
-      message: "invalid ROR id: 'not-a-ror'",
+      code: 'OD206', level: 'commit', path: 'affiliations.0.ror', message: "invalid ROR id: 'not-a-ror'",
     });
   });
 });
@@ -166,16 +170,14 @@ describe('checkPublishReadiness — commit: email and ROR format', () => {
 describe('checkPublishReadiness — publish: authors', () => {
   it("reports zero authors as level 'publish' at path 'authors'", () => {
     const issues = checkPublishReadiness(base({ author: { authors: [] } }));
-    expect(issues).toContainEqual({ level: 'publish', path: 'authors', message: 'no authors' });
+    expect(issues).toContainEqual({ code: 'OD205', level: 'publish', path: 'authors', message: 'no authors' });
   });
 
   it("reports a person author without affiliation at 'authors.1.affiliations'", () => {
     const authors = authorDoc.authors.map((a, i) => (i === 1 ? { ...a, affiliations: undefined } : a));
     const issues = checkPublishReadiness(base({ author: { ...authorDoc, authors } }));
     expect(issues).toContainEqual({
-      level: 'publish',
-      path: 'authors.1.affiliations',
-      message: 'person author has no affiliation',
+      code: 'OD205', level: 'publish', path: 'authors.1.affiliations', message: 'person author has no affiliation',
     });
   });
 
@@ -189,9 +191,7 @@ describe('checkPublishReadiness — publish: authors', () => {
     const authors = authorDoc.authors.map((a) => ({ ...a, corresponding: undefined }));
     const issues = checkPublishReadiness(base({ author: { ...authorDoc, authors } }));
     expect(issues).toContainEqual({
-      level: 'warning',
-      path: 'authors',
-      message: 'no corresponding person with email',
+      code: 'OD205', level: 'warning', path: 'authors', message: 'no corresponding person with email',
     });
     expect(issues.filter((i) => i.message === 'no corresponding person with email' && i.level !== 'warning')).toEqual([]);
   });
@@ -200,9 +200,7 @@ describe('checkPublishReadiness — publish: authors', () => {
     const authors = authorDoc.authors.map((a, i) => (i === 0 ? { ...a, email: undefined } : a));
     const issues = checkPublishReadiness(base({ author: { ...authorDoc, authors } }));
     expect(issues).toContainEqual({
-      level: 'warning',
-      path: 'authors.0.email',
-      message: 'no corresponding person with email',
+      code: 'OD205', level: 'warning', path: 'authors.0.email', message: 'no corresponding person with email',
     });
   });
 });
@@ -216,14 +214,10 @@ describe('checkPublishReadiness — corresponding email warning and EMAIL_PATTER
     );
     const issues = checkPublishReadiness(base({ author: { ...authorDoc, authors } }));
     expect(issues).toContainEqual({
-      level: 'commit',
-      path: 'authors.0.email',
-      message: "invalid email: 'foo@'",
+      code: 'OD206', level: 'commit', path: 'authors.0.email', message: "invalid email: 'foo@'",
     });
     expect(issues).toContainEqual({
-      level: 'warning',
-      path: 'authors',
-      message: 'no corresponding person with email',
+      code: 'OD205', level: 'warning', path: 'authors', message: 'no corresponding person with email',
     });
   });
 
@@ -242,9 +236,7 @@ describe('checkPublishReadiness — publish: explicit author type', () => {
     ];
     const issues = checkPublishReadiness(base({ author: { ...authorDoc, authors } }));
     expect(issues).toContainEqual({
-      level: 'publish',
-      path: 'authors.3.affiliations',
-      message: 'person author has no affiliation',
+      code: 'OD205', level: 'publish', path: 'authors.3.affiliations', message: 'person author has no affiliation',
     });
   });
 
@@ -264,20 +256,18 @@ describe('checkPublishReadiness — publish: repository, warnings', () => {
       base({ currentRepositoryUrl: 'https://github.com/other/fork' }),
     );
     expect(issues).toContainEqual({
-      level: 'publish',
-      path: 'repository',
-      message: 'repository mismatch: current repository is not the registered repository',
+      code: 'OD207', level: 'publish', path: 'repository', message: 'repository mismatch: current repository is not the registered repository',
     });
   });
 
   it("reports missing license as level 'warning' at path 'license'", () => {
     const issues = checkPublishReadiness(base({ frontmatter: { title: 'T' } }));
-    expect(issues).toContainEqual({ level: 'warning', path: 'license', message: 'missing license' });
+    expect(issues).toContainEqual({ code: 'OD205', level: 'warning', path: 'license', message: 'missing license' });
   });
 
   it("reports missing abstract as level 'warning' at path 'abstract'", () => {
     const issues = checkPublishReadiness(base({ abstract: {} }));
-    expect(issues).toContainEqual({ level: 'warning', path: 'abstract', message: 'missing abstract' });
+    expect(issues).toContainEqual({ code: 'OD205', level: 'warning', path: 'abstract', message: 'missing abstract' });
   });
 
   it('lists commit issues before publish issues and warnings', () => {
