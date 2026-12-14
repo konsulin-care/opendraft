@@ -11,28 +11,6 @@ describe('vendorChunk', () => {
     expect(vendorChunk(`${nm}/scheduler/cjs/scheduler.js`)).toBe('vendor-react');
   });
 
-  it('maps milkdown and prosemirror packages to vendor-milkdown', () => {
-    expect(vendorChunk(`${nm}/@milkdown/kit/index.js`)).toBe('vendor-milkdown');
-    expect(vendorChunk(`${nm}/prosemirror-model/dist/index.js`)).toBe(
-      'vendor-milkdown',
-    );
-    expect(vendorChunk(`${nm}/@prosemirror-adapter/react/index.js`)).toBe(
-      'vendor-milkdown',
-    );
-  });
-
-  it('maps core codemirror and lezer packages to vendor-codemirror', () => {
-    expect(vendorChunk(`${nm}/@codemirror/state/dist/index.js`)).toBe(
-      'vendor-codemirror',
-    );
-    expect(vendorChunk(`${nm}/@codemirror/lang-markdown/dist/index.js`)).toBe(
-      'vendor-codemirror',
-    );
-    expect(vendorChunk(`${nm}/@lezer/common/dist/index.js`)).toBe(
-      'vendor-codemirror',
-    );
-  });
-
   it('maps katex to vendor-katex', () => {
     expect(vendorChunk(`${nm}/katex/dist/katex.js`)).toBe('vendor-katex');
   });
@@ -49,7 +27,31 @@ describe('vendorChunk', () => {
       vendorChunk(
         '/repo/node_modules/.pnpm/@codemirror+state@6.7.6/node_modules/@codemirror/state/dist/index.js',
       ),
-    ).toBe('vendor-codemirror');
+    ).toBe('vendor-codemirror-core');
+  });
+});
+
+describe('vendorChunk editor stacks', () => {
+  const cases: Array<[string, string, string]> = [
+    ['milkdown kit', `${nm}/@milkdown/kit/index.js`, 'vendor-milkdown'],
+    ['milkdown plugin', `${nm}/@milkdown/plugin-slash/lib/index.js`, 'vendor-milkdown'],
+    ['milkdown react binding', `${nm}/@milkdown/react/lib/index.js`, 'vendor-milkdown'],
+    ['milkdown crepe', `${nm}/@milkdown/crepe/lib/esm/index.js`, 'vendor-milkdown-crepe'],
+    ['prosemirror package', `${nm}/prosemirror-model/dist/index.js`, 'vendor-prosemirror'],
+    ['prosemirror adapter', `${nm}/@prosemirror-adapter/react/index.js`, 'vendor-prosemirror'],
+    ['lezer common', `${nm}/@lezer/common/dist/index.js`, 'vendor-lezer'],
+    ['lezer highlight', `${nm}/@lezer/highlight/dist/index.js`, 'vendor-lezer'],
+    ['crelt', `${nm}/crelt/index.js`, 'vendor-editor-shared'],
+    ['w3c-keyname', `${nm}/w3c-keyname/index.js`, 'vendor-editor-shared'],
+    ['style-mod', `${nm}/style-mod/src/style-mod.js`, 'vendor-editor-shared'],
+    ['codemirror state', `${nm}/@codemirror/state/dist/index.js`, 'vendor-codemirror-core'],
+    ['codemirror view', `${nm}/@codemirror/view/dist/index.js`, 'vendor-codemirror-core'],
+    ['codemirror language', `${nm}/@codemirror/language/dist/index.js`, 'vendor-codemirror'],
+    ['codemirror lang-markdown', `${nm}/@codemirror/lang-markdown/dist/index.js`, 'vendor-codemirror'],
+  ];
+
+  it.each(cases)('maps %s to its vendor chunk', (_name, id, chunk) => {
+    expect(vendorChunk(id)).toBe(chunk);
   });
 });
 

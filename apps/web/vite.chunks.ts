@@ -22,9 +22,14 @@ function packageName(id: string): string | undefined {
   return segments[0];
 }
 
+/**
+ * State and view form the dependency-free base of CodeMirror; every other
+ * CodeMirror package imports them, never the reverse, so they can live in
+ * their own chunk without creating a cycle.
+ */
+const CODEMIRROR_BASE = new Set(['@codemirror/state', '@codemirror/view']);
+
 const CORE_CODEMIRROR = new Set([
-  '@codemirror/state',
-  '@codemirror/view',
   '@codemirror/language',
   '@codemirror/commands',
   '@codemirror/autocomplete',
@@ -39,6 +44,14 @@ const CORE_LEZER = new Set([
   '@lezer/lr',
   '@lezer/markdown',
 ]);
+
+/**
+ * Tiny helpers both CodeMirror and Milkdown depend on. Left to Rollup they
+ * hoist into whichever vendor chunk imports them first, which made
+ * vendor-codemirror and vendor-milkdown import each other (a circular chunk).
+ * An explicit chunk below both breaks the cycle.
+ */
+const EDITOR_SHARED = new Set(['crelt', 'w3c-keyname', 'style-mod']);
 
 const VENDOR_REACT = new Set(['react', 'react-dom', 'scheduler']);
 
@@ -66,17 +79,21 @@ export function vendorChunk(id: string): string | undefined {
 
   if (VENDOR_REACT.has(pkg)) return 'vendor-react';
 
-  if (
-    pkg.startsWith('@milkdown/') ||
-    pkg.startsWith('prosemirror-') ||
-    pkg.startsWith('@prosemirror-adapter/')
-  ) {
-    return 'vendor-milkdown';
+  if (EDITOR_SHARED.has(pkg)) return 'vendor-editor-shared';
+
+  if (pkg === '@milkdown/crepe') return 'vendor-milkdown-crepe';
+
+  if (pkg.startsWith('@milkdown/')) return 'vendor-milkdown';
+
+  if (pkg.startsWith('prosemirror-') || pkg.startsWith('@prosemirror-adapter/')) {
+    return 'vendor-prosemirror';
   }
 
-  if (CORE_CODEMIRROR.has(pkg) || CORE_LEZER.has(pkg)) {
-    return 'vendor-codemirror';
-  }
+  if (CODEMIRROR_BASE.has(pkg)) return 'vendor-codemirror-core';
+
+  if (CORE_CODEMIRROR.has(pkg)) return 'vendor-codemirror';
+
+  if (CORE_LEZER.has(pkg)) return 'vendor-lezer';
 
   if (pkg === 'katex') return 'vendor-katex';
 
