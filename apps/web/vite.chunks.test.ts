@@ -109,6 +109,27 @@ describe('vendorChunk markdown stack', () => {
   });
 });
 
+describe('vendorChunk floating-ui', () => {
+  it('maps @floating-ui packages to vendor-floating-ui', () => {
+    expect(vendorChunk(`${nm}/@floating-ui/dom/dist/floating-ui.dom.mjs`)).toBe(
+      'vendor-floating-ui',
+    );
+    expect(vendorChunk(`${nm}/@floating-ui/core/dist/floating-ui.core.mjs`)).toBe(
+      'vendor-floating-ui',
+    );
+    expect(vendorChunk(`${nm}/@floating-ui/utils/dist/floating-ui.utils.mjs`)).toBe(
+      'vendor-floating-ui',
+    );
+  });
+
+  it('keeps milkdown and prosemirror in their own chunks', () => {
+    expect(vendorChunk(`${nm}/@milkdown/kit/index.js`)).toBe('vendor-milkdown');
+    expect(vendorChunk(`${nm}/prosemirror-model/dist/index.js`)).toBe(
+      'vendor-prosemirror',
+    );
+  });
+});
+
 describe('chunkFileName', () => {
   it('places chunks made only of language-mode modules under @assets/lang/', () => {
     expect(

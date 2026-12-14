@@ -130,6 +130,12 @@ export function vendorChunk(id: string): string | undefined {
 
   if (isMarkdownStack(pkg)) return 'vendor-markdown';
 
+  // Eager app code (ToolbarMenu and the tooltips) positions overlays with
+  // floating-ui, which milkdown's tooltip uses too. Left unassigned it was
+  // hoisted into vendor-milkdown and pulled the editor stack back into the
+  // editor route.
+  if (pkg.startsWith('@floating-ui/')) return 'vendor-floating-ui';
+
   if (pkg === '@milkdown/crepe') return 'vendor-milkdown-crepe';
 
   if (pkg.startsWith('@milkdown/')) return 'vendor-milkdown';
