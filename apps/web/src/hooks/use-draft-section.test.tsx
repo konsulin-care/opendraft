@@ -165,6 +165,14 @@ describe('useDraftSection dialogs', () => {
     };
     render(<Section {...makeInput(DRAFT, makeDeps({ loadSession: vi.fn(async () => session) }))} />);
     await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft')); expect(screen.queryByRole('dialog', { name: 'Resolve conflicts' })).not.toBeInTheDocument();
+    // The conflict list is lazy: once its chunk resolves it lists the pending hunk.
+    const list = await screen.findByTestId('conflict-list');
+    expect(within(list).getByText('manuscripts/paper/index.qmd')).toBeInTheDocument();
+  });
+  it('mounts no conflict list while no conflict session is pending', async () => {
+    render(<Section {...makeInput(DRAFT, makeDeps())} />);
+    await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft'));
+    expect(screen.queryByTestId('conflict-list')).not.toBeInTheDocument();
   });
 });
 /** Open Copy review link from the action menu. */

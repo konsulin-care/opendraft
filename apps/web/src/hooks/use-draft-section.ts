@@ -1,5 +1,5 @@
 /** Header draft section: split action and workflow dialogs. */
-import { Fragment, createElement, useCallback, useEffect, useState } from 'react';
+import { Fragment, Suspense, createElement, lazy, useCallback, useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import type { ProjectRecord, WorkspaceAdapter } from '@opendraft/workspace';
 import type { BffSession, Owner } from '../github/bff-client';
@@ -9,7 +9,6 @@ import { SubmitPanel } from '../components/draft/SubmitPanel';
 import { useSubmitPanel, type SubmitPanel as SubmitPanelState, type SubmitPanelMode } from './use-submit-panel';
 import { PublishDialog, type PublishDialogDraft, type PublishDialogInput } from '../components/publish/PublishDialog';
 import { PublishRepoForm, type PublishRepoInput } from '../components/publish/PublishRepoForm';
-import { ConflictList } from '../components/conflicts/ConflictList';
 import { ConflictProvider } from '../conflicts/conflict-context';
 import { EditPopover } from '../reader/EditPopover';
 import type { PreflightResult } from '../publish/preflight';
@@ -26,6 +25,10 @@ import { runAction } from './draft-section-actions';
 type DialogMode = 'send' | 'update' | 'publish';
 type Gate = 'sign-in' | 'install';
 const h = createElement;
+/** Conflict list chunk: mounts only while a merge is pending, so it stays off the editor route. */
+const ConflictList = lazy(() =>
+  import('../components/conflicts/ConflictList').then((m) => ({ default: m.ConflictList })),
+);
 export interface DraftSectionDeps extends UseDraftDeps {
   openFile?: (path: string) => void;
   runPreflight?: (workspace: WorkspaceAdapter | null) => Promise<PreflightResult>;
@@ -286,7 +289,7 @@ export function useDraftSection({
       source: context.project.source, draftLabel: context.draft.view.chip, status: context.draft.status,
       error: context.draft.error, notice: notice ?? context.draft.notice,
     }),
-    dialogs: context === null ? null : withConflicts(context, h(Fragment, null, h(ConflictList),
+    dialogs: context === null ? null : withConflicts(context, h(Fragment, null, h(Suspense, { fallback: null }, h(ConflictList)),
       dialogNodes({ context, mode, gate, running: local.running, result: local.result, closeDialog, closeGate }),
     )),
     panel: context === null ? null : withConflicts(context, panelNode(context, panel)),
