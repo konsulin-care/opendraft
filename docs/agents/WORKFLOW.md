@@ -173,3 +173,29 @@ PAT, if that ever comes up.
 CVE gate on the release path. Dependency risk is handled by the `security` job in
 `ci.yml` and by Renovate.
 - **Local build**: for a local image without publishing, use `mise run docker-build`.
+
+## CLI Release
+
+The published CLI, `@konsulin/opendraft`, has its own version line. It is
+**independent of the protocol revision and the web app version**: a CLI patch
+never implies a protocol or web release, and a web release never bumps the CLI.
+The CLI version lives only in `packages/cli/package.json`.
+
+Releases are manual. There is no version-bump workflow and no publish workflow
+in CI yet; trusted publishing is the recorded target path
+([ADR-030](../ADR/030-cli-release-pipeline.md)). To release:
+
+1. Bump the CLI version by hand. `mise run publish` performs the bump, or edit
+   `packages/cli/package.json` and commit the bump yourself. Keep
+   `repository.url` equal to the GitHub repository, because npm checks it.
+2. Publish with `mise run publish [patch|minor|major]`. The task depends on
+   `smoke-cli`, so the packed tarball is built and smoke-tested before upload;
+   the `prepack` script rebuilds the bundle inside the publish itself. Any
+   failure after the bump rolls the version commit and tag back.
+3. Tag the release with the `cli-v` namespace, for example
+   `cli-v0.0.4`, not the `vX.Y.Z` namespace used for the protocol and image
+   releases. Push the tag (`git push --follow-tags`) so the CLI history stays
+   traceable.
+
+The release procedure stays manual until the trusted-publishing setup in
+ADR-030 is in place. Pushing a tag does not publish anything to npm today.
