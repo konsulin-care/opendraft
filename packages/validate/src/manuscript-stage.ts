@@ -3,7 +3,7 @@ import { checkMetadata, validateAssembly, validateManuscript } from '@opendraft/
 import type { PublishFileKey } from '@opendraft/schema';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { checkCitekeys } from './citekeys.js';
-import type { Finding } from './types.js';
+import type { Finding, ValidateOptions } from './types.js';
 
 const META_FILES: ReadonlyArray<[PublishFileKey, string]> = [
   ['frontmatter', '_frontmatter.yml'],
@@ -145,7 +145,17 @@ async function metadataFindings(
   return findings;
 }
 
-async function manuscriptEntries(ws: WorkspaceAdapter): Promise<Array<{ id: string; path: string }>> {
+/**
+ * List the manuscripts registered in opendraft.yml.
+ *
+ * @param ws - Workspace to read from.
+ * @param manuscriptId - Optional id to keep; all entries are returned when omitted.
+ * @returns Registered id/path pairs, filtered to the requested id when given.
+ */
+export async function manuscriptEntries(
+  ws: WorkspaceAdapter,
+  manuscriptId?: string,
+): Promise<Array<{ id: string; path: string }>> {
   const raw = await ws.readFile('opendraft.yml');
   if (raw === null) return [];
   let cfg: unknown;
@@ -162,22 +172,24 @@ async function manuscriptEntries(ws: WorkspaceAdapter): Promise<Array<{ id: stri
       out.push({ id: m.id, path: m.path.replace(/\/+$/, '') });
     }
   }
-  return out;
+  return manuscriptId === undefined ? out : out.filter((entry) => entry.id === manuscriptId);
 }
 
 /**
- * Validate every manuscript listed in opendraft.yml.
+ * Validate the manuscripts listed in opendraft.yml.
  *
  * @param ws - Workspace to read from.
- * @param release - Escalate publish-level metadata issues to errors.
+ * @param options - Release escalation plus an optional manuscript id to scope to.
  * @returns Findings for the manuscript stage.
  */
 export async function validateManuscriptStage(
   ws: WorkspaceAdapter,
-  release = false,
+  options: boolean | ValidateOptions = {},
 ): Promise<Finding[]> {
+  const release = typeof options === 'boolean' ? options : options.release === true;
+  const manuscriptId = typeof options === 'boolean' ? undefined : options.manuscript;
   const findings: Finding[] = [];
-  for (const { id, path } of await manuscriptEntries(ws)) {
+  for (const { id, path } of await manuscriptEntries(ws, manuscriptId)) {
     findings.push(...(await metadataFindings(ws, id, path, release)));
     findings.push(...(await checkManuscriptAssembly(ws, path)));
   }

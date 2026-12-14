@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +18,9 @@ const PROTOCOL: ProtocolBlock = {
 /** Manuscript directory written by the scaffold for id `demo`. */
 const MANUSCRIPT_DIR = 'manuscripts/demo';
 
+/** Directory of the second manuscript added by the scoping fixtures. */
+const SECOND_DIR = 'manuscripts/other';
+
 /** Result of one captured CLI run. */
 interface CliRun {
   /** Exit code returned by runCli. */
@@ -32,9 +35,10 @@ let dir: string;
  * Run `validate <dir>` with console output captured.
  *
  * @param projectDir - Project root passed to the CLI.
+ * @param extra - Additional flags appended after the default ones.
  * @returns Exit code plus the combined printed output.
  */
-async function runValidate(projectDir: string): Promise<CliRun> {
+async function runValidate(projectDir: string, extra: string[] = []): Promise<CliRun> {
   const lines: string[] = [];
   const capture = (...data: unknown[]): void => {
     lines.push(data.map(String).join(' '));
@@ -45,7 +49,7 @@ async function runValidate(projectDir: string): Promise<CliRun> {
     vi.spyOn(console, 'warn').mockImplementation(capture),
   ];
   try {
-    const code = await runCommand(['validate', projectDir, '--offline']);
+    const code = await runCommand(['validate', projectDir, '--offline', ...extra]);
     return { code, output: lines.join('\n') };
   } finally {
     for (const spy of spies) spy.mockRestore();
@@ -88,6 +92,20 @@ async function normalizeBlockFixtures(ws: NodeFsWorkspace): Promise<void> {
       article.replaceAll(`blocks/${short}.qmd`, `blocks/_${short}.qmd`),
     );
   }
+}
+
+/**
+ * Add a second registered manuscript whose frontmatter is invalid.
+ *
+ * @returns Workspace adapter rooted at the temp directory.
+ */
+async function twoManuscriptProject(): Promise<NodeFsWorkspace> {
+  const ws = await scaffoldedProject();
+  cpSync(join(dir, MANUSCRIPT_DIR), join(dir, SECOND_DIR), { recursive: true });
+  const config = readFileSync(join(dir, 'opendraft.yml'), 'utf8');
+  writeFileSync(join(dir, 'opendraft.yml'), `${config}  - id: other\n    path: ${SECOND_DIR}\n`);
+  writeFileSync(join(dir, SECOND_DIR, '_frontmatter.yml'), 'keywords: []\n');
+  return ws;
 }
 
 /**
@@ -134,6 +152,42 @@ describe('runCli — validate: config and metadata', () => {
 
     expect(run.code).toBe(1);
     expect(run.output).toContain('_frontmatter.yml');
+  });
+});
+
+describe('runCli — validate: manuscript scoping', () => {
+  useTempDir();
+
+  it('reports findings for the manuscript selected with -m only', async () => {
+    await twoManuscriptProject();
+
+    const run = await runValidate(dir, ['-m', 'demo']);
+
+    expect(run.code).toBe(0);
+    expect(run.output).not.toContain(SECOND_DIR);
+  });
+
+  it('exits 2 and lists the registered ids for an unknown manuscript', async () => {
+    await twoManuscriptProject();
+
+    const run = await runValidate(dir, ['-m', 'ghost']);
+
+    expect(run.code).toBe(2);
+    expect(run.output).toContain('demo');
+    expect(run.output).toContain('other');
+  });
+
+  it('omits the other manuscript from the --json report', async () => {
+    await twoManuscriptProject();
+
+    const run = await runValidate(dir, ['--json', '-m', 'demo']);
+    const report = JSON.parse(run.output) as {
+      errors: Array<{ location: string }>;
+      warnings: Array<{ location: string }>;
+    };
+
+    const locations = [...report.errors, ...report.warnings].map((f) => f.location);
+    expect(locations.some((location) => location.startsWith(SECOND_DIR))).toBe(false);
   });
 });
 

@@ -20,4 +20,6 @@ export interface ValidateOptions {
   offline?: boolean;
   protocol?: string;
   sourceRevision?: string;
+  /** Restrict manuscript and RDF findings to this registered manuscript id. */
+  manuscript?: string;
 }
