@@ -47,7 +47,17 @@ export async function validateCommand(args: string[]): Promise<number> {
     manuscript,
   });
   const findings: Finding[] = found.flatMap((finding) =>
-    finding.level === 'info' ? [] : [{ ...finding, level: finding.level }],
+    finding.level === 'info'
+      ? []
+      : [
+          {
+            level: finding.level,
+            code: finding.code,
+            location: finding.location,
+            path: finding.path,
+            message: finding.message,
+          },
+        ],
   );
   printReport(findings, json);
   return findings.some((finding) => finding.level === 'error') ? 1 : 0;

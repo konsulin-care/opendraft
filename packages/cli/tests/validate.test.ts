@@ -142,6 +142,7 @@ describe('runCli — validate: config and metadata', () => {
 
     expect(run.code).toBe(1);
     expect(run.output).toContain('opendraft.yml');
+    expect(run.output).toContain('OD101:');
   });
 
   it('returns 1 and names _frontmatter.yml when frontmatter is invalid', async () => {
@@ -204,11 +205,10 @@ describe('runCli — validate: assembly', () => {
       articlePath,
       article.replace('::: {#refs}', '{{< include blocks/_ghost.qmd >}}\n::: {#refs}'),
     );
-
     const run = await runValidate(dir);
-
     expect(run.code).toBe(1);
     expect(run.output).toContain('ghost.qmd');
+    expect(run.output).toContain('OD303:');
   });
 
   it('returns 1 and prints the duplicate anchor once when two included blocks share the same sec anchor', async () => {
@@ -220,11 +220,10 @@ describe('runCli — validate: assembly', () => {
       join(dir, MANUSCRIPT_DIR, 'blocks', '_methods.qmd'),
       '# Methods {#sec-introduction}\n',
     );
-
     const run = await runValidate(dir);
-
     expect(run.code).toBe(1);
     expect(run.output).toContain('sec-introduction');
+    expect(run.output).toContain('OD307:');
     expect(run.output.match(/duplicate anchor/g) ?? []).toHaveLength(1);
   });
 
@@ -233,11 +232,10 @@ describe('runCli — validate: assembly', () => {
     await addBlock(ws, MANUSCRIPT_DIR, 0, 'Introduction');
     await normalizeBlockFixtures(ws);
     await ws.writeFile(`${MANUSCRIPT_DIR}/blocks/_scratch.qmd`, '# Scratch {#sec-scratch}\n');
-
     const run = await runValidate(dir);
-
     expect(run.code).toBe(0);
     expect(run.output.toLowerCase()).toContain('orphan');
     expect(run.output).toContain('scratch.qmd');
+    expect(run.output).toContain('OD306:');
   });
 });
