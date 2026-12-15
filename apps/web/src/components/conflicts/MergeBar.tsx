@@ -15,7 +15,8 @@ import { useConflictContext } from '../../conflicts/conflict-context';
 import { bulkScope, mergeProgress, undecidedInScope } from '../../conflicts/merge-progress';
 import type { ConflictSession } from '../../conflicts/session-store';
 import { NARROW_QUERY, useMediaQuery } from '../../hooks/use-media-query';
-import { useVirtualKeyboard } from '../../hooks/useVirtualKeyboard';
+import { MergeBarCompact } from './MergeBarCompact';
+import type { MergeController } from './MergeBarCompact';
 
 /** Props for {@link MergeBar}. */
 export interface MergeBarProps {
@@ -46,24 +47,9 @@ interface ControllerOptions extends Omit<KeepAllOptions, 'kind'> {
   setCurrentHunkId: (id: string) => void;
 }
 
-/** Shared state and handlers used by both layouts. */
-interface MergeController {
-  progress: { resolved: number; total: number };
-  remaining: number;
-  jump: (direction: 'next' | 'prev') => void;
-  keep: (kind: 'local' | 'remote') => void;
-  cancelMerge: () => void;
-  finish: () => void;
-}
-
 /** Props of the layout views. */
 interface MergeBarViewProps {
   controller: MergeController;
-}
-
-/** Props of the compact layout. */
-interface CompactViewProps extends MergeBarViewProps {
-  keyboardOpen: boolean;
 }
 
 const BUTTON_CLASS =
@@ -111,59 +97,6 @@ function createController(options: ControllerOptions): MergeController {
     void finishMerge?.();
   };
   return { progress, remaining, jump, keep, cancelMerge, finish };
-}
-
-/** Props for the compact action sheet. */
-interface ActionsSheetProps {
-  onKeepAll: (kind: 'local' | 'remote') => void;
-  onCancelMerge: () => void;
-  onClose: () => void;
-}
-
-/** Bottom sheet with bulk merge actions for narrow viewports. */
-function MergeActionsSheet({ onKeepAll, onCancelMerge, onClose }: ActionsSheetProps) {
-  const item =
-    'min-h-11 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100';
-  return (
-    <div className="fixed inset-0 z-50 flex items-end bg-black/40" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-label="Merge actions"
-        className="w-full rounded-t-lg bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex flex-col gap-2">
-          <button type="button" className={item} onClick={() => onKeepAll('local')}>
-            Keep all yours (this manuscript)
-          </button>
-          <button type="button" className={item} onClick={() => onKeepAll('remote')}>
-            Keep all theirs (this manuscript)
-          </button>
-          <button type="button" className={item} onClick={onCancelMerge}>
-            Cancel merge
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Previous, progress and next controls for the compact bar. */
-function CompactNav({ controller }: MergeBarViewProps) {
-  const { progress, jump } = controller;
-  return (
-    <div className="flex items-center gap-2">
-      <button type="button" aria-label="Previous conflict" className={BUTTON_CLASS} onClick={() => jump('prev')}>
-        ‹
-      </button>
-      <button type="button" className={BUTTON_CLASS} onClick={() => jump('next')}>
-        {progress.resolved} / {progress.total}
-      </button>
-      <button type="button" aria-label="Next conflict" className={BUTTON_CLASS} onClick={() => jump('next')}>
-        ›
-      </button>
-    </div>
-  );
 }
 
 /** Actions row for the wide merge bar. */
@@ -220,59 +153,11 @@ function WideMergeBar({ controller }: MergeBarViewProps) {
   );
 }
 
-/** Slim strip and fixed bottom bar shown on narrow viewports. */
-function CompactMergeBar({ controller, keyboardOpen }: CompactViewProps) {
-  const { remaining, finish, keep, cancelMerge } = controller;
-  const [sheetOpen, setSheetOpen] = useState(false);
-  return (
-    <>
-      <div className="sticky top-0 z-30 flex items-center border-b border-gray-200 bg-white px-3 py-1 text-sm text-gray-700">
-        Merging changes from GitHub
-      </div>
-      {!keyboardOpen && (
-        <div
-          data-testid="merge-bar-compact"
-          className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-2 border-t border-gray-200 bg-white px-3 py-2 pb-[env(safe-area-inset-bottom)]"
-        >
-          <CompactNav controller={controller} />
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Merge actions"
-              className={BUTTON_CLASS}
-              onClick={() => setSheetOpen(true)}
-            >
-              ⋯
-            </button>
-            <button type="button" className={BUTTON_CLASS} disabled={remaining > 0} onClick={finish}>
-              Finish
-            </button>
-          </div>
-        </div>
-      )}
-      {sheetOpen && (
-        <MergeActionsSheet
-          onKeepAll={(kind) => {
-            setSheetOpen(false);
-            keep(kind);
-          }}
-          onCancelMerge={() => {
-            setSheetOpen(false);
-            cancelMerge();
-          }}
-          onClose={() => setSheetOpen(false)}
-        />
-      )}
-    </>
-  );
-}
-
 /** Render the merge bar for the pending session, or nothing without a session. */
 export function MergeBar({ activePath, openFile }: MergeBarProps) {
   const { session, decisions, resolveHunk, finishMerge, abortMerge } = useConflictContext();
   const [currentHunkId, setCurrentHunkId] = useState<string | null>(null);
   const narrow = useMediaQuery(NARROW_QUERY);
-  const keyboardOpen = useVirtualKeyboard().open;
 
   if (session === null) return null;
 
@@ -287,6 +172,6 @@ export function MergeBar({ activePath, openFile }: MergeBarProps) {
     currentHunkId,
     setCurrentHunkId,
   });
-  if (narrow) return <CompactMergeBar controller={controller} keyboardOpen={keyboardOpen} />;
+  if (narrow) return <MergeBarCompact controller={controller} />;
   return <WideMergeBar controller={controller} />;
 }
