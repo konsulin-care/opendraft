@@ -29,7 +29,7 @@ function hunks(merged: MergedText): ConflictHunk[] {
   return merged.segments.flatMap((s) => (s.kind === 'conflict' ? [s.hunk] : []));
 }
 
-describe('mergeText', () => {
+describe('mergeText clean segments', () => {
   it('merges changes to different paragraphs into a single clean segment', async () => {
     const remote = BASE.replace('First paragraph.', 'First paragraph, edited upstream.');
     const local = BASE.replace(
@@ -47,7 +47,33 @@ describe('mergeText', () => {
       ),
     );
   });
+});
 
+describe('mergeText clean origins', () => {
+  it('copies diff3 origins onto clean segments', async () => {
+    const remote = BASE.replace('First paragraph.', 'First paragraph, edited upstream.');
+    const local = BASE.replace('Third paragraph.', 'Third paragraph, edited locally.');
+
+    const merged = await mergeText('manuscripts/paper.md', BASE, remote, local);
+    const segments = merged.segments.filter((s) => s.kind === 'clean');
+
+    expect(segments.some((s) => s.origin === 'base')).toBe(true);
+    expect(segments.some((s) => s.origin === 'remote')).toBe(true);
+    expect(segments.some((s) => s.origin === 'local')).toBe(true);
+    expect(segments.every((s) => s.origin !== undefined)).toBe(true);
+  });
+
+  it('tags identical both-side changes origin both', async () => {
+    const changed = BASE.replace('Second paragraph.', 'Second paragraph, edited.');
+
+    const merged = await mergeText('manuscripts/paper.md', BASE, changed, changed);
+    const segments = merged.segments.filter((s) => s.kind === 'clean');
+
+    expect(segments.some((s) => s.origin === 'both')).toBe(true);
+  });
+});
+
+describe('mergeText conflicts', () => {
   it('yields one hunk when the same paragraph changes differently on both sides', async () => {
     const remote = BASE.replace('Second paragraph.', 'Second paragraph from remote.');
     const local = BASE.replace('Second paragraph.', 'Second paragraph from local.');
