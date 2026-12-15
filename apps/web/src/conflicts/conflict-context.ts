@@ -27,6 +27,10 @@ export interface ConflictContextValue {
   decisions: Decisions;
   /** Record the resolution of one hunk. */
   resolveHunk: (hunkId: string, resolution: Resolution) => Promise<void> | void;
+  /** Finish the merge once every hunk is decided. */
+  finishMerge?: () => Promise<void> | void;
+  /** Abort the merge and restore the pre-merge branch. */
+  abortMerge?: () => Promise<void> | void;
 }
 
 /** Props of {@link ConflictProvider}. */
@@ -37,6 +41,10 @@ export interface ConflictProviderProps {
   decisions?: Decisions;
   /** Record the resolution of one hunk. */
   resolveHunk?: (hunkId: string, resolution: Resolution) => Promise<void> | void;
+  /** Finish the merge once every hunk is decided. */
+  finishMerge?: () => Promise<void> | void;
+  /** Abort the merge and restore the pre-merge branch. */
+  abortMerge?: () => Promise<void> | void;
   /** Subtree that consumes the merge state. */
   children: ReactNode;
 }
@@ -60,6 +68,9 @@ export interface FileConflict {
 /** No-op resolver used when no provider is present. */
 const NOOP_RESOLVE = (): void => undefined;
 
+/** No-op merge action used when no provider is present. */
+const NOOP_ACTION = (): void => undefined;
+
 /** Empty decisions shared by every provider-less read. */
 const EMPTY_DECISIONS: Decisions = {};
 
@@ -68,6 +79,8 @@ export const NO_MERGE: ConflictContextValue = {
   session: null,
   decisions: EMPTY_DECISIONS,
   resolveHunk: NOOP_RESOLVE,
+  finishMerge: NOOP_ACTION,
+  abortMerge: NOOP_ACTION,
 };
 
 /** Context carrying the merge state of the active project. */
@@ -83,9 +96,15 @@ export function ConflictProvider({
   session = null,
   decisions = EMPTY_DECISIONS,
   resolveHunk = NOOP_RESOLVE,
+  finishMerge = NOOP_ACTION,
+  abortMerge = NOOP_ACTION,
   children,
 }: ConflictProviderProps): ReactNode {
-  return createElement(ConflictContext.Provider, { value: { session, decisions, resolveHunk } }, children);
+  return createElement(
+    ConflictContext.Provider,
+    { value: { session, decisions, resolveHunk, finishMerge, abortMerge } },
+    children,
+  );
 }
 
 /**
