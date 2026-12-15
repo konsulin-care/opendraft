@@ -13,7 +13,8 @@ import { FolderNotice } from './FolderNotice';
 import { ManuscriptOverview } from './ManuscriptOverview';
 import { ManuscriptView } from './ManuscriptView';
 import { EditorErrorBoundary } from './EditorErrorBoundary';
-import { useFileConflict } from '../conflicts/conflict-context';
+import { useConflictContext, useFileConflict } from '../conflicts/conflict-context';
+import { MergeBar } from './conflicts/MergeBar';
 import {
   loadConflictFileView,
   preloadConflictFileView,
@@ -215,6 +216,7 @@ function editorBody(
 export function EditorArea(props: EditorAreaProps) {
   const identity = useReviewIdentity({ source: props.source, session: props.session ?? null });
   const reviewer = reviewerOf(props.session);
+  const { session } = useConflictContext();
   const merging = useFileConflict(props.activePath).file !== null;
   // Prefetch the conflict view as soon as a merge appears, so opening a
   // conflicted file renders the merge pane without a fallback frame.
@@ -223,6 +225,9 @@ export function EditorArea(props: EditorAreaProps) {
   }, [merging]);
   return (
     <main style={{ flex: 1, overflow: 'hidden' }}>
+      {session !== null && (
+        <MergeBar activePath={props.activePath} openFile={props.openFile} />
+      )}
       <EditorErrorBoundary resetKey={props.activePath}>
         {editorBody(props, identity, reviewer, merging)}
       </EditorErrorBoundary>
