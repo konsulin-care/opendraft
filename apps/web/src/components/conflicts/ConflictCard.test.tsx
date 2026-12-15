@@ -61,12 +61,12 @@ describe('ConflictCard panes', () => {
 
     const localPane = screen.getByText('Yours').closest('[data-side]');
     expect(localPane).toHaveAttribute('data-side', 'local');
-    expect(localPane).toHaveClass('border-blue-500', 'bg-blue-50');
+    expect(localPane).toHaveClass('border-blue-600', 'bg-blue-50');
     expect(screen.getByText(LOCAL)).toBeInTheDocument();
 
     const remotePane = screen.getByText('Theirs · @alice').closest('[data-side]');
     expect(remotePane).toHaveAttribute('data-side', 'remote');
-    expect(remotePane).toHaveClass('border-purple-500', 'bg-purple-50');
+    expect(remotePane).toHaveClass('border-slate-800', 'bg-gray-100');
     expect(screen.getByText(REMOTE)).toBeInTheDocument();
     expect(container.querySelectorAll('[data-side="local"]')).toHaveLength(1);
     expect(container.querySelectorAll('[data-side="remote"]')).toHaveLength(1);
@@ -156,8 +156,8 @@ describe('ConflictCard combine', () => {
 
 describe('ConflictCard resolved', () => {
   it.each([
-    ['local', 'border-blue-500'],
-    ['remote', 'border-purple-500'],
+    ['local', 'border-blue-600'],
+    ['remote', 'border-slate-800'],
     ['combined', 'border-gray-300'],
   ] as const)('exposes data-side=%s and calls onChange from Change', (kind, borderClass) => {
     const onChange = vi.fn();

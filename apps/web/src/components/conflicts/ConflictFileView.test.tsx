@@ -186,7 +186,7 @@ describe('ConflictFileView clean origins', () => {
 
     const local = container.querySelector('[data-origin="local"]');
     expect(local).not.toBeNull();
-    expect(local).toHaveClass('border-blue-500', 'bg-blue-50');
+    expect(local).toHaveClass('border-blue-600', 'bg-blue-50');
     expect(local).toHaveTextContent('Local paragraph.');
     expect(local).toHaveTextContent('Yours');
   });
@@ -198,7 +198,7 @@ describe('ConflictFileView clean origins', () => {
 
     const remote = container.querySelector('[data-origin="remote"]');
     expect(remote).not.toBeNull();
-    expect(remote).toHaveClass('border-purple-500', 'bg-purple-50');
+    expect(remote).toHaveClass('border-slate-800', 'bg-gray-100');
     expect(remote).toHaveTextContent('Remote paragraph.');
     expect(remote).toHaveTextContent('Theirs · @alice');
   });
@@ -220,8 +220,8 @@ describe('ConflictFileView clean origins', () => {
       const pre = screen.getByText(text);
       const wrapper = pre.parentElement as HTMLElement;
       expect(wrapper).not.toHaveAttribute('data-origin');
-      expect(wrapper).not.toHaveClass('border-blue-500', 'bg-blue-50');
-      expect(wrapper).not.toHaveClass('border-purple-500', 'bg-purple-50');
+      expect(wrapper).not.toHaveClass('border-blue-600', 'bg-blue-50');
+      expect(wrapper).not.toHaveClass('border-slate-800', 'bg-gray-100');
       expect(wrapper).not.toHaveTextContent('Yours');
       expect(wrapper).not.toHaveTextContent('Theirs');
     }

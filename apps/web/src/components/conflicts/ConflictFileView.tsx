@@ -25,8 +25,8 @@ export interface ConflictFileViewProps {
 }
 
 const ORIGIN_CLASSES: Record<'local' | 'remote', string> = {
-  local: 'border-blue-500 bg-blue-50',
-  remote: 'border-purple-500 bg-purple-50',
+  local: 'border-blue-600 bg-blue-50',
+  remote: 'border-slate-800 bg-gray-100',
 };
 
 /**

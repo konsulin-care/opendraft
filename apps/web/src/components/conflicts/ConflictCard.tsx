@@ -120,8 +120,8 @@ function CombinePanel({
 }
 
 const RESOLVED_CLASSES: Record<Resolution['kind'], string> = {
-  local: 'border-blue-500 bg-blue-50',
-  remote: 'border-purple-500 bg-purple-50',
+  local: 'border-blue-600 bg-blue-50',
+  remote: 'border-slate-800 bg-gray-100',
   combined: 'border-gray-300 bg-gray-50',
 };
 

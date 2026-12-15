@@ -140,7 +140,7 @@ function WideMergeBar({ controller }: MergeBarViewProps) {
   return (
     <div
       data-testid="merge-bar"
-      className="sticky top-0 z-30 flex flex-wrap items-center gap-2 border-b border-amber-300 bg-amber-50 px-3 py-2 text-sm text-gray-800"
+      className="sticky top-0 z-30 flex flex-wrap items-center gap-2 border-b border-amber-500 bg-amber-100 px-3 py-2 text-sm text-gray-800"
     >
       <span className="font-medium">Merging changes from GitHub</span>
       <span className="text-gray-600">·</span>
