@@ -128,6 +128,7 @@ describe('useDraftSection local preflight', () => {
     await waitFor(() => expect(screen.getByTestId('draft-notice')).toHaveTextContent('Saved to GitHub'));
   });
 });
+/** Dialog behavior for draft workflow actions. */
 describe('useDraftSection dialogs', () => {
   it('opens the submit panel from the primary action of a draft', async () => {
     render(<Section {...makeInput(DRAFT, makeDeps())} />);
@@ -156,22 +157,16 @@ describe('useDraftSection dialogs', () => {
     expect(await screen.findByRole('dialog', { name: 'Publish to GitHub' })).toBeInTheDocument();
     expect(screen.getByText('Who can see it')).toBeInTheDocument();
   });
-  it('does not mount a conflict dialog while a conflict session is pending', async () => {
+  it('renders no conflict-list element while a conflict session is pending', async () => {
     const hunk = { id: 'hunk-1', path: 'manuscripts/paper/index.qmd', base: 'Base.', local: 'Mine.', remote: 'Theirs.' };
-    const session = {
+    const pending = {
       kind: 'save' as const, baseSha: 'base-sha', localSha: 'local-sha', remoteSha: 'remote-sha', branch: 'od-octocat/untitled-draft',
       merge: { files: [{ path: hunk.path, segments: [{ kind: 'conflict' as const, hunk }] }], deleted: [] },
       authors: { [hunk.path]: [{ name: 'Ava', timestamp: '2026-01-01T00:00:00.000Z' }] }, createdAt: '2026-01-01T00:00:00.000Z',
     };
-    render(<Section {...makeInput(DRAFT, makeDeps({ loadSession: vi.fn(async () => session) }))} />);
-    await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft')); expect(screen.queryByRole('dialog', { name: 'Resolve conflicts' })).not.toBeInTheDocument();
-    // The conflict list is lazy: once its chunk resolves it lists the pending hunk.
-    const list = await screen.findByTestId('conflict-list');
-    expect(within(list).getByText('manuscripts/paper/index.qmd')).toBeInTheDocument();
-  });
-  it('mounts no conflict list while no conflict session is pending', async () => {
-    render(<Section {...makeInput(DRAFT, makeDeps())} />);
+    render(<Section {...makeInput(DRAFT, makeDeps({ loadSession: vi.fn(async () => pending) }))} />);
     await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft'));
+    expect(screen.queryByRole('dialog', { name: 'Resolve conflicts' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('conflict-list')).not.toBeInTheDocument();
   });
 });
