@@ -64,6 +64,12 @@ function Section(input: UseDraftSectionInput) {
 const localDeps = (): DraftSectionDeps =>
   makeDeps({ load: vi.fn(async () => ({ status: { state: 'local-only' as const }, pendingSaves: 0 })) });
 const FLUSH_DIRS = ['manuscripts/paper', 'manuscripts/book'];
+/** Create a promise with an externally callable resolve. */
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
+}
 
 describe('useDraftSection action and status', () => {
   it('labels the action for an unsent draft and exposes the draft status', async () => {
@@ -157,13 +163,27 @@ describe('useDraftSection dialogs', () => {
     expect(await screen.findByRole('dialog', { name: 'Publish to GitHub' })).toBeInTheDocument();
     expect(screen.getByText('Who can see it')).toBeInTheDocument();
   });
+});
+/** Build a pending conflict session with one hunk. */
+function pendingSession() {
+  const hunk = { id: 'hunk-1', path: 'manuscripts/paper/index.qmd', base: 'Base.', local: 'Mine.', remote: 'Theirs.' };
+  return {
+    kind: 'save' as const, baseSha: 'base-sha', localSha: 'local-sha', remoteSha: 'remote-sha', branch: 'od-octocat/untitled-draft',
+    merge: { files: [{ path: hunk.path, segments: [{ kind: 'conflict' as const, hunk }] }], deleted: [] },
+    authors: { [hunk.path]: [{ name: 'Ava', timestamp: '2026-01-01T00:00:00.000Z' }] }, createdAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+describe('useDraftSection conflicts', () => {
+  it('exposes the pending merge session and its decisions on conflicts', async () => {
+    const pending = pendingSession();
+    const decisions = { 'hunk-1': { kind: 'local' as const } };
+    const deps = makeDeps({ loadSession: vi.fn(async () => pending), loadDecisions: vi.fn(async () => decisions) });
+    const { result } = renderHook(() => useDraftSection(makeInput(DRAFT, deps)));
+    await waitFor(() => expect(result.current.conflicts.session).toEqual(pending));
+    expect(result.current.conflicts.decisions).toEqual(decisions);
+  });
   it('renders no conflict-list element while a conflict session is pending', async () => {
-    const hunk = { id: 'hunk-1', path: 'manuscripts/paper/index.qmd', base: 'Base.', local: 'Mine.', remote: 'Theirs.' };
-    const pending = {
-      kind: 'save' as const, baseSha: 'base-sha', localSha: 'local-sha', remoteSha: 'remote-sha', branch: 'od-octocat/untitled-draft',
-      merge: { files: [{ path: hunk.path, segments: [{ kind: 'conflict' as const, hunk }] }], deleted: [] },
-      authors: { [hunk.path]: [{ name: 'Ava', timestamp: '2026-01-01T00:00:00.000Z' }] }, createdAt: '2026-01-01T00:00:00.000Z',
-    };
+    const pending = pendingSession();
     render(<Section {...makeInput(DRAFT, makeDeps({ loadSession: vi.fn(async () => pending) }))} />);
     await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft'));
     expect(screen.queryByRole('dialog', { name: 'Resolve conflicts' })).not.toBeInTheDocument();
@@ -175,14 +195,14 @@ const copyLinkMenu = (): void => { fireEvent.click(screen.getByRole('button', { 
 describe('useDraftSection review link', () => {
   const SHA = '1234567890abcdef1234567890abcdef12345678';
   it('publishes the active manuscript round and opens the review link dialog', async () => {
-    let settle: (result: PublishRoundResult) => void = () => undefined;
-    const runPublishRound = vi.fn(() => new Promise<PublishRoundResult>((resolve) => { settle = resolve; }));
+    const { promise, resolve } = deferred<PublishRoundResult>();
+    const runPublishRound = vi.fn(() => promise);
     render(<Section {...makeInput(DRAFT, makeDeps({ runPublishRound }))} manuscriptDir="paper" reviewRoundCount={1} />);
     await waitFor(() => expect(screen.getByTestId('draft-label')).toHaveTextContent('Draft')); copyLinkMenu();
     expect(runPublishRound).toHaveBeenCalledWith({ projectId: 'project-1', manuscriptId: 'paper', roundIndex: 2 });
     expect(screen.getByRole('dialog', { name: 'Copy review link' })).toBeInTheDocument();
     expect(screen.getByTestId('review-link-pending')).toBeInTheDocument();
-    settle({ kind: 'round', sha: SHA, tag: 'v1.2.1', tags: [{ name: 'v1.2.1', sha: SHA }], unchanged: false });
+    resolve({ kind: 'round', sha: SHA, tag: 'v1.2.1', tags: [{ name: 'v1.2.1', sha: SHA }], unchanged: false });
     await waitFor(() => expect(screen.getByTestId('review-link-title')).toHaveTextContent('Round 2 revision'));
   });
   it('closes the dialog and reports the copied link in the header notice', async () => {

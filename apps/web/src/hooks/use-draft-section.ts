@@ -21,11 +21,11 @@ import { DRAFT_NOTICE_TIMEOUT_MS, useDraft, type UseDraftDeps, type UseDraftResu
 import { headerStatus, type HeaderStatus } from './draft-header-status';
 import { useChangeTracker } from './use-change-tracker';
 import { runAction } from './draft-section-actions';
+import { NOOP_CONFLICTS, conflictsOf, type DraftSectionConflicts } from './draft-section-conflicts';
 
 type DialogMode = 'send' | 'update' | 'publish';
 type Gate = 'sign-in' | 'install';
 const h = createElement;
-/** Dependencies for the draft section hook, including injectable workflow runners. */
 export interface DraftSectionDeps extends UseDraftDeps {
   openFile?: (path: string) => void;
   runPreflight?: (workspace: WorkspaceAdapter | null) => Promise<PreflightResult>;
@@ -40,8 +40,10 @@ export interface UseDraftSectionInput {
   manuscriptDir?: string | null; reviewRoundCount?: number; upstreamAhead?: boolean;
   onUpdateFromMain?: () => unknown;
 }
-/** Draft section outputs rendered by the header, dialogs and panel. */
-export interface DraftSection { action: ReactNode; status: HeaderStatus | null; dialogs: ReactNode; panel: ReactNode }
+export interface DraftSection {
+  action: ReactNode; status: HeaderStatus | null; dialogs: ReactNode; panel: ReactNode;
+  conflicts: DraftSectionConflicts;
+}
 interface RoundState { result: PublishRoundResult | null; busy: boolean; pendingSaves: number }
 interface SectionContext {
   project: ProjectRecord; workspace: WorkspaceAdapter | null; session: BffSession | null;
@@ -102,10 +104,9 @@ async function browserPublishRound(session: BffSession, input: PublishRoundInput
   return round.publishRound(input, { ...(await save.createSaveDeps(session)), storage: BROWSER_DRAFT_STORAGE,
     createTag: bff.createTag, listTagRefs: tags.listTagRefs });
 }
-/** Wrap a node in the active draft's conflict context. */
+/** Wrap a node in the conflict context of the active draft. */
 function withConflicts(context: SectionContext, node: ReactNode): ReactNode {
-  const { session, decisions, resolveHunk } = context.draft;
-  return h(ConflictProvider, { session, decisions, resolveHunk, children: node });
+  return h(ConflictProvider, { ...conflictsOf(context.draft), children: node });
 }
 
 function actionNode(context: SectionContext | null): ReactNode {
@@ -292,6 +293,7 @@ export function useDraftSection({
       dialogNodes({ context, mode, gate, running: local.running, result: local.result, closeDialog, closeGate }),
     ),
     panel: context === null ? null : withConflicts(context, panelNode(context, panel)),
+    conflicts: context === null ? NOOP_CONFLICTS : conflictsOf(context.draft),
   };
 }
 export default useDraftSection;
