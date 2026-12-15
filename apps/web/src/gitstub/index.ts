@@ -7,6 +7,9 @@
  * response, or null when the request is not gitstub's concern.
  */
 
+// isomorphic-git and lightning-fs read and write through a global `Buffer`,
+// which browsers do not provide; the polyfill must run before git loads.
+import '../github/buffer-polyfill';
 import { GitstubStore, findMergeBaseDeepening } from '@opendraft/git';
 import type { GitstubRoute } from './router';
 import { createGitstubFetch } from './router';
