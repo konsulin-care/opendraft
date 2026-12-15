@@ -3,15 +3,20 @@
  *
  * Clean segments are shown as markdown source, while each conflict hunk is
  * rendered as an inline {@link ConflictCard} at its position in the document.
+ * Auto-merged clean text is tinted by origin as information only.
  * The file replaces the normal editor until the merge is finished.
  */
 
 import { useCallback, useState } from 'react';
 import type { Decisions, MergedSegment, Resolution } from '@opendraft/manuscript';
 
+/** Origin carried by a clean merged segment, when tagged. */
+type MergeOrigin = Extract<MergedSegment, { kind: 'clean' }>['origin'];
+
 import { useFileConflict } from '../../conflicts/conflict-context';
 import type { RemoteAuthor } from '../../conflicts/session-store';
 import { ConflictCard } from './ConflictCard';
+import { theirsLabel } from './conflict-panes';
 
 /** Props for {@link ConflictFileView}. */
 export interface ConflictFileViewProps {
@@ -19,50 +24,91 @@ export interface ConflictFileViewProps {
   path: string;
 }
 
+const ORIGIN_CLASSES: Record<'local' | 'remote', string> = {
+  local: 'border-blue-500 bg-blue-50',
+  remote: 'border-purple-500 bg-purple-50',
+};
+
+/**
+ * Heading label for a tinted clean segment, or null when it renders plain.
+ *
+ * @param origin - Merge origin of the segment.
+ * @param author - First remote author of the file, when known.
+ * @returns The display label, or null for base, both and untagged text.
+ */
+function originLabel(
+  origin: MergeOrigin | undefined,
+  author: RemoteAuthor | null,
+): string | null {
+  if (origin === 'local') return 'Yours';
+  if (origin === 'remote') return theirsLabel(author);
+  return null;
+}
+
 /**
  * Read-only markdown source of one clean merged segment.
  *
- * @param props - Text of the segment.
+ * Local and remote origins get a colored border, tint and label; base, both
+ * and untagged segments render plain.
+ *
+ * @param props - Text of the segment and its merge origin.
  */
-function CleanSegment({ text }: { text: string }) {
+function CleanSegment({
+  text,
+  origin,
+  author,
+}: {
+  text: string;
+  origin?: MergeOrigin;
+  author: RemoteAuthor | null;
+}) {
+  const tag = origin === 'local' || origin === 'remote' ? origin : undefined;
+  const label = originLabel(origin, author);
+  const tint = tag ? `rounded-md border p-2 ${ORIGIN_CLASSES[tag]}` : '';
   return (
-    <pre
-      data-testid="conflict-clean"
-      aria-readonly="true"
-      className="my-2 whitespace-pre-wrap break-words font-mono text-sm text-gray-900"
-    >
-      {text}
-    </pre>
+    <div className={`my-2 ${tint}`} data-origin={tag}>
+      {label ? (
+        <div className="mb-1 text-xs font-medium text-gray-700">{label}</div>
+      ) : null}
+      <pre
+        data-testid="conflict-clean"
+        aria-readonly="true"
+        className="whitespace-pre-wrap break-words font-mono text-sm text-gray-900"
+      >
+        {text}
+      </pre>
+    </div>
   );
 }
 
 /**
- * Render one merged segment: clean text as source, a conflict as its card.
+ * Render one conflict hunk as its card.
  *
  * @param props - The segment, its decision and the card handlers.
  */
-function SegmentView({
+function ConflictSegmentView({
   segment,
   decision,
   author,
   onResolve,
   onChange,
 }: {
-  segment: MergedSegment;
+  segment: Extract<MergedSegment, { kind: 'conflict' }>;
   decision: Resolution | null;
   author: RemoteAuthor | null;
   onResolve: (resolution: Resolution) => void;
   onChange: () => void;
 }) {
-  if (segment.kind === 'clean') return <CleanSegment text={segment.text} />;
   return (
-    <ConflictCard
-      hunk={segment.hunk}
-      author={author}
-      decision={decision}
-      onResolve={onResolve}
-      onChange={onChange}
-    />
+    <div data-conflict-hunk={segment.hunk.id}>
+      <ConflictCard
+        hunk={segment.hunk}
+        author={author}
+        decision={decision}
+        onResolve={onResolve}
+        onChange={onChange}
+      />
+    </div>
   );
 }
 
@@ -86,16 +132,22 @@ function MergedSegments({ segments, decisions, reopened, author, onResolve, onCh
     <>
       {segments.map((segment, index) => {
         if (segment.kind === 'clean') {
+          const key = `clean-${index}`;
           return (
-            <SegmentView key={`clean-${index}`} segment={segment} decision={null} author={author}
-              onResolve={() => undefined} onChange={() => undefined} />
+            <CleanSegment key={key} text={segment.text} origin={segment.origin} author={author} />
           );
         }
         const hunkId = segment.hunk.id;
         const decision = reopened.has(hunkId) ? null : decisions[hunkId] ?? null;
         return (
-          <SegmentView key={hunkId} segment={segment} decision={decision} author={author}
-            onResolve={(resolution) => onResolve(hunkId, resolution)} onChange={() => onChange(hunkId)} />
+          <ConflictSegmentView
+            key={hunkId}
+            segment={segment}
+            decision={decision}
+            author={author}
+            onResolve={(resolution) => onResolve(hunkId, resolution)}
+            onChange={() => onChange(hunkId)}
+          />
         );
       })}
     </>
