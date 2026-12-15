@@ -9,7 +9,7 @@ import type { ReviewDecision, ReviewItem } from '@opendraft/review';
 import type { DraftStorage } from '../review/draft-store';
 import { setEditorMode, setEditorShowComments, requestMode } from '../review/editor-mode';
 import type { PushOutcome, ReviewSaveDeps } from '../review/save-review';
-import { resetReviewSidebar, closeReviewSidebar } from '../review/review-sidebar-store';
+import { resetReviewSidebar, closeReviewSidebar, sidebarPresent } from '../review/review-sidebar-store';
 import { installBlockBodyHarness, uninstallBlockBodyHarness } from '../block-editor/block-body-harness';
 import { ManuscriptView } from './ManuscriptView';
 import type { ManuscriptViewProps } from './ManuscriptView';
@@ -168,8 +168,7 @@ describe('ManuscriptView read-only highlights', () => {
   beforeEach(installBlockBodyHarness);
   afterEach(uninstallBlockBodyHarness);
   it('keeps the comments chip and inline highlights on a read-only surface after comments are hidden', async () => {
-    setEditorShowComments(false);
-    setEditorMode('suggesting');
+    setEditorShowComments(false); setEditorMode('suggesting');
     await renderReviewed();
     expect(await screen.findByTestId('comments-chip')).toHaveTextContent('Comments (1)');
     const surface = screen.getByTestId('manuscript-view');
@@ -177,13 +176,11 @@ describe('ManuscriptView read-only highlights', () => {
     await waitForHighlights();
   }, 20000);
   it('keeps the comments chip and inline highlights after closing the review sidebar', async () => {
-    await renderReviewed();
-    await waitForHighlights();
+    await renderReviewed(); await waitForHighlights();
     await openReviewPanel();
     expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
     fireEvent.click(await screen.findByTestId('review-sidebar-close'));
-    expect(screen.queryByTestId('review-sidebar')).toBeNull();
-    expect(screen.getByTestId('comments-chip')).toHaveTextContent('Comments (1)');
+    expect(screen.queryByTestId('review-sidebar')).toBeNull(); expect(screen.getByTestId('comments-chip')).toHaveTextContent('Comments (1)');
     expect(document.querySelector('.od-thread')).not.toBeNull();
   }, 20000);
 });
@@ -205,13 +202,11 @@ describe('ManuscriptView review threads', () => {
   it('lists threads from the manuscript _review session files', async () => {
     await renderReviewed();
     await openReviewPanel();
-    const row = await screen.findByTestId('thread-row');
-    expect(row).toHaveAttribute('data-thread-id', 'sari-7k2f');
+    const row = await screen.findByTestId('thread-row'); expect(row).toHaveAttribute('data-thread-id', 'sari-7k2f');
     expect(row).toHaveTextContent('Consider tightening this sentence.');
   });
   it('renders no save bar for a signed-in editor when reviewSaveBar is false', async () => {
-    await renderReviewed('budi', { reviewSaveBar: false });
-    await openReviewPanel();
+    await renderReviewed('budi', { reviewSaveBar: false }); await openReviewPanel();
     expect(await screen.findByTestId('thread-row')).toBeInTheDocument();
     expect(screen.queryByTestId('review-save-bar')).toBeNull();
   });
@@ -256,10 +251,15 @@ describe('ManuscriptView read-only save controls', () => {
     }
   });
 });
+describe('ManuscriptView review sidebar presence', () => {
+  it('marks the sidebar surface present while mounted', async () => {
+    const { unmount } = await renderReviewed(); expect(sidebarPresent()).toBe(true);
+    unmount(); expect(sidebarPresent()).toBe(false);
+  });
+});
 describe('ManuscriptView transcribing mode', () => {
   it('saves before leaving transcribing and clears the staged source', async () => {
-    const { deps, pushes } = saveDeps();
-    const storage = transcribeStorage();
+    const { deps, pushes } = saveDeps(); const storage = transcribeStorage();
     await renderSessions({}, 'budi', {
       readOnly: false, reviewBase: BASE, reviewStorage: storage, reviewSaveDeps: deps,
     });

@@ -65,6 +65,7 @@ export interface SendSuggestionDeps extends SaveGitHubDeps {
 export type SendSuggestionResult =
   | { kind: 'created' | 'updated'; number: number; url: string }
   | { kind: 'closed'; state: SubmitClosedState }
+  | { kind: 'conflicted'; count: number }
   | { kind: 'pending'; pendingSaves: number };
 /** Registry subset needed to load a project source. */
 interface SourceDeps {
@@ -161,7 +162,8 @@ function draftName(input: SendSuggestionInput): string {
  * @param projectId - Project id of the draft.
  * @param input - Draft name and pull request note.
  * @param deps - Injected save, naming and GitHub dependencies.
- * @returns The created or reused pull request, or a pending save.
+ * @returns The created or reused pull request, a conflicted result with the
+ *   count of undecided hunks, or a pending save.
  */
 export async function sendSuggestion(
   projectId: string,
@@ -181,6 +183,9 @@ export async function sendSuggestion(
   );
   if (saved.kind === 'pending') {
     return { kind: 'pending', pendingSaves: saved.pendingSaves };
+  }
+  if (saved.kind === 'conflicted') {
+    return { kind: 'conflicted', count: saved.count };
   }
 
   const stored = await loadSource(projectId, deps);

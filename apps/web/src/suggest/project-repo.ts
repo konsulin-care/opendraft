@@ -13,7 +13,7 @@ import type {
   ProjectSourceGitHub,
   WorkspaceAdapter,
 } from '@opendraft/workspace';
-import { isSuggestionPath } from './file-diff';
+import { isBinaryPath, isSuggestionPath } from './file-diff';
 import type { ProjectRepo, ProjectRepoDeps } from './project-repo-types';
 
 export type {
@@ -92,10 +92,14 @@ function workspaceChanges(
 ): Map<string, string | null> {
   const changes = new Map<string, string | null>();
 
+  const binary = (path: string): boolean =>
+    isBinaryPath(path, local.get(path)) || isBinaryPath(path, remote.get(path));
   for (const [path, content] of local) {
+    if (binary(path)) continue;
     if (remote.get(path) !== content) changes.set(path, content);
   }
   for (const path of remote.keys()) {
+    if (binary(path)) continue;
     if (!local.has(path)) changes.set(path, null);
   }
 

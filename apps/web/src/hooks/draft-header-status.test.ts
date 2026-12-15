@@ -94,3 +94,44 @@ describe('headerStatus local and attention', () => {
     expect(status.attention).toBe(expected);
   });
 });
+
+describe('headerStatus conflicts', () => {
+  it('marks a pending conflict session as needing attention', () => {
+    const status = headerStatus({
+      source: github,
+      draftLabel: '2 conflicts',
+      status: { state: 'open' },
+      error: null,
+      notice: null,
+      pendingConflict: 2,
+    });
+
+    expect(status.draftLabel).toBe('2 conflicts');
+    expect(status.attention).toBe(true);
+  });
+
+  it('keeps attention while a fully decided merge is not finished', () => {
+    const status = headerStatus({
+      source: github,
+      draftLabel: '0 conflicts',
+      status: { state: 'open' },
+      error: null,
+      notice: null,
+      pendingConflict: 0,
+    });
+
+    expect(status.attention).toBe(true);
+  });
+
+  it('does not mark conflicts without a pending session', () => {
+    const status = headerStatus({
+      source: github,
+      draftLabel: 'Sent for review',
+      status: { state: 'open' },
+      error: null,
+      notice: null,
+    });
+
+    expect(status.attention).toBe(false);
+  });
+});

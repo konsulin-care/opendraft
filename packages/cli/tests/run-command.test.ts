@@ -65,4 +65,27 @@ describe('runCommand — usage', () => {
     expect(run.code).toBe(2);
     expect(run.stderr).toContain('usage');
   });
+
+  it('resolves 2 and prints the validate usage for an unknown flag', async () => {
+    const run = await capture(['validate', '--releases']);
+
+    expect(run.code).toBe(2);
+    expect(run.stderr).toContain('usage: opendraft validate');
+  });
+
+  for (const [command, usage] of [
+    ['validate', 'usage: opendraft validate'],
+    ['init', 'usage: opendraft init'],
+    ['manuscript', 'usage: opendraft manuscript'],
+    ['block', 'usage: opendraft block'],
+    ['protocol', 'usage: opendraft protocol upgrade'],
+    ['rdf', 'usage: opendraft rdf'],
+  ] as const) {
+    it(`resolves 0 and prints the ${command} usage for ${command} --help`, async () => {
+      const run = await capture([command, '--help']);
+
+      expect(run.code).toBe(0);
+      expect(run.stdout).toContain(usage);
+    });
+  }
 });

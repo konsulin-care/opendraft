@@ -1,0 +1,214 @@
+/**
+ * Reader scenarios: a published manuscript, a two-ref comparison and a
+ * released tag. All three run against the same `demo-lab/paper` repository and
+ * act as an anonymous reader, so they exercise the public GitHub path of the
+ * demo without requiring a signed-in persona.
+ */
+
+import { stringify } from 'yaml';
+import protocolManifest from '../../../../../protocol/protocol.manifest.json' with {
+  type: 'json',
+};
+import type { Scenario } from './types';
+
+/** Owner of every scenario repository. */
+const OWNER = 'demo-lab';
+
+/** Repository name of the reader scenarios. */
+const REPO = 'paper';
+
+/** Author identity of the seeded manuscript commits. */
+const AUTHOR = { name: 'Demo Author', email: 'demo@example.com' };
+
+/** Deterministic first commit timestamp (2023-11-14T22:13:20Z). */
+const FIRST_TIMESTAMP = 1_700_000_000;
+
+/** Deterministic second commit timestamp, about 17 minutes later. */
+const SECOND_TIMESTAMP = 1_700_001_000;
+
+/** `opendraft.yml` declaring the single demo manuscript. */
+const CONFIG = stringify({
+  protocol: protocolManifest.protocol,
+  manuscripts: [{ id: 'paper', path: 'manuscripts/paper' }],
+});
+
+/** Container file of the demo manuscript. */
+const ARTICLE = `---
+metadata-files:
+- _author.yml
+- _abstract.yml
+- _frontmatter.yml
+bibliography: ../references.bib
+---
+
+::: {#refs}
+:::
+`;
+
+/** Frontmatter of the demo manuscript. */
+const FRONTMATTER = `title: "Coastal Resilience Under Rising Seas"
+date: 2024-01-15
+keywords:
+  - coastal resilience
+  - sea level
+license: "CC BY 4.0"
+`;
+
+/** Authors of the demo manuscript. */
+const AUTHORS = `authors:
+  - name:
+      given: Ada
+      family: Lovelace
+affiliations:
+  - id: demo-lab
+    name: Demo Lab
+`;
+
+/** Abstract of the demo manuscript. */
+const ABSTRACT =
+  'abstract: "A demonstration manuscript about coastal resilience and sea-level rise."\n';
+
+/** Shared bibliography of the demo manuscript. */
+const REFERENCES = `@article{doe2024,
+  title = {Example Article},
+  author = {Doe, Jane},
+  journal = {Journal of Examples},
+  year = {2024},
+  volume = {1},
+  pages = {1--10}
+}
+`;
+
+/** Files every reader scenario manuscripts starts from. */
+const BASE_FILES: Record<string, string> = {
+  'opendraft.yml': CONFIG,
+  'manuscripts/references.bib': REFERENCES,
+  'manuscripts/paper/article.qmd': ARTICLE,
+  'manuscripts/paper/_frontmatter.yml': FRONTMATTER,
+  'manuscripts/paper/_author.yml': AUTHORS,
+  'manuscripts/paper/_abstract.yml': ABSTRACT,
+};
+
+/**
+ * Build a complete file map from the base manuscript files plus overrides.
+ * @param overrides - Files added to or replacing base files.
+ * @returns Repository files for a seeded commit.
+ */
+function manuscriptFiles(overrides: Record<string, string> = {}): Record<string, string> {
+  return { ...BASE_FILES, ...overrides };
+}
+
+/** Reader scenario: the published demo manuscript on its default branch. */
+export const readerPublic: Scenario = {
+  id: 'reader-public',
+  title: 'Reader: published manuscript',
+  description:
+    'Reads the published demonstration manuscript in demo-lab/paper as an anonymous visitor.',
+  persona: 'demo-outsider',
+  startPath: `/${OWNER}/${REPO}`,
+  repos: {
+    [`${OWNER}/${REPO}`]: {
+      defaultBranch: 'main',
+      commits: [
+        {
+          id: 'initial',
+          branch: 'main',
+          message: 'Publish demonstration manuscript',
+          author: AUTHOR,
+          timestamp: FIRST_TIMESTAMP,
+          files: manuscriptFiles(),
+        },
+        {
+          id: 'revision',
+          branch: 'main',
+          message: 'Expand the introduction',
+          author: AUTHOR,
+          timestamp: SECOND_TIMESTAMP,
+          files: {
+            'manuscripts/paper/blocks/001-introduction.qmd':
+              '# Introduction\n\nCoastal communities face rising seas.\n',
+          },
+        },
+      ],
+      tags: { 'v1.0': 'initial' },
+    },
+  },
+  flags: { published: true },
+};
+
+/** Reader scenario: compare the v1.0 tag against a feature branch. */
+export const readerCompare: Scenario = {
+  id: 'reader-compare',
+  title: 'Reader: compare two refs',
+  description:
+    'Compares the released v1.0 tag with a feature branch that adds a discussion chapter.',
+  persona: 'demo-outsider',
+  startPath: `/${OWNER}/${REPO}/compare/v1.0...feature`,
+  repos: {
+    [`${OWNER}/${REPO}`]: {
+      defaultBranch: 'main',
+      commits: [
+        {
+          id: 'initial',
+          branch: 'main',
+          message: 'Publish demonstration manuscript',
+          author: AUTHOR,
+          timestamp: FIRST_TIMESTAMP,
+          files: manuscriptFiles(),
+        },
+        {
+          id: 'feature',
+          branch: 'feature',
+          parents: ['initial'],
+          message: 'Add a discussion chapter',
+          author: AUTHOR,
+          timestamp: SECOND_TIMESTAMP,
+          files: {
+            'manuscripts/paper/blocks/002-discussion.qmd':
+              '# Discussion\n\nAdaptation measures buy time.\n',
+          },
+        },
+      ],
+      tags: { 'v1.0': 'initial' },
+    },
+  },
+};
+
+/** Reader scenario: open the manuscript at the v1.0 release tag. */
+export const readerTag: Scenario = {
+  id: 'reader-tag',
+  title: 'Reader: released tag',
+  description: 'Opens the manuscript at the immutable v1.0 tag while main has moved on.',
+  persona: 'demo-outsider',
+  startPath: `/${OWNER}/${REPO}/tree/v1.0`,
+  repos: {
+    [`${OWNER}/${REPO}`]: {
+      defaultBranch: 'main',
+      commits: [
+        {
+          id: 'initial',
+          branch: 'main',
+          message: 'Publish demonstration manuscript',
+          author: AUTHOR,
+          timestamp: FIRST_TIMESTAMP,
+          files: manuscriptFiles(),
+        },
+        {
+          id: 'revision',
+          branch: 'main',
+          message: 'Expand the introduction',
+          author: AUTHOR,
+          timestamp: SECOND_TIMESTAMP,
+          files: {
+            'manuscripts/paper/blocks/001-introduction.qmd':
+              '# Introduction\n\nCoastal communities face rising seas.\n',
+          },
+        },
+      ],
+      tags: { 'v1.0': 'initial' },
+    },
+  },
+};
+
+/** Every reader scenario, in list order. */
+export const READER_SCENARIOS: Scenario[] = [readerPublic, readerCompare, readerTag];

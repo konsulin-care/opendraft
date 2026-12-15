@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import { readFileSync } from 'node:fs'; import { resolve } from 'node:path';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import { serializeSession } from '@opendraft/review';
 import { createMemoryDraftStorage, reviewDraftStorageKey } from '../review/draft-store';
@@ -177,8 +178,8 @@ describe('ReviewSidebar overlay', () => {
     const scrollContainer = scrollContainerOf(readingColumn);
     expect(scrollContainer).not.toBeNull();
     expect(scrollContainer?.contains(sidebar)).toBe(false);
-    // The aside overlays its positioned scroll-area wrapper: it is pinned to
-    // the wrapper's top and bottom instead of using a fixed top offset.
+    // The aside is anchored to the shell's viewport-sized positioned app frame
+    // (root with `relative` and `h-dvh`), not to a fixed top offset.
     expect(sidebar).toHaveStyle({ position: 'absolute', top: '0px', right: '0px', bottom: '0px' });
     expect(sidebar.style.top).not.toBe('4rem');
     expect(chip).toHaveAttribute('aria-expanded', 'true');
@@ -186,8 +187,7 @@ describe('ReviewSidebar overlay', () => {
   it('shares its open state through the store and closes from the close button', async () => {
     await renderView();
     expect(await screen.findByTestId('comments-chip')).toBeInTheDocument();
-    act(() => openReviewSidebar());
-    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+    act(() => openReviewSidebar()); expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close comments' }));
     expect(screen.queryByTestId('review-sidebar')).toBeNull();
     act(() => closeReviewSidebar());
@@ -199,8 +199,7 @@ describe('ReviewSidebar narrow overlay', () => {
     stubWidth(375);
     await renderView();
     const chip = await screen.findByTestId('comments-chip');
-    const wrapper = screen.getByTestId('comments-chip-wrapper');
-    expect(wrapper).toHaveStyle({ position: 'fixed', right: '1rem', bottom: '1rem' });
+    const wrapper = screen.getByTestId('comments-chip-wrapper'); expect(wrapper).toHaveStyle({ position: 'fixed', right: '1rem', bottom: '1rem' });
     expect(chip).toBeInTheDocument();
     fireEvent.click(chip);
     const sidebar = await screen.findByTestId('review-sidebar');
@@ -211,8 +210,7 @@ describe('ReviewSidebar narrow overlay', () => {
 
 describe('ReviewSidebar layout', () => {
   it('leaves scrolling to the review list instead of the sidebar aside', async () => {
-    await renderView();
-    act(() => openReviewSidebar());
+    await renderView(); act(() => openReviewSidebar());
     const sidebar = await screen.findByTestId('review-sidebar');
     expect(sidebar.style.overflowY).toBe('');
   });
@@ -221,8 +219,7 @@ describe('ReviewSidebar layout', () => {
 describe('ReviewSidebar pending comment', () => {  it('opens the sidebar with a focused composer above the thread list', async () => {
     await renderSidebar(createMemoryDraftStorage());
     act(() => requestComment(PENDING));
-    const composer = await screen.findByTestId('review-composer');
-    expect(screen.getByTestId('composer-comment')).toHaveFocus();
+    const composer = await screen.findByTestId('review-composer'); expect(screen.getByTestId('composer-comment')).toHaveFocus();
     const list = screen.getByTestId('review-list');
     expect(composer.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
@@ -242,12 +239,10 @@ describe('ReviewSidebar pending comment', () => {  it('opens the sidebar with a 
     );
   });
   it('clears the pending comment on Cancel without adding', async () => {
-    const storage = createMemoryDraftStorage();
-    await renderSidebar(storage);
+    const storage = createMemoryDraftStorage(); await renderSidebar(storage);
     act(() => requestComment(PENDING));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(pendingComment()).toBeNull();
-    expect(await storedItems(storage)).toEqual([]);
+    expect(pendingComment()).toBeNull(); expect(await storedItems(storage)).toEqual([]);
   });
   it('renders no pending-comment composer inside a read-only review context', async () => {
     await renderSidebar(createMemoryDraftStorage(), true);
@@ -284,17 +279,22 @@ async function renderSuggestionMark(): Promise<HTMLElement> {
   render(<ReviewProvider workspace={workspace} manuscriptDir={ORDER_DIR} scope={PROJECT} login="budi" canPush={false} storage={createMemoryDraftStorage()}>{panel}</ReviewProvider>);
   return mark;
 }
+describe('ReviewSidebar containing block', () => {
+  it('anchors the overlay to a relative viewport-height app frame', () => {
+    expect(readFileSync(resolve(__dirname, '../App.tsx'), 'utf8')).toMatch(/relative flex h-dvh flex-col/);
+    const css = readFileSync(resolve(__dirname, '../index.css'), 'utf8'); const start = css.indexOf('.manuscript-editor {');
+    expect(css.slice(start, css.indexOf('}', start))).not.toMatch(/position\s*:/);
+  });
+});
 describe('ReviewSidebar suggestion marks', () => {
   it('focuses the thread when its suggestion mark is clicked', async () => {
-    const mark = await renderSuggestionMark();
-    fireEvent.click(mark);
+    const mark = await renderSuggestionMark(); fireEvent.click(mark);
     await waitFor(() => expect(screen.getByTestId('thread-row')).toHaveAttribute('aria-current', 'true'));
   });
   it('scrolls the suggestion mark into view when its thread is selected', async () => {
     const scrolled: Element[] = [];
     Element.prototype.scrollIntoView = function scrollIntoView(this: Element): void { scrolled.push(this); };
-    const mark = await renderSuggestionMark();
-    fireEvent.click(screen.getByTestId('thread-compact'));
+    const mark = await renderSuggestionMark(); fireEvent.click(screen.getByTestId('thread-compact'));
     expect(scrolled).toContain(mark);
   });
 });

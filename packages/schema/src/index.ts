@@ -1,4 +1,19 @@
 export type { ValidationResult, ValidationError } from './types.js';
+export {
+  STAGE_BY_PREFIX,
+  VALIDATION_CODES,
+  CODE_REGISTRY,
+  CODES,
+  CODE_DESCRIPTIONS,
+  createCodeRegistry,
+  stageForCode,
+  getCodeDefinition,
+  describeCode,
+  codeStage,
+  type ValidationStage,
+  type ValidationCodeDefinition,
+  type ValidationCodeRegistry,
+} from './codes.js';
 export { validateOpendraft } from './opendraft.js';
 export { validateReviewSession } from './review.js';
 export { validateManuscript } from './manuscript.js';

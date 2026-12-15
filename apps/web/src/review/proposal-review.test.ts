@@ -4,7 +4,9 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { loadProposalContext, proposalReviewPath } from './proposal-review';
+import { MemoryWorkspace } from '@opendraft/workspace';
+import type { LoadedRepo } from '../reader/load-repo';
+import { loadProposalContext, proposalDiffBase, proposalReviewPath } from './proposal-review';
 
 const HEAD = 'a'.repeat(40);
 const MERGE_SHA = 'b'.repeat(40);
@@ -80,6 +82,19 @@ describe('loadProposalContext', () => {
         404,
       ),
     ).rejects.toThrow('Proposal 404 is not open');
+  });
+});
+
+describe('proposalDiffBase', () => {
+  it('keys blocks of two manuscripts sharing a name by full path', async () => {
+    const workspace = new MemoryWorkspace();
+    await workspace.writeFile('manuscripts/a/blocks/intro.md', 'A');
+    await workspace.writeFile('manuscripts/b/blocks/intro.md', 'B');
+    const repo: LoadedRepo = { sha: 's', workspace, isOpenDraft: true,
+      manuscripts: [{ id: 'a', path: 'manuscripts/a' }, { id: 'b', path: 'manuscripts/b' }] };
+    const base = await proposalDiffBase(repo, 'a');
+    expect(base.get('manuscripts/a/blocks/intro.md')).toBe('A');
+    expect(base.get('manuscripts/b/blocks/intro.md')).toBe('B');
   });
 });
 

@@ -14,6 +14,7 @@ function read(path: string): string {
 
 const icon = read('./public/icon.svg');
 const html = read('./index.html');
+const robots = read('./public/robots.txt');
 
 /** Path data of the lucide book-open-text glyph used by the header mark. */
 const BOOK_PATHS = [
@@ -52,5 +53,13 @@ describe('favicon link', () => {
     expect(html).toMatch(
       /<link\b[^>]*rel="icon"[^>]*type="image\/svg\+xml"[^>]*href="\/icon\.svg"[^>]*>/,
     );
+  });
+});
+
+describe('robots.txt', () => {
+  it('disallows the demo and storybook showcases for all agents', () => {
+    expect(robots).toContain('User-agent: *');
+    expect(robots).toContain('Disallow: /@demo');
+    expect(robots).toContain('Disallow: /@storybook');
   });
 });

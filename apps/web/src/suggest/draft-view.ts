@@ -19,6 +19,17 @@ export interface DraftViewInput {
   pendingSaves: number;
   /** Number of review items staged in the draft that are not uploaded yet. */
   pendingReview?: number;
+  /**
+   * Number of conflict hunks that still have no decision.
+   *
+   * Omit the field when no conflict session is pending; `0` means a session is
+   * pending but every hunk is decided and the merge can be finished.
+   */
+  pendingConflict?: number;
+  /** Whether the workspace changed vs fork base and vs last sync; null means unknown. */
+  changes?: { sinceBase: boolean | null; sinceSync: boolean | null };
+  /** True when the upstream default branch is ahead of the draft. */
+  upstreamAhead?: boolean;
 }
 
 /** Kind of the main draft action, used to pick its icon. */
@@ -44,6 +55,8 @@ export interface DraftView {
   chip: string;
   /** Kind of the main action, used to pick its icon. */
   kind: DraftActionKind;
+  /** True when the main action cannot run until the pending merge is finished. */
+  primaryDisabled?: boolean;
 }
 
 /** Action and menu derived from one suggestion state. */
@@ -142,6 +155,16 @@ function withPendingReview(chip: string, pendingReview: number): string {
 }
 
 /**
+ * Build the chip of a pending conflict session.
+ *
+ * @param undecided - Number of conflict hunks without a decision.
+ * @returns The chip label, e.g. "2 conflicts".
+ */
+function conflictChip(undecided: number): string {
+  return `${undecided} ${undecided === 1 ? 'conflict' : 'conflicts'}`;
+}
+
+/**
  * Derive whether copying a review link can still hand off a revision.
  *
  * Merged, closed and branch-deleted drafts have nothing left ahead of the
@@ -165,7 +188,8 @@ function canCopyReview(state: SuggestionState): boolean {
  * describes the remote state and adds pending saves and review items when the
  * workspace has unsent changes.
  *
- * @param input - Project source, remote state, pending-save and review counts.
+ * @param input - Project source, remote state, pending-save and review counts,
+ * and the undecided count of a pending conflict session.
  * @returns The primary action, menu entries and status chip.
  */
 export function draftView({
@@ -173,10 +197,21 @@ export function draftView({
   state,
   pendingSaves,
   pendingReview = 0,
+  pendingConflict,
+  changes: changeState,
+  upstreamAhead,
 }: DraftViewInput): DraftView {
-  const chip = withPendingReview(withPendingSaves(chipFor(state), pendingSaves), pendingReview);
+  const pending = pendingConflict === undefined ? null : conflictChip(pendingConflict);
+  const chip = pending ?? withPendingReview(withPendingSaves(chipFor(state), pendingSaves), pendingReview);
   if (source.kind === 'local') {
-    return { primary: 'Publish to GitHub', menu: [], chip, kind: 'publish' };
+    if (pending === null) return { primary: 'Publish to GitHub', menu: [], chip, kind: 'publish' };
+    return {
+      primary: pendingConflict === 0 ? 'Finish merge' : 'Publish to GitHub',
+      menu: [],
+      chip,
+      kind: 'publish',
+      ...(pendingConflict === 0 ? {} : { primaryDisabled: true }),
+    };
   }
 
   const { primary, menu, kind } = actionsFor(state);
@@ -185,7 +220,38 @@ export function draftView({
   const changes = source.forkBase === undefined
     ? withCopy
     : [...withCopy, item('show-changes', 'Show my changes')];
-  return { primary, menu: changes, chip, kind };
+  if (pending !== null) {
+    if (pendingConflict === 0) {
+      return { primary: 'Finish merge', menu: changes, chip, kind };
+    }
+    return { primary, menu: changes, chip, kind, primaryDisabled: true };
+  }
+  return applyChanges({ primary, menu: changes, chip, kind }, changeState, upstreamAhead, pendingSaves);
+}
+
+/**
+ * Adjust a view for the known change state of the draft.
+ *
+ * @param view - View before change rules.
+ * @param changeState - Change flags vs base and sync, or undefined.
+ * @param upstreamAhead - True when the upstream default branch is ahead.
+ * @param pendingSaves - Number of saves not uploaded yet.
+ * @returns The adjusted view.
+ */
+function applyChanges(
+  view: DraftView,
+  changeState: DraftViewInput['changes'],
+  upstreamAhead: boolean | undefined,
+  pendingSaves: number,
+): DraftView {
+  if (view.primary === 'Submit' && changeState?.sinceBase === false) {
+    if (upstreamAhead === true) return { ...view, primary: 'Update from main', kind: 'update' };
+    return { ...view, chip: `${view.chip} · no changes`, primaryDisabled: true };
+  }
+  if (view.primary === 'Send update' && changeState?.sinceSync === false && pendingSaves === 0) {
+    return { ...view, chip: `${view.chip} · up to date`, primaryDisabled: true };
+  }
+  return view;
 }
 
 export default draftView;

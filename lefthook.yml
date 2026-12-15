@@ -53,11 +53,13 @@ pre-push:
     test:
       run: mise run test
 
-    # Build
-    build:
-      run: mise run build
-    budget:
-      run: mise run budget
+    # Build + bundle budget. One job only: `mise run budget` pulls in
+    # `mise run build` via depends, so the web + BFF build run once.
+    # CI=1 stops Storybook from prompting for crash-report consent on stdin
+    # (which deadlocks the hook when a build crashes). VITE_SHOWCASE=off skips
+    # the Storybook showcase build here; CI builds it in full.
+    build-budget:
+      run: CI=1 VITE_SHOWCASE=off mise run budget
     build-go:
       run: mise run build-go
       dir: apps/bff

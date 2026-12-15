@@ -2,11 +2,12 @@
  * Right review sidebar and its floating comments chip.
  *
  * The chip stays pinned to the bottom-right corner of the viewport at every
- * width. Opening it shows the sidebar as an absolute overlay pinned to the top
- * and bottom of its relatively positioned scroll-area wrapper, so it starts at
- * the editor toolbar's bottom border and the reading column never reflows. On
- * narrow viewports below 768px the sidebar takes the full width instead of a
- * 20rem strip.
+ * width. Opening it shows the sidebar as an absolute overlay anchored to the
+ * viewport-sized positioned app frame of the shell (a root carrying `relative`
+ * and `h-dvh`), which pins it to the viewport's right edge at full height and
+ * overlapping the header row, so the reading column never reflows and the bar
+ * controls shift clear of it. On narrow viewports below 768px the sidebar takes
+ * the full width instead of a {@link REVIEW_SIDEBAR_WIDTH} strip.
  */
 
 import { Children, Fragment, cloneElement, isValidElement, useEffect, useRef, useState } from 'react';
@@ -19,7 +20,7 @@ import { ReviewComposer } from '../review/ReviewComposer';
 import type { ComposerAnchor } from '../review/ReviewComposer';
 import { ReviewPanel } from '../review/ReviewPanel';
 import { useOptionalReviewContext, useReviewContext } from '../review/review-context';
-import { openReviewSidebar, useReviewSidebar } from '../review/review-sidebar-store';
+import { REVIEW_SIDEBAR_WIDTH, openReviewSidebar, useReviewSidebar } from '../review/review-sidebar-store';
 import type { PendingComment } from '../review/review-sidebar-store';
 import { useBlockOrder } from '../review/use-block-order';
 import { CommentsChip, ReviewSidebarHeader } from './ReviewSidebarHeader';
@@ -222,7 +223,7 @@ export function ReviewSidebar({
             top: 0,
             right: 0,
             bottom: 0,
-            width: narrow ? '100%' : '20rem',
+            width: narrow ? '100%' : REVIEW_SIDEBAR_WIDTH,
             zIndex: 30,
           }}
         >

@@ -1,3 +1,5 @@
+import type { ValidationStage } from '@opendraft/schema';
+
 /** A single validation finding. */
 export interface Finding {
   level: 'error' | 'warning' | 'info';
@@ -6,6 +8,10 @@ export interface Finding {
   /** File or field path the finding refers to. */
   path: string;
   message: string;
+  /** Stable registry code identifying the violation kind, e.g. "OD301". */
+  code?: string;
+  /** Validation stage that produced the finding. */
+  stage?: ValidationStage;
 }
 
 /** Options for validateProject. */
@@ -14,4 +20,6 @@ export interface ValidateOptions {
   offline?: boolean;
   protocol?: string;
   sourceRevision?: string;
+  /** Restrict manuscript and RDF findings to this registered manuscript id. */
+  manuscript?: string;
 }

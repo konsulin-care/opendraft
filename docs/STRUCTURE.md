@@ -10,11 +10,16 @@ OpenDraft uses a monorepo structure containing the application, shared packages,
 opendraft/
 ├── apps/                    # Applications
 │   ├── web/                 # PWA client (TypeScript)
+│   │   ├── .storybook/      # Storybook 9 config (main.ts, preview.ts)
+│   │   └── src/
+│   │       ├── demo/        # In-browser demo: boot, storage namespace, scenarios
+│   │       └── gitstub/     # BFF/public-GitHub REST fakes
 │   └── bff/                 # Go BFF (same-origin server)
 │
 ├── packages/                # Shared libraries
 │   ├── editor/              # Manuscript editing
 │   ├── git/                 # Browser-side Git
+│   │   └── src/gitstub/     # Git smart-HTTP v1 server over isomorphic-git bare repos
 │   ├── github/              # GitHub API integration
 │   ├── metadata/            # YAML metadata handling
 │   ├── references/          # BibTeX management
@@ -57,6 +62,26 @@ Contains runnable applications. The web app is a TypeScript PWA. The BFF is a li
 ### packages/
 
 Contains shared libraries used by apps. Each package is independently importable. Packages do not depend on apps.
+
+`packages/git/src/gitstub/` holds the transport-neutral git smart-HTTP v1 server
+used by the demo: upload-pack, receive-pack, info/refs, compare and merge over
+isomorphic-git bare repositories.
+
+### Showcase directories
+
+`apps/web/.storybook/` configures Storybook 9 (`@storybook/react-vite`). Stories
+live next to their component as `*.stories.tsx`; the static catalog is built to
+`apps/web/dist/@storybook` and served at `/@storybook`.
+
+`apps/web/src/demo/` holds the in-browser demo mounted at `/@demo`: scenario boot,
+the `od-demo-<scenarioId>-` storage namespace, the fetch interceptor, the
+navigation adapter and the scenario fixtures in `scenarios/`.
+
+`apps/web/src/gitstub/` holds the BFF and public-GitHub REST fakes that answer the
+intercepted requests, mirroring the Go handlers in `apps/bff/internal/httpapi/`.
+
+Both showcases are on by default and can be dropped with `VITE_SHOWCASE=off`; see
+[ADR-029](ADR/029-showcase-storybook-and-demo.md).
 
 ### protocol/
 

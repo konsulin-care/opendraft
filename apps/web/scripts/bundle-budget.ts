@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -12,7 +12,21 @@ export interface RouteBudget {
 
 /** The bundle budget configuration read from bundle-budget.json. */
 export interface BundleBudget {
+  /** Largest allowed emitted JS chunk in minified kB (1 kB = 1000 bytes, as Vite reports). */
+  maxChunkKb?: number;
   routes: Record<string, RouteBudget>;
+}
+
+/** The minified size of one emitted file. */
+export interface RawFileSize {
+  file: string;
+  bytes: number;
+}
+
+/** A file that exceeds the per-chunk size policy. */
+export interface ChunkOffender {
+  file: string;
+  kb: number;
 }
 
 /** The gzipped size of one emitted file. */
@@ -104,6 +118,60 @@ export function checkBudget(
   });
 }
 
+/**
+ * Finds every emitted file larger than the per-chunk policy.
+ *
+ * Sizes use 1 kB = 1000 bytes so the result agrees with the figures Vite
+ * prints and with its `chunkSizeWarningLimit`.
+ *
+ * @param files Emitted JS files with their minified byte sizes.
+ * @param maxChunkKb Largest allowed chunk in kB.
+ * @returns The offending files in input order; empty when all fit.
+ */
+export function checkChunkSizes(
+  files: RawFileSize[],
+  maxChunkKb: number,
+): ChunkOffender[] {
+  return files
+    .filter((entry) => entry.bytes > maxChunkKb * 1000)
+    .map((entry) => ({ file: entry.file, kb: entry.bytes / 1000 }));
+}
+
+/**
+ * Recursively lists the .js files under a directory.
+ *
+ * @param root Directory to walk, e.g. `dist/@assets`.
+ * @param prefix Path prefix used for the returned names, relative to `dist`.
+ * @returns Paths relative to `dist`, in directory order.
+ */
+function collectJsFiles(root: string, prefix: string): string[] {
+  return readdirSync(root).flatMap((name) => {
+    const path = join(root, name);
+    const relative = `${prefix}/${name}`;
+    if (statSync(path).isDirectory()) return collectJsFiles(path, relative);
+    return name.endsWith('.js') ? [relative] : [];
+  });
+}
+
+/**
+ * Applies the per-chunk policy to dist/@assets and reports offenders.
+ *
+ * @param maxChunkKb Largest allowed chunk in kB.
+ * @returns True when a chunk exceeds the policy.
+ */
+function reportChunkPolicy(maxChunkKb: number): boolean {
+  const files = collectJsFiles(join('dist', '@assets'), '@assets').map(
+    (file) => ({ file, bytes: statSync(join('dist', file)).size }),
+  );
+  const offenders = checkChunkSizes(files, maxChunkKb);
+  if (offenders.length === 0) return false;
+  console.log(`chunks over ${maxChunkKb} kB minified:`);
+  for (const offender of offenders) {
+    console.log(`  ${offender.file}: ${offender.kb} kB`);
+  }
+  return true;
+}
+
 /** Runs the bundle-budget CLI against the current working directory. */
 function main(): void {
   const manifest = JSON.parse(
@@ -129,6 +197,10 @@ function main(): void {
     for (const entry of result.largest) {
       console.log(`    ${entry.file}: ${entry.gzipKb} kB gzip`);
     }
+  }
+
+  if (budget.maxChunkKb !== undefined && reportChunkPolicy(budget.maxChunkKb)) {
+    overBudget = true;
   }
 
   if (overBudget) {

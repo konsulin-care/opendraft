@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import type { ReactNode } from 'react';
+import { LoaderCircle } from 'lucide-react';
 import type { ProjectSource, WorkspaceAdapter } from '@opendraft/workspace';
 import type { BffSession } from '../github/bff-client';
 import type { ReviewerSession } from '../review/author-avatar';
@@ -12,12 +13,58 @@ import { FolderNotice } from './FolderNotice';
 import { ManuscriptOverview } from './ManuscriptOverview';
 import { ManuscriptView } from './ManuscriptView';
 import { EditorErrorBoundary } from './EditorErrorBoundary';
+import { useFileConflict } from '../conflicts/conflict-context';
+import {
+  loadConflictFileView,
+  preloadConflictFileView,
+} from './conflicts/preload-conflict-view';
 import { folderView } from '../project/folder-view';
 
 /** Source-only editor chunk, loaded on demand for file paths. */
 const ManuscriptEditor = lazy(() =>
   import('./ManuscriptEditor').then((module) => ({ default: module.ManuscriptEditor })),
 );
+
+/** Merge-conflict view chunk, loaded on demand and prefetched when a merge appears. */
+const ConflictFileView = lazy(() =>
+  loadConflictFileView().then((module) => ({ default: module.ConflictFileView })),
+);
+
+/**
+ * Conflict view behind its lazy boundary.
+ *
+ * @param props - Repository-relative path of the conflicted file.
+ * @returns The merge pane, or a status spinner while its chunk loads.
+ */
+function LazyConflictFileView({ path }: { path: string }) {
+  return (
+    <Suspense fallback={<ConflictLoading />}>
+      <ConflictFileView path={path} />
+    </Suspense>
+  );
+}
+
+/**
+ * Status shown while the conflict view chunk loads. The view is prefetched as
+ * soon as a merge is detected, so this only appears on a cold, slow network.
+ *
+ * @returns The loading status element.
+ */
+function ConflictLoading() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      data-testid="conflict-loading"
+      className="flex h-full items-center justify-center"
+    >
+      <LoaderCircle
+        aria-hidden="true"
+        className="h-6 w-6 animate-spin motion-reduce:animate-none"
+      />
+    </div>
+  );
+}
 
 /** The manuscripts root folder opened by the folder notice's action. */
 const MANUSCRIPTS_ROOT = 'manuscripts';
@@ -114,6 +161,7 @@ function editorBody(
   }: EditorAreaProps,
   identity: ReviewIdentity,
   reviewer: ReviewerSession | null,
+  merging: boolean,
 ): ReactNode {
   if (isDir) {
     const view = folderView(activePath);
@@ -141,6 +189,7 @@ function editorBody(
     return <FolderNotice onGoToManuscripts={() => openFile(MANUSCRIPTS_ROOT)} />;
   }
   if (file === null) return null;
+  if (merging) return <LazyConflictFileView path={file.path} />;
   return (
     <Suspense fallback={null}>
       <ManuscriptEditor
@@ -166,10 +215,16 @@ function editorBody(
 export function EditorArea(props: EditorAreaProps) {
   const identity = useReviewIdentity({ source: props.source, session: props.session ?? null });
   const reviewer = reviewerOf(props.session);
+  const merging = useFileConflict(props.activePath).file !== null;
+  // Prefetch the conflict view as soon as a merge appears, so opening a
+  // conflicted file renders the merge pane without a fallback frame.
+  useEffect(() => {
+    if (merging) void preloadConflictFileView();
+  }, [merging]);
   return (
     <main style={{ flex: 1, overflow: 'hidden' }}>
       <EditorErrorBoundary resetKey={props.activePath}>
-        {editorBody(props, identity, reviewer)}
+        {editorBody(props, identity, reviewer, merging)}
       </EditorErrorBoundary>
     </main>
   );

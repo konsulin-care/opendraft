@@ -3,7 +3,7 @@
  *
  * A save commits the workspace into the project's persistent repository with an
  * automatic message, then pushes the draft branch. Offline pushes keep the
- * local commit. A moved remote branch is fetched and rebased onto before push.
+ * local commit. A moved remote branch is integrated by the three-way merge.
  */
 
 import type {
@@ -13,7 +13,11 @@ import type {
 } from '@opendraft/workspace';
 import type { BffSession } from '../github/bff-client';
 import { author } from '../reader/convert';
-import { fileDigest, isSuggestionPath } from './file-diff';
+import { fileDigest, isBinaryPath, isSuggestionPath } from './file-diff';
+import { integrateSave, isNetworkFailure } from './save-integrate';
+import type { IntegrateResult } from './save-integrate';
+import { applyUpstreamUpdate, runUpstreamUpdate } from './save-update';
+import type { UpdateResult } from './update-from-default';
 
 /** Commit message used by the legacy save-to-copy path. */
 export const SAVE_COMMIT_MESSAGE = 'docs: save suggestion changes';
@@ -70,24 +74,6 @@ export interface SaveGitHubRepo {
   branch: string;
 }
 
-/** Per-file conflict choice. */
-export type SaveConflictChoice = 'mine' | 'theirs';
-
-/** Resolve conflicting paths after replaying local commits. */
-export type SaveConflictResolver = (
-  paths: string[],
-) => Promise<Record<string, SaveConflictChoice>> | Record<string, SaveConflictChoice>;
-
-/** Options of the injected rebase operation. */
-export interface SaveRebaseOptions {
-  fs: unknown;
-  dir: string;
-  branch: string;
-  onto: string;
-  from: string;
-  resolve: SaveConflictResolver;
-}
-
 /** Dependencies of {@link saveDraft}. */
 export interface SaveGitHubDeps extends SaveDeps {
   openRepo: (project: ProjectRecord) => Promise<SaveGitHubRepo>;
@@ -96,13 +82,18 @@ export interface SaveGitHubDeps extends SaveDeps {
   fetch: (fs: unknown, dir: string, url: string, branch: string) => Promise<void>;
   remoteHead: (fs: unknown, dir: string, branch: string) => Promise<string | null>;
   unpushed: (fs: unknown, dir: string, ref: string) => Promise<string[]>;
-  rebaseOnto: (opts: SaveRebaseOptions) => Promise<{ tip: string; backup: string }>;
-  resolveConflicts: SaveConflictResolver;
+  /** Three-way merge integration when the remote moved. */
+  integrateRemote: (projectId: string) => Promise<IntegrateResult>;
+  /** Optional merge of the upstream default branch before pushing. */
+  updateFromDefault?: (projectId: string) => Promise<UpdateResult>;
 }
 
 /** Result of {@link saveDraft}. */
 export type SaveGitHubResult =
   | { kind: 'saved'; sha: string }
+  | { kind: 'merged'; sha: string; authors: string[] }
+  /** `sha` is the non-enumerable pre-merge tip kept for baseline callers. */
+  | { kind: 'conflicted'; count: number; sha: string }
   | { kind: 'pending'; pendingSaves: number }
   | {
       kind: 'unchanged';
@@ -149,9 +140,13 @@ async function changedPaths(
 ): Promise<string[]> {
   const local = await readScopedFiles(await deps.getWorkspace(projectId));
   const remote = scoped(await deps.readWorkingFiles(repo.fs, repo.dir));
+  const binary = (path: string): boolean =>
+    isBinaryPath(path, local.get(path)) || isBinaryPath(path, remote.get(path));
   const paths: string[] = [];
-  for (const [path, content] of local) if (remote.get(path) !== content) paths.push(path);
-  for (const path of remote.keys()) if (!local.has(path)) paths.push(path);
+  for (const [path, content] of local) {
+    if (!binary(path) && remote.get(path) !== content) paths.push(path);
+  }
+  for (const path of remote.keys()) if (!binary(path) && !local.has(path)) paths.push(path);
   return paths;
 }
 
@@ -163,37 +158,6 @@ async function loadSource(projectId: string, deps: SaveDeps): Promise<ProjectSou
     throw new Error(`Project is not a GitHub project: ${projectId}`);
   }
   return project.source;
-}
-
-/** Decide whether a thrown value looks like a network failure. */
-function isNetworkFailure(error: unknown): boolean {
-  if (error instanceof TypeError) return true;
-  if (typeof error !== 'object' || error === null) return false;
-  const code = 'code' in error ? String((error as { code: unknown }).code) : '';
-  if (/network|fetch|timeout|offline/i.test(code)) return true;
-  if (code === 'HttpError') {
-    const status = (error as { data?: { statusCode?: number } }).data?.statusCode;
-    return status === undefined || status >= 500 || status === 408 || status === 429;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  return /failed to fetch|network|offline|timeout/i.test(message);
-}
-
-/** Rebase onto a moved remote draft branch when needed. */
-async function rebaseIfMoved(
-  source: ProjectSourceGitHub,
-  repo: SaveGitHubRepo,
-  deps: SaveGitHubDeps,
-): Promise<void> {
-  if (!source.pushed || !source.syncedSha) return;
-  const branch = source.branch;
-  await deps.fetch(repo.fs, repo.dir, deps.relayUrl(source.owner, source.repo), branch);
-  const head = await deps.remoteHead(repo.fs, repo.dir, branch);
-  if (head === null || head === source.syncedSha) return;
-  await deps.rebaseOnto({
-    fs: repo.fs, dir: repo.dir, branch, onto: `origin/${branch}`,
-    from: source.syncedSha, resolve: deps.resolveConflicts,
-  });
 }
 
 /** Store the synced digest of the repository worktree. */
@@ -232,14 +196,22 @@ export async function saveDraft(
   const remoteRef = source.pushed ? `origin/${source.branch}` : source.syncedSha;
   const pending = await deps.unpushed(repo.fs, repo.dir, remoteRef);
   if (commit === null && pending.length === 0) {
-    return {
-      kind: 'unchanged',
-      sha: await deps.headSha(repo.fs, repo.dir),
-      pushed: source.pushed,
-    };
+    const update = await runUpstreamUpdate(projectId, repo, deps);
+    if (update.result !== null) return update.result;
+    const sha = await deps.headSha(repo.fs, repo.dir);
+    if (update.updated && source.pushed) {
+      await deps.push(repo.fs, repo.dir, deps.relayUrl(source.owner, source.repo), source.branch);
+      const pushedSha = await deps.headSha(repo.fs, repo.dir);
+      await storeDigest(projectId, { ...source, pushed: true, syncedSha: pushedSha }, repo, deps);
+      return { kind: 'saved', sha: pushedSha };
+    }
+    return { kind: 'unchanged', sha, pushed: source.pushed };
   }
   try {
-    await rebaseIfMoved(source, repo, deps);
+    const integrated = await integrateSave(projectId, repo, deps);
+    if (integrated !== null) return integrated;
+    const update = await applyUpstreamUpdate(projectId, repo, deps);
+    if (update !== null) return update;
     await deps.push(repo.fs, repo.dir, deps.relayUrl(source.owner, source.repo), source.branch);
     const sha = await deps.headSha(repo.fs, repo.dir);
     await storeDigest(projectId, { ...source, pushed: true, syncedSha: sha }, repo, deps);

@@ -13,10 +13,7 @@ import { MessageSquarePlus } from 'lucide-react';
 import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import { useCommentTarget } from '../review/comment-target';
 import { useOptionalReviewContext } from '../review/review-context';
-import { useReviewSidebar } from '../review/review-sidebar-store';
-
-/** Width of the open review sidebar on wide screens. */
-const SIDEBAR_WIDTH = '20rem';
+import { REVIEW_SIDEBAR_WIDTH, useReviewSidebar } from '../review/review-sidebar-store';
 
 /** Width of the fixed comment strip. */
 const STRIP_WIDTH = '2.5rem';
@@ -46,7 +43,7 @@ export function CommentStrip(): ReactNode {
         position: 'fixed',
         top: 0,
         bottom: 0,
-        right: open ? SIDEBAR_WIDTH : 0,
+        right: open ? REVIEW_SIDEBAR_WIDTH : 0,
         width: STRIP_WIDTH,
         zIndex: 20,
         pointerEvents: 'none',

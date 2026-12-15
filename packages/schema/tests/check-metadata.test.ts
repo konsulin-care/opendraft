@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkMetadata } from '../src/index.js';
+import { checkMetadata, checkPublishReadiness } from '../src/index.js';
 import type { PublishIssue, PublishIssueLevel, PublishReadinessInput } from '../src/index.js';
 
 /** Rank of each level in commit -> publish -> warning order. */
@@ -38,6 +38,7 @@ describe('checkMetadata — schema errors are commit issues prefixed by file key
       }),
     );
     expect(issues).toContainEqual({
+      code: 'OD201',
       level: 'commit',
       path: 'author.authors[0].name',
       message: "must have required property 'name'",
@@ -56,10 +57,28 @@ describe('checkMetadata — integrity issues from the readiness profile', () => 
       }),
     );
     expect(issues).toContainEqual({
+      code: 'OD206',
       level: 'commit',
       path: 'authors.0.affiliations.0.ref',
       message: "affiliation ref 'ghost' unresolved",
     });
+  });
+
+  it('carries the readiness issue code through to its emitted finding', () => {
+    const input = base({
+      author: {
+        affiliations: registry,
+        authors: [{ name: 'Jane Doe', affiliations: [{ ref: 'ghost' }] }],
+      },
+    });
+    const readiness = checkPublishReadiness(input);
+    const findings = checkMetadata(input);
+    for (const issue of readiness) {
+      const finding = findings.find(
+        (f) => f.level === issue.level && f.path === issue.path && f.message === issue.message,
+      );
+      expect(finding?.code).toBe(issue.code);
+    }
   });
 });
 

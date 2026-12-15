@@ -95,8 +95,7 @@ describe('ReaderPage OpenDraft repository', () => {
     render(<ReaderPage route={ROUTE} deps={deps} />);
     expect(await screen.findByTestId('manuscript-index')).toBeInTheDocument();
     expect(screen.queryByTestId('manuscript-view')).toBeNull();
-    const header = screen.getByTestId('header-shell');
-    expect(within(header).getByTestId('header-wide-title')).toHaveTextContent('All manuscripts');
+    const header = screen.getByTestId('header-shell'); expect(within(header).getByTestId('header-wide-title')).toHaveTextContent('All manuscripts');
     expect(within(header).getByRole('link', { name: /konsulin-care\/citizen-science/ })).toHaveAttribute('href', 'https://github.com/konsulin-care/citizen-science');
     expect(within(header).getByTestId('manuscript-switcher')).toBeInTheDocument();
     expect(within(header).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
@@ -113,8 +112,7 @@ describe('ReaderPage OpenDraft repository', () => {
     expect(view).toHaveAttribute('data-readonly', 'true');
     expect(screen.queryByTestId('manuscript-index')).toBeNull();
     expect(screen.queryByRole('button', { name: 'second' })).not.toBeNull();
-    const wide = within(screen.getByTestId('header-shell')).getByTestId('header-wide-title');
-    expect(wide).toHaveTextContent('second');
+    const wide = within(screen.getByTestId('header-shell')).getByTestId('header-wide-title'); expect(wide).toHaveTextContent('second');
     expect(within(wide).queryByRole('button', { name: 'second' })).toBeNull();
   });
 });
@@ -131,8 +129,7 @@ describe('ReaderPage open proposals', () => {
   });
   it('shows no proposals section for an anonymous reader', async () => {
     render(<ReaderPage route={ROUTE} deps={makeDeps()} />);
-    await screen.findByTestId('manuscript-view');
-    openPanel();
+    await screen.findByTestId('manuscript-view'); openPanel();
     expect(screen.queryByText(/Open proposals/)).toBeNull();
     expect(listProposals).not.toHaveBeenCalled();
   });
@@ -154,7 +151,7 @@ describe('ReaderPage review proposal', () => {
     expect(view).toHaveAttribute('data-review-base', HEAD_SHA);
     expect(loadDefaultBranchSessions).toHaveBeenCalledWith('konsulin-care', 'citizen-science');
     await waitFor(() => {
-      expect(mode.result.current.diffBase?.get('blocks/intro.qmd')).toBe('# Introduction\nBase text.\n');
+      expect(mode.result.current.diffBase?.get('manuscripts/demo/blocks/intro.qmd')).toBe('# Introduction\nBase text.\n');
     });
     expect(loadRepo).toHaveBeenCalledWith({ ...ROUTE, pull: 7, ref: BASE_SHA }, expect.any(Function), { fresh: false });
     const workspace = (captured.view as { workspace: { readFile: (path: string) => Promise<string | null> } }).workspace;
@@ -186,8 +183,7 @@ describe('ReaderPage single manuscript', () => {
     render(<ReaderPage route={ROUTE} deps={makeDeps()} />);
     const view = await screen.findByTestId('manuscript-view');
     expect(view).toHaveAttribute('data-dir', 'manuscripts/demo'); expect(screen.queryByTestId('manuscript-index')).toBeNull();
-    const header = screen.getByTestId('header-shell');
-    expect(within(header).getByTestId('header-wide-title')).toHaveTextContent('demo');
+    const header = screen.getByTestId('header-shell'); expect(within(header).getByTestId('header-wide-title')).toHaveTextContent('demo');
     expect(within(header).queryByTestId('manuscript-switcher')).toBeNull(); expect(within(header).getByTestId('header-compact-title')).toHaveTextContent('demo');
   });
 });
@@ -207,8 +203,7 @@ describe('ReaderPage unlisted manuscripts', () => {
   it('renders no banner when every manuscript is listed', async () => {
     const deps = makeDeps({ getSessionState: vi.fn(async () => ({ session: SESSION, loginEnabled: true })) });
     render(<ReaderPage route={ROUTE} deps={deps} />);
-    await screen.findByTestId('manuscript-view');
-    expect(screen.queryByText('1 manuscript(s) not listed in opendraft.yml')).toBeNull();
+    await screen.findByTestId('manuscript-view'); expect(screen.queryByText('1 manuscript(s) not listed in opendraft.yml')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add to opendraft.yml' })).toBeNull();
   });
 });
@@ -228,8 +223,7 @@ describe('ReaderPage non-compliant repository', () => {
   });
   it('shows the sign-in popover for a signed-out viewer', async () => {
     render(<ReaderPage route={ROUTE} deps={makeDeps({ loadRepo: vi.fn(plain) })} />);
-    await screen.findByText("This repository isn't an OpenDraft project yet");
-    const header = screen.getByTestId('header-shell');
+    await screen.findByText("This repository isn't an OpenDraft project yet"); const header = screen.getByTestId('header-shell');
     fireEvent.click(within(header).getByRole('button', { name: 'Convert to OpenDraft' }));
     expect(screen.getByText('Sign in to check whether you can convert this repository.')).toBeInTheDocument();
   });
@@ -238,14 +232,12 @@ describe('ReaderPage login availability', () => {
   it('shows no account menu when login is disabled', async () => {
     const deps = makeDeps({ getSessionState: vi.fn(async () => ({ session: null, loginEnabled: false })) });
     render(<ReaderPage route={ROUTE} deps={deps} />);
-    await screen.findByTestId('manuscript-view');
-    expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();
+    await screen.findByTestId('manuscript-view'); expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();
   });
   it('offers sign-in from the account menu when login is enabled without a session', async () => {
     const deps = makeDeps({ getSessionState: vi.fn(async () => ({ session: null, loginEnabled: true })) });
     render(<ReaderPage route={ROUTE} deps={deps} />);
-    await screen.findByTestId('manuscript-view');
-    fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+    await screen.findByTestId('manuscript-view'); fireEvent.click(screen.getByRole('button', { name: 'Account' }));
     expect(screen.getByRole('menuitem', { name: 'Sign in with GitHub' })).toHaveAttribute('href', `/@api/auth/login?return_to=${encodeURIComponent('/konsulin-care/citizen-science')}`);
   });
 });
@@ -269,10 +261,17 @@ describe('ReaderPage update check', () => {
     const checkForUpdate = vi.fn(async () => 'sha2');
     const loadRepo = vi.fn<ReaderPageDeps['loadRepo']>(async () => ({ ...(await makeRepo([{ id: 'demo', path: 'manuscripts/demo' }])), checkForUpdate }));
     render(<ReaderPage route={ROUTE} deps={makeDeps({ loadRepo })} />);
-    await screen.findByTestId('manuscript-view');
-    expect(await screen.findByText('A newer version is available.')).toBeInTheDocument();
+    await screen.findByTestId('manuscript-view'); expect(await screen.findByText('A newer version is available.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => { expect(loadRepo).toHaveBeenCalledWith(ROUTE, expect.any(Function), { fresh: true }); });
+  });
+});
+describe('ReaderPage app frame', () => {
+  it('wraps the reading surface in a viewport-height positioned frame', async () => {
+    render(<ReaderPage route={ROUTE} deps={makeDeps()} />); const view = await screen.findByTestId('manuscript-view');
+    const shell = screen.getByTestId('reader-shell'); const main = screen.getByTestId('reader-main');
+    expect(shell.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-dvh', 'relative'])); expect(shell.className).not.toMatch(/min-h-dvh/);
+    expect(main.className.split(/\s+/)).toEqual(expect.arrayContaining(['min-h-0', 'flex-1', 'overflow-y-auto'])); expect(main).toContainElement(view);
   });
 });
 describe('ReaderPage discovery loading', () => {

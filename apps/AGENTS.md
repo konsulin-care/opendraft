@@ -26,6 +26,36 @@ The BFF is limited to:
 - Sign-in-only git transport relay (`/@api/git/{owner}/{repo}.git/...`)
 - Static hosting of the web app (one image, same-origin, `/@api` and `/@assets` namespace)
 
+## Showcases
+
+Two showcases ship in the production image by default and are disabled with
+`VITE_SHOWCASE=off` (see [ADR-029](../docs/ADR/029-showcase-storybook-and-demo.md)):
+
+- **Storybook** at `/@storybook` — a static Storybook 9 catalog built into
+  `apps/web/dist/@storybook` and served by the BFF. Stories live next to their
+  component as `*.stories.tsx` (CSF3), grouped under the `Conflicts`, `Review`,
+  `Reader` and `Editor` titles. They also run as tests through portable stories
+  in the smoke test `apps/web/src/stories.test.tsx`.
+- **In-browser demo** at `/@demo` — scenarios running entirely in the browser,
+  with no BFF endpoint. `/@demo` lists scenarios and
+  `/@demo/<scenarioId>/<inner app path>` runs one.
+
+### Web app boundaries (`web/src/demo`, `web/src/gitstub`)
+
+- `web/src/demo/` holds scenario boot, the storage namespace, the fetch
+  interceptor and the navigation adapter. Booting a scenario, before any app
+  module loads, prefixes every IndexedDB name and localStorage key with
+  `od-demo-<scenarioId>-`, intercepts same-origin `/@api/*` and the public
+  GitHub hosts, and keeps navigation under `/@demo/<id>`. Real drafts are never
+  touched and the real BFF is never reached.
+- `web/src/gitstub/` holds the BFF and public-GitHub REST fakes. Their JSON must
+  mirror the Go handlers in `apps/bff/internal/httpapi/*.go`. Tests live in
+  `web/src/gitstub/*.test.ts` and call the real client functions
+  (`github/bff-*.ts`, `reader/github-*.ts`) so drift fails a test.
+- The transport-neutral git smart-HTTP server lives in
+  `packages/git/src/gitstub/`, not in `web/`; its tests live in
+  `packages/git/tests/gitstub-*.test.ts`.
+
 ## Common Pitfalls
 
 1. **Don't put manuscript logic in bff/** — it only handles auth and the narrow relay.
@@ -41,6 +71,8 @@ Read [convention.md](convention.md) when:
 - Writing TypeScript in web/
 - Writing Go in bff/
 - Setting up PWA service workers or IndexedDB schemas
+- Writing or grouping stories
+- Changing the demo, gitstub or the Go handler JSON they mirror
 
 ## References
 

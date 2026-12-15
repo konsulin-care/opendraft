@@ -56,7 +56,9 @@ with the same change; without it `pnpm install --frozen-lockfile` fails.
 | `fmt-go` | Check Go formatting |
 | `typecheck` | TypeScript type checking |
 | `test` | All test suites (RDF, SHACL, Go, TypeScript) |
-| `build` | Build the web app and the static BFF binary |
+| `build` | Build the web app plus Storybook (unless `VITE_SHOWCASE=off`) and the static BFF binary |
+| `build-storybook` | Build the static Storybook catalog into `apps/web/dist/@storybook` |
+| `storybook` | Run the Storybook component catalog on http://127.0.0.1:6006 |
 | `build-bff` | Build the BFF as a static Go binary |
 | `build-go` | Build Go code |
 | `serve` | Build, then serve the web app and BFF locally on :5173 |
@@ -69,6 +71,16 @@ with the same change; without it `pnpm install --frozen-lockfile` fails.
 | `check-large-files` | Files > 300 lines |
 | `coverage-ts` | TypeScript test coverage |
 | `coverage-go` | Go test coverage |
+
+**Showcase build flag:**
+
+`build` and `build-storybook` serve the two showcases described in
+[ADR-029](029-showcase-storybook-and-demo.md). `VITE_SHOWCASE` defaults to
+**on**: the `build` task builds the static Storybook catalog into
+`apps/web/dist/@storybook` on top of the web app unless the variable is exactly
+`off`. With `VITE_SHOWCASE=off`, `build` skips Storybook and the web build
+renders a not-found notice at `/@demo`. The root `Dockerfile` defaults
+`ARG VITE_SHOWCASE=on`, so the production image carries both showcases.
 
 **Rationale:**
 

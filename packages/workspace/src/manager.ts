@@ -1,9 +1,15 @@
 import { deleteDB } from 'idb';
 import { IndexedDBWorkspace } from './indexeddb.js';
 import { workspaceDbName } from './db-names.js';
+import { observeWorkspace } from './observed.js';
+import type { ObservedWorkspace } from './observed.js';
+
+/** Observed IndexedDB workspace shared by every caller of one project id. */
+export type ManagedWorkspace = IndexedDBWorkspace & ObservedWorkspace;
 
 interface WorkspaceEntry {
   instance: IndexedDBWorkspace;
+  observed: ManagedWorkspace;
   refCount: number;
 }
 
@@ -22,15 +28,16 @@ export class WorkspaceManager {
    * @param workspaceId - Unique workspace identifier.
    * @returns The workspace instance (awaits DB ready).
    */
-  async get(workspaceId: string): Promise<IndexedDBWorkspace> {
+  async get(workspaceId: string): Promise<ManagedWorkspace> {
     const existing = this.workspaces.get(workspaceId);
     if (existing) {
       existing.refCount++;
-      return existing.instance;
+      return existing.observed;
     }
 
     const instance = new IndexedDBWorkspace(workspaceId);
-    const entry: WorkspaceEntry = { instance, refCount: 1 };
+    const observed = observeWorkspace(instance);
+    const entry: WorkspaceEntry = { instance, observed, refCount: 1 };
     this.workspaces.set(workspaceId, entry);
     try {
       await instance.ready();
@@ -40,7 +47,7 @@ export class WorkspaceManager {
       }
       throw error;
     }
-    return instance;
+    return observed;
   }
 
   /**

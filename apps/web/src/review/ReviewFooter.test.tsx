@@ -94,4 +94,13 @@ describe('ReviewFooter approve and merge visibility', () => {
 
     expect(screen.getByRole('dialog', { name: 'Approve and merge round' })).toBeInTheDocument();
   });
+
+  it('resolves the pull route from the inner path under /@demo/<id>/', () => {
+    renderFooter(
+      '/@demo/approve-merge/octocat/draft/pull/12',
+      round({ verdicts: { budi: 'approve' } }),
+    );
+
+    expect(screen.getByRole('button', { name: 'Approve & merge' })).toBeInTheDocument();
+  });
 });

@@ -16,6 +16,8 @@ describe('project stage', () => {
   it('errors when opendraft.yml is missing', async () => {
     const f = await run({});
     expect(f.some((x) => x.level === 'error' && x.path === 'opendraft.yml')).toBe(true);
+    expect(f.every((x) => x.stage === 'project')).toBe(true);
+    expect(f.every((x) => /^OD1\d{2}$/.test(x.code ?? ''))).toBe(true);
   });
 
   it('errors when opendraft.yml fails the schema', async () => {

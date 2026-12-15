@@ -30,6 +30,7 @@ interface Captured {
 
 /** One finding as it appears in the `--json` report. */
 interface JsonFinding {
+  code: string;
   location: string;
   path: string;
   message: string;
@@ -128,7 +129,8 @@ describe('runCli — validate --json', () => {
     expect(report.errors.length).toBeGreaterThan(0);
     expect(report.warnings).toEqual([]);
     for (const finding of report.errors) {
-      expect(Object.keys(finding).sort()).toEqual(['location', 'message', 'path']);
+      expect(Object.keys(finding).sort()).toEqual(['code', 'location', 'message', 'path']);
+      expect(finding.code).toMatch(/^OD\d{3}$/);
       expect(typeof finding.location).toBe('string');
       expect(typeof finding.path).toBe('string');
       expect(typeof finding.message).toBe('string');
@@ -146,6 +148,9 @@ describe('runCli — validate --json', () => {
     const report: JsonReport = JSON.parse(run.stdout);
     expect(report.errors).toEqual([]);
     expect(report.warnings.some((w) => w.message.includes('orphan'))).toBe(true);
+    for (const warning of report.warnings) {
+      expect(warning.code).toMatch(/^OD\d{3}$/);
+    }
   });
 });
 
@@ -153,34 +158,46 @@ describe('runCli — validate human-readable output', () => {
   it('writes finding lines to stderr and a pass line to stdout on success', async () => {
     const ws = await scaffoldedProject();
     await ws.writeFile(`${MANUSCRIPT_DIR}/blocks/_scratch.qmd`, '# Scratch {#sec-scratch}\n');
-
     const json = await capture(['validate', dir, '--json', '--offline']);
     const human = await capture(['validate', dir, '--offline']);
-
     expect(human.code).toBe(0);
     expect(human.stdout).toContain('✓ Project validation passed.');
     const report: JsonReport = JSON.parse(json.stdout);
     expect(report.errors).toHaveLength(0);
     expect(report.warnings.length).toBeGreaterThan(0);
     for (const warning of report.warnings) {
-      expect(human.stderr).toContain(`${warning.location} (${warning.path}): ${warning.message}`);
+      expect(human.stderr).toContain(
+        `${warning.code}: ${warning.location} (${warning.path}): ${warning.message}`,
+      );
     }
   });
 
   it('writes error finding lines to stderr without a pass line', async () => {
     await scaffoldedProject();
     writeFileSync(join(dir, 'opendraft.yml'), 'protocol:\n  name: opendraft\n');
-
     const json = await capture(['validate', dir, '--json', '--offline']);
     const human = await capture(['validate', dir, '--offline']);
-
     expect(human.code).toBe(1);
     expect(human.stdout).not.toContain('passed');
     const report: JsonReport = JSON.parse(json.stdout);
     expect(report.errors.length).toBeGreaterThan(0);
     for (const error of report.errors) {
-      expect(human.stderr).toContain(`${error.location} (${error.path}): ${error.message}`);
+      expect(human.stderr).toContain(
+        `${error.code}: ${error.location} (${error.path}): ${error.message}`,
+      );
     }
+  });
+
+  it('reports identical finding codes in text and JSON for the same run', async () => {
+    await scaffoldedProject();
+    writeFileSync(join(dir, 'opendraft.yml'), 'protocol:\n  name: opendraft\n');
+    const json = await capture(['validate', dir, '--json', '--offline']);
+    const human = await capture(['validate', dir, '--offline']);
+    const report: JsonReport = JSON.parse(json.stdout);
+    const jsonCodes = [...report.errors, ...report.warnings].map((finding) => finding.code).sort();
+    const humanCodes = [...human.stderr.matchAll(/^(OD\d{3}): /gm)].map((match) => match[1]).sort();
+
+    expect(humanCodes).toEqual(jsonCodes);
   });
 });
 

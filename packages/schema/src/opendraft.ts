@@ -30,6 +30,10 @@ function mapErrors(errors: AjvError[] | undefined | null): ValidationError[] {
     return {
       path: path || 'root',
       message: err.message ?? 'unknown error',
+      // Every schema violation in opendraft.yml is the same finding kind:
+      // the project configuration is missing or invalid. The message and
+      // path carry the keyword and field specifics.
+      code: 'OD101',
     };
   });
 }

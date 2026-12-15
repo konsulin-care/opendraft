@@ -1,4 +1,3 @@
-import { editorViewCtx } from '@milkdown/kit/core';
 import {
   MessageSquareDiff,
   MessageSquarePlus,
@@ -6,7 +5,7 @@ import {
   Redo2,
   Undo2,
 } from 'lucide-react';
-import { getActiveBlockEditor } from '../caret-mode-switch';
+import { getActiveEditorView } from '../caret-mode-switch';
 import { triggerComment } from '../review/comment-command';
 import { useEditorMode } from '../review/editor-mode';
 import { ToolbarButton } from './ToolbarButton';
@@ -87,9 +86,9 @@ function ModeButton({ surface }: { surface: 'editor' | 'reader' }) {
  * @returns Nothing.
  */
 function openComment(): void {
-  const editor = getActiveBlockEditor();
-  if (editor === undefined) return;
-  editor.action((ctx) => triggerComment(ctx.get(editorViewCtx)));
+  const view = getActiveEditorView();
+  if (view === undefined) return;
+  triggerComment(view);
 }
 
 /**

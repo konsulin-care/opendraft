@@ -1,5 +1,7 @@
 import git from 'isomorphic-git';
+import type { FsClient } from 'isomorphic-git';
 import { MemoryFS } from './memory-fs.js';
+import { stagePaths } from './stage.js';
 
 /**
  * Git operations using isomorphic-git with in-memory filesystem.
@@ -62,17 +64,16 @@ export class GitOperations {
     const statusMatrix = await git.statusMatrix({
       fs: this.fs,
       dir: this.dir,
+      ignored: true,
     });
 
-    for (const [filepath, , workdirStatus] of statusMatrix) {
-      if (workdirStatus === 1 || workdirStatus === 2) {
-        await git.add({
-          fs: this.fs,
-          dir: this.dir,
-          filepath,
-        });
-      }
-    }
+    await stagePaths(
+      this.fs as unknown as FsClient,
+      this.dir,
+      statusMatrix
+        .map(([filepath]) => filepath)
+        .filter((p) => p !== '.git' && !p.startsWith('.git/')),
+    );
 
     // Create commit
     const sha = await git.commit({
@@ -92,20 +93,24 @@ export class GitOperations {
 }
 
 export { MemoryFS } from './memory-fs.js';
+export { isIgnoredPath } from './ignore.js';
+export { gitBlobOid, readTreeOids } from './tree-oids.js';
 export { openProjectFs, deleteProjectFs } from './indexeddb-fs.js';
 export { commitFilesOnBranch, readWorkingFiles } from './branch-commit.js';
 export { ensureBranch } from './ensure-branch.js';
+export { findMergeBaseDeepening, MergeBaseNotFoundError } from './merge-base.js';
+export { readCommitFiles, listPathAuthors } from './read-tree.js';
+export type { PathAuthor, ListPathAuthorsOptions } from './read-tree.js';
+export { commitTree } from './merge-commit.js';
+export type {
+  CommitTreeOptions,
+  MergeCommitAuthor,
+} from './merge-commit.js';
 export type { CommitFilesOnBranchOptions } from './branch-commit.js';
 export { preCommitAssembly } from './commit.js';
 export { RemoteGit, relayUrl } from './remote.js';
 export type { CloneResult, RemoteGitOptions } from './remote.js';
 export { LocalRepo } from './local-repo.js';
-export { rebaseOnto } from './rebase.js';
-export type {
-  RebaseOntoOptions,
-  RebaseOntoResult,
-  RebaseResolution,
-} from './rebase.js';
 export type {
   CloneShallowOptions,
   CloneShallowResult,
@@ -113,3 +118,46 @@ export type {
   LocalRepoAuthor,
   PushOptions,
 } from './local-repo.js';
+export { seedRepo } from './gitstub/seed.js';
+export { GitstubStore } from './gitstub/store.js';
+export type {
+  GitstubBranch,
+  GitstubCreateResult,
+  GitstubRepoRef,
+} from './gitstub/store.js';
+export { compareRefs } from './gitstub/compare.js';
+export type {
+  CompareRefResult,
+  CompareStatus,
+} from './gitstub/compare.js';
+export {
+  mergeBranches,
+  mergeExternalBranch,
+  pushPreparedCommit,
+} from './gitstub/merge.js';
+export type {
+  MergeBranchesOptions,
+  MergeBranchesResult,
+  MergeExternalBranchOptions,
+  PreparedCommitOptions,
+} from './gitstub/merge.js';
+export { buildInfoRefsAdvertisement } from './gitstub/info-refs.js';
+export type {
+  GitService,
+  InfoRefsAdvertisement,
+  InfoRefsOptions,
+} from './gitstub/info-refs.js';
+export { handleUploadPack } from './gitstub/upload-pack.js';
+export type {
+  UploadPackOptions,
+  UploadPackResult,
+} from './gitstub/upload-pack.js';
+export { handleGitRequest } from './gitstub/handler.js';
+export type { GitRequest, GitResponse } from './gitstub/handler.js';
+export { createGitstubHttp } from './gitstub/http-client.js';
+export type {
+  CommitAuthorSpec,
+  CommitSpec,
+  RepoSpec,
+  SeedResult,
+} from './gitstub/types.js';

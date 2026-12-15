@@ -43,7 +43,11 @@ Tests are co-located with the code they exercise.
 | Component | Language | Location | Pattern |
 |-----------|----------|----------|----------|
 | BFF | Go | `apps/bff/` | `*_test.go` next to source |
-| Webapp | TypeScript | `apps/web/` | `*.test.ts` next to source |
+| Webapp | TypeScript | `apps/web/src/` | `*.test.ts(x)` next to source |
+| Storybook stories | TypeScript | `apps/web/src/` | `*.stories.tsx` (CSF3) next to the component |
+| Storybook smoke test | TypeScript | `apps/web/src/stories.test.tsx` | portable stories via `composeStories` |
+| gitstub (packages/git) | TypeScript | `packages/git/tests/` | `gitstub-*.test.ts` |
+| gitstub REST fakes | TypeScript | `apps/web/src/gitstub/` | `*.test.ts` through the real client functions |
 | Packages | TypeScript | `packages/{name}/` | `tests/{module}.test.ts` |
 | Protocol | RDF/Turtle | `tests/conformance/` | `*.sh` shell scripts |
 
@@ -60,6 +64,10 @@ mise run test        # Run all suites (RDF, Go, TypeScript)
 **Go (BFF):** Use the standard `testing` package. Tests must be in the same package as the code under test. File pattern: `handler_test.go` next to `handler.go`.
 
 **TypeScript (webapp, packages):** Use Vitest. Test file mirrors the source file name: `parser.ts` becomes `parser.test.ts`. Place package tests in `packages/{name}/tests/`.
+
+**Storybook:** Stories live next to their component as `*.stories.tsx` (CSF3) with titles grouped under `Conflicts/`, `Review/`, `Reader/` and `Editor/`. They double as tests: `apps/web/src/stories.test.tsx` composes every story with `composeStories` from `@storybook/react` and renders it in the jsdom Vitest suite. Do not add `@storybook/addon-vitest` or Playwright (see [ADR-029](docs/ADR/029-showcase-storybook-and-demo.md)).
+
+**gitstub:** The in-browser fake GitHub has two test layers. `packages/git/tests/gitstub-*.test.ts` cover the transport-neutral git smart-HTTP handlers. `apps/web/src/gitstub/*.test.ts` cover the BFF and public-GitHub REST fakes and must call the real client functions (`apps/web/src/github/bff-*.ts`, `apps/web/src/reader/github-*.ts`) with the gitstub fetch as `fetchFn`, so drift from the Go handlers in `apps/bff/internal/httpapi/*.go` fails a test.
 
 **RDF (protocol):** Validate TTL syntax with `rapper`. Validate shapes with SHACL. Test fixtures go in `tests/conformance/fixtures/`. One script per conformance category.
 

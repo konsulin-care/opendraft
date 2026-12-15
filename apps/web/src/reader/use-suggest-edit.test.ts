@@ -9,7 +9,7 @@ import type { BffSession, RepoPermissions } from '../github/bff-client';
 import type { StartSuggestionInput, StartSuggestionResult } from '../suggest/start';
 import type { ReaderRoute } from './route';
 import type { UseSuggestEditInput } from './use-suggest-edit';
-import { useSuggestEdit } from './use-suggest-edit';
+import { defaultNavigate, useSuggestEdit } from './use-suggest-edit';
 
 const ROUTE: ReaderRoute = { owner: 'konsulin-care', repo: 'citizen-science' };
 
@@ -51,13 +51,38 @@ function setup(overrides: Overrides = {}) {
       loginEnabled: true,
       getAccess: overrides.getAccess ?? vi.fn(async () => access()),
       start: overrides.start ?? vi.fn(async () => startResult('project-1')),
-      navigate: overrides.navigate ?? vi.fn(),
+      ...(overrides.navigate === undefined ? {} : { navigate: overrides.navigate }),
     }),
   );
 }
 
 beforeEach(() => {
   localStorage.clear();
+});
+
+describe('useSuggestEdit default navigation', () => {
+  /** Build a window stub that records the assigned path. */
+  function stubWindow(pathname: string) {
+    const assign = vi.fn();
+    const win = { location: { pathname, assign } };
+    return { assign, win: win as unknown as Window };
+  }
+
+  it('navigates to the demo-prefixed editor path under /@demo', () => {
+    const { assign, win } = stubWindow('/@demo/contributor-submit/konsulin-care/citizen-science');
+
+    defaultNavigate('/', win);
+
+    expect(assign).toHaveBeenCalledWith('/@demo/contributor-submit/');
+  });
+
+  it('navigates to the plain editor path outside the demo', () => {
+    const { assign, win } = stubWindow('/konsulin-care/citizen-science');
+
+    defaultNavigate('/', win);
+
+    expect(assign).toHaveBeenCalledWith('/');
+  });
 });
 
 describe('useSuggestEdit busy state', () => {

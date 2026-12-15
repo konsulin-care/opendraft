@@ -1,6 +1,33 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import git from 'isomorphic-git';
 import { MemoryFS } from '../src/memory-fs.js';
+import { GitOperations } from '../src/index.js';
+
+describe('GitOperations.commit', () => {
+  it('includes a new whitelisted file under a whitelist .gitignore', async () => {
+    const dir = '/repo';
+    const ops = new GitOperations(null, dir);
+    const fs = (ops as unknown as { fs: MemoryFS }).fs;
+    await ops.initRepo();
+    await fs.promises.writeFile(`${dir}/README.md`, 'hi');
+    await git.add({ fs, dir, filepath: 'README.md' });
+    await git.commit({
+      fs,
+      dir,
+      message: 'init',
+      author: { name: 'T', email: 't@example.com', timestamp: 0, timezoneOffset: 0 },
+    });
+    await fs.promises.mkdir(`${dir}/manuscripts/new-ms/blocks`, { recursive: true });
+    await fs.promises.writeFile(`${dir}/manuscripts/.gitignore`, '*\n!*/\n!*qmd\n!*yml\n');
+    await fs.promises.writeFile(`${dir}/manuscripts/new-ms/blocks/_methods.qmd`, 'M');
+    await fs.promises.writeFile(`${dir}/manuscripts/new-ms/article.pdf`, 'pdf');
+
+    const sha = await ops.commit('add');
+    const files = await git.listFiles({ fs, dir, ref: sha });
+    expect(files).toContain('manuscripts/new-ms/blocks/_methods.qmd');
+    expect(files).not.toContain('manuscripts/new-ms/article.pdf');
+  });
+});
 
 describe('GitOperations with MemoryFS', () => {
   let fs: MemoryFS;

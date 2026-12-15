@@ -1,57 +1,57 @@
 /** Header draft section: split action and workflow dialogs. */
-import { Fragment, createElement, useCallback, useEffect, useState } from 'react';
+import { Fragment, Suspense, createElement, lazy, useCallback, useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import type { ProjectRecord, WorkspaceAdapter } from '@opendraft/workspace';
 import type { BffSession, Owner } from '../github/bff-client';
-import { ConflictDialog } from '../components/draft/ConflictDialog';
-import { DraftAction } from '../components/draft/DraftAction';
-import type { DraftActionItem } from '../components/draft/DraftAction';
+import { DraftAction, type DraftActionItem } from '../components/draft/DraftAction';
 import { ReviewLinkDialog } from '../components/draft/ReviewLinkDialog';
-import { SubmitPreviewBar, useSubmitPreview } from '../components/draft/SubmitPreviewBar';
-import type { SubmitPreviewMode } from '../components/draft/SubmitPreviewBar';
-import { PublishDialog } from '../components/publish/PublishDialog';
-import type { PublishDialogDraft, PublishDialogInput } from '../components/publish/PublishDialog';
-import { PublishRepoForm } from '../components/publish/PublishRepoForm';
-import type { PublishRepoInput } from '../components/publish/PublishRepoForm';
+import { SubmitPanel } from '../components/draft/SubmitPanel';
+import { useSubmitPanel, type SubmitPanel as SubmitPanelState, type SubmitPanelMode } from './use-submit-panel';
+import { PublishDialog, type PublishDialogDraft, type PublishDialogInput } from '../components/publish/PublishDialog';
+import { PublishRepoForm, type PublishRepoInput } from '../components/publish/PublishRepoForm';
+import { ConflictProvider } from '../conflicts/conflict-context';
 import { EditPopover } from '../reader/EditPopover';
 import type { PreflightResult } from '../publish/preflight';
-import { reviewDraftStorageKey } from '../review/draft-store';
-import type { DraftStorage } from '../review/draft-store';
+import { reviewDraftStorageKey, type DraftStorage } from '../review/draft-store';
 import { flushReviewDraft } from '../review/flush-review-draft';
 import { LOCAL_HANDLE } from '../review/review-identity';
 import type { DraftNameStatus } from '../suggest/branches';
 import type { PublishRoundInput, PublishRoundResult } from '../suggest/publish-round';
-import { DRAFT_NOTICE_TIMEOUT_MS, useDraft } from './use-draft';
-import type { UseDraftDeps, UseDraftResult } from './use-draft';
-import { headerStatus } from './draft-header-status';
-import type { HeaderStatus } from './draft-header-status';
+import { DRAFT_NOTICE_TIMEOUT_MS, useDraft, type UseDraftDeps, type UseDraftResult } from './use-draft';
+import { headerStatus, type HeaderStatus } from './draft-header-status';
+import { useChangeTracker } from './use-change-tracker';
+import { runAction } from './draft-section-actions';
 
 type DialogMode = 'send' | 'update' | 'publish';
 type Gate = 'sign-in' | 'install';
 const h = createElement;
-
+/** Conflict list chunk: mounts only while a merge is pending, so it stays off the editor route. */
+const ConflictList = lazy(() =>
+  import('../components/conflicts/ConflictList').then((m) => ({ default: m.ConflictList })),
+);
 export interface DraftSectionDeps extends UseDraftDeps {
   openFile?: (path: string) => void;
   runPreflight?: (workspace: WorkspaceAdapter | null) => Promise<PreflightResult>;
   checkName?: (name: string) => Promise<DraftNameStatus>;
   /** Publish a revision round; the browser builds the real deps when omitted. */
   runPublishRound?: (input: PublishRoundInput) => Promise<PublishRoundResult>;
+  useChangeTracker?: typeof useChangeTracker; // injectable for tests
 }
 export interface UseDraftSectionInput {
   project: ProjectRecord | null; workspace: WorkspaceAdapter | null; session: BffSession | null;
   owners: readonly Owner[]; pendingReview?: number; deps: DraftSectionDeps;
-  manuscriptDir?: string | null; reviewRoundCount?: number;
+  manuscriptDir?: string | null; reviewRoundCount?: number; upstreamAhead?: boolean;
+  onUpdateFromMain?: () => unknown;
 }
-export interface DraftSection { action: ReactNode; status: HeaderStatus | null; dialogs: ReactNode }
+export interface DraftSection { action: ReactNode; status: HeaderStatus | null; dialogs: ReactNode; panel: ReactNode }
 interface RoundState { result: PublishRoundResult | null; busy: boolean; pendingSaves: number }
 interface SectionContext {
   project: ProjectRecord; workspace: WorkspaceAdapter | null; session: BffSession | null;
   owners: readonly Owner[]; draft: UseDraftResult; deps: DraftSectionDeps;
-  preview: SubmitPreviewMode | null; startPreview: (mode: SubmitPreviewMode) => void;
-  confirmPreview: () => void; cancelPreview: () => void; openDialog: (mode: DialogMode) => void;
+  startPreview: (mode: SubmitPanelMode) => void; openDialog: (mode: DialogMode) => void;
   openGate: (gate: Gate) => void; round: RoundState | null; roundIndex: number; manuscript: string | undefined;
   startRound: () => void; closeRound: () => void; reportCopy: (url: string) => void;
-  reportFailure: (error: unknown) => void;
+  reportFailure: (error: unknown) => void; onUpdateFromMain?: () => unknown;
 }
 interface DialogNodesProps {
   context: SectionContext; mode: DialogMode | null; gate: Gate | null; running: boolean;
@@ -70,8 +70,7 @@ async function manuscriptDirs(workspace: WorkspaceAdapter): Promise<string[]> {
   const dirs = new Set<string>();
   for (const path of await workspace.listAll()) {
     const match = /^manuscripts\/([^/]+)\//.exec(path);
-    if (match !== null) dirs.add(`manuscripts/${match[1]}`);
-  }
+    if (match !== null) dirs.add(`manuscripts/${match[1]}`); }
   return [...dirs];
 }
 
@@ -105,27 +104,12 @@ async function browserPublishRound(session: BffSession, input: PublishRoundInput
   return round.publishRound(input, { ...(await save.createSaveDeps(session)), storage: BROWSER_DRAFT_STORAGE,
     createTag: bff.createTag, listTagRefs: tags.listTagRefs });
 }
-function hasAccess(context: SectionContext): boolean {
-  if (context.session === null) context.openGate('sign-in');
-  else if (context.owners.length === 0) context.openGate('install');
-  return context.session !== null && context.owners.length > 0;
+/** Wrap a node in the conflict context of the active draft. */
+function withConflicts(context: SectionContext, node: ReactNode): ReactNode {
+  const { session, decisions, resolveHunk } = context.draft;
+  return h(ConflictProvider, { session, decisions, resolveHunk, children: node });
 }
 
-function runAction(context: SectionContext, label: string): void {
-  if (label === 'View on GitHub') {
-    const url = context.draft.status?.url;
-    if (url !== undefined) window.open(url, '_blank', 'noopener');
-    return;
-  }
-  if (label === 'Show my changes') return void context.draft.showChanges();
-  if (!hasAccess(context)) return;
-  if (label === 'Submit' || label === 'Send update') return context.startPreview(label === 'Submit' ? 'send' : 'update');
-  if (label === 'Copy review link') context.startRound();
-  else if (label === 'Save to GitHub') void context.draft.save();
-  else if (label === 'Start a new draft') void context.draft.startNew();
-  else if (label === 'Publish to GitHub') context.openDialog('publish');
-  else if (label === 'Rename draft') context.openDialog('send');
-}
 function actionNode(context: SectionContext | null): ReactNode {
   if (context === null) return null;
   const { view, busy } = context.draft;
@@ -134,7 +118,7 @@ function actionNode(context: SectionContext | null): ReactNode {
     typeof entry !== 'string' && entry.id === 'copy-review-link' ? { ...entry, disabled: true } : entry) : view.menu;
   const onMenu = (item: DraftActionItem): void => runAction(context, typeof item === 'string' ? item : item.label);
   return h(DraftAction, {
-    label: view.primary, items, busy: busy || roundBusy, kind: view.kind,
+    label: view.primary, items, busy: busy || roundBusy, kind: view.kind, disabled: view.primaryDisabled === true,
     onPrimary: () => runAction(context, view.primary), onMenu,
   });
 }
@@ -200,14 +184,28 @@ function dialogNodes(props: DialogNodesProps): ReactNode {
   const { context, mode, gate, running, result, closeDialog, closeGate } = props;
   const source = context.project.source;
   const children: ReactNode[] = [];
-  if (context.preview !== null) children.push(h(SubmitPreviewBar, { key: 'preview', onConfirm: context.confirmPreview, onBack: context.cancelPreview }));
   if (mode === 'publish') children.push(publishDialog(context, { running, result, closeDialog }));
   else if (mode !== null && source.kind === 'github') children.push(sendDialog(context, mode, closeDialog));
   const link = reviewLinkDialog(context);
   if (link !== null) children.push(link);
-  if (context.draft.conflicts !== null) children.push(h(ConflictDialog, { key: 'conflicts', paths: context.draft.conflicts, onResolve: context.draft.resolveConflicts }));
   if (gate !== null) children.push(gatePopover(gate, context, closeGate));
   return children.length === 0 ? null : h(Fragment, null, ...children);
+}
+function panelNode(context: SectionContext | null, panel: SubmitPanelState): ReactNode {
+  const mode = panel.mode;
+  if (context === null || mode === null || context.project.source.kind !== 'github') return null;
+  const { deps, workspace } = context;
+  const runner = deps.runPreflight;
+  const onSubmit = async (input: PublishDialogInput): Promise<void> => {
+    await submitDialog(mode, context.draft, input);
+    panel.submitted();
+  };
+  return h(SubmitPanel, {
+    mode, changedPaths: panel.changedPaths, checking: panel.checking, noChanges: panel.noChanges,
+    onOpenFile: deps.openFile ?? (() => undefined), onCancel: panel.close,
+    form: { draft: dialogDraft(context.project, context.session), runPreflight: runner ? () => runner(workspace) : undefined,
+      checkName: deps.checkName, onOpenFile: deps.openFile, onSubmit },
+  });
 }
 function useLocalPreflight(enabled: boolean, workspace: WorkspaceAdapter | null, runner: DraftSectionDeps['runPreflight']): {
   running: boolean; result: PreflightResult | null;
@@ -259,18 +257,20 @@ function useRoundController(input: {
   return { round, notice, startRound, closeRound, showNotice: setNotice };
 }
 export function useDraftSection({
-  project, workspace, session, owners, pendingReview = 0, deps, manuscriptDir, reviewRoundCount = 0,
+  project, workspace, session, owners, pendingReview = 0, deps, manuscriptDir, reviewRoundCount = 0, upstreamAhead, onUpdateFromMain,
 }: UseDraftSectionInput): DraftSection {
   const draftDeps = project === null ? deps : withReviewFlush(project, workspace, session, deps);
-  const draft = useDraft(project, draftDeps, pendingReview);
+  const tracker = (deps.useChangeTracker ?? useChangeTracker)({ project, workspace });
+  const draft = useDraft(project, draftDeps, pendingReview, { changes: { sinceBase: tracker.sinceBase, sinceSync: tracker.sinceSync }, upstreamAhead });
   const [mode, setMode] = useState<DialogMode | null>(null);
   const [gate, setGate] = useState<Gate | null>(null);
   const manuscript = manuscriptId(manuscriptDir);
   const roundIndex = reviewRoundCount + 1;
   const { round, notice, startRound, closeRound, showNotice } = useRoundController({ project, session, manuscript, roundIndex, deps });
-  const preview = useSubmitPreview({
+  const panel = useSubmitPanel({
     hasForkBase: project !== null && project.source.kind === 'github' && project.source.forkBase !== undefined,
-    showingChanges: draft.showingChanges, showChanges: draft.showChanges, onConfirm: setMode,
+    showingChanges: draft.showingChanges, showChanges: draft.showChanges,
+    recheck: tracker.recheck, changedPaths: tracker.changedPaths,
   });
   const local = useLocalPreflight(mode === 'publish', workspace, deps.runPreflight);
   const closeDialog = useCallback(() => setMode(null), []);
@@ -280,21 +280,19 @@ export function useDraftSection({
     showNotice(`Could not copy review link: ${messageOf(error)}`);
   }, [showNotice]);
   const context: SectionContext | null = project === null ? null : {
-    project, workspace, session, owners, draft, deps,
-    preview: preview.mode, startPreview: preview.start,
-    confirmPreview: preview.confirm, cancelPreview: preview.cancel,
-    openDialog: setMode, openGate: setGate,
-    round, roundIndex, manuscript, startRound, closeRound, reportCopy, reportFailure,
+    project, workspace, session, owners, draft, deps, startPreview: panel.open, openDialog: setMode, openGate: setGate,
+    round, roundIndex, manuscript, startRound, closeRound, reportCopy, reportFailure, onUpdateFromMain,
   };
   return {
-    action: actionNode(context),
+    action: context === null ? null : withConflicts(context, actionNode(context)),
     status: context === null ? null : headerStatus({
       source: context.project.source, draftLabel: context.draft.view.chip, status: context.draft.status,
       error: context.draft.error, notice: notice ?? context.draft.notice,
     }),
-    dialogs: context === null ? null : dialogNodes({
-      context, mode, gate, running: local.running, result: local.result, closeDialog, closeGate,
-    }),
+    dialogs: context === null ? null : withConflicts(context, h(Fragment, null, h(Suspense, { fallback: null }, h(ConflictList)),
+      dialogNodes({ context, mode, gate, running: local.running, result: local.result, closeDialog, closeGate }),
+    )),
+    panel: context === null ? null : withConflicts(context, panelNode(context, panel)),
   };
 }
 export default useDraftSection;

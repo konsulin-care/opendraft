@@ -49,6 +49,18 @@ describe('WorkspaceManager', () => {
   });
 });
 
+describe('WorkspaceManager observed adapters', () => {
+  it('two get() calls share subscribers', async () => {
+    const manager = new WorkspaceManager();
+    const ws1 = await manager.get('test-workspace-shared');
+    const ws2 = await manager.get('test-workspace-shared');
+    const seen: Array<[string, string | null]> = [];
+    ws1.subscribe((p, c) => seen.push([p, c]));
+    await ws2.writeFile('a.md', 'a');
+    expect(seen).toEqual([['a.md', 'a']]);
+  });
+});
+
 describe('WorkspaceManager ref counting', () => {
   let manager: WorkspaceManager;
 

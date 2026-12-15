@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { APP_BAR_HEIGHT } from '../app-bar-layout';
+import { useReviewSidebarOverlayInset } from '../../review/review-sidebar-store';
 
 /** Props for {@link HeaderShell}. */
 export interface HeaderShellProps {
@@ -51,6 +52,7 @@ export function HeaderShell({
   userMenu,
   panel,
 }: HeaderShellProps) {
+  const inset = useReviewSidebarOverlayInset();
   const subtitleClassName =
     panel !== undefined
       ? 'hidden w-full min-w-0 text-xs font-normal leading-5 text-gray-700 md:block'
@@ -61,7 +63,11 @@ export function HeaderShell({
       className={`relative flex flex-col gap-1.5 border-b border-gray-200 bg-white px-2 py-2 sm:gap-2 sm:px-3 ${APP_BAR_HEIGHT}`}
       data-testid="header-shell"
     >
-      <div className="flex min-h-0 flex-1 items-center gap-1.5 sm:gap-2">
+      <div
+        className="flex min-h-0 flex-1 items-center gap-1.5 sm:gap-2"
+        data-testid="header-row"
+        style={inset === undefined ? undefined : { paddingRight: inset }}
+      >
         {leading}
         <div
           className="flex min-h-9 min-w-[7rem] flex-1 flex-col items-start justify-center text-left"

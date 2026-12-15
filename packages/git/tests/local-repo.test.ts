@@ -97,6 +97,43 @@ describe('LocalRepo.commitFiles', () => {
   });
 });
 
+describe('LocalRepo.commitFiles with whitelist .gitignore', () => {
+  async function setup(): Promise<{ fs: MemoryFS; repo: LocalRepo }> {
+    const { fs, repo } = await initRepo();
+    await fs.promises.mkdir(`${DIR}/manuscripts`);
+    await fs.promises.writeFile(
+      `${DIR}/manuscripts/.gitignore`,
+      '*\n!*/\n!*qmd\n!*yml\n',
+    );
+    return { fs, repo };
+  }
+
+  it('commits a new untracked manuscript block', async () => {
+    const { fs, repo } = await setup();
+    const p = 'manuscripts/new-ms/blocks/_introduction.qmd';
+    const sha = await repo.commitFiles(new Map([[p, '# Intro']]), 'Add', AUTHOR);
+    expect(sha).toBeTruthy();
+    expect(await readBlob(fs, sha!, p)).toBe('# Intro');
+  });
+
+  it('does not commit a really ignored file', async () => {
+    const { fs, repo } = await setup();
+    const qmd = 'manuscripts/new-ms/blocks/a.qmd';
+    const tex = 'manuscripts/new-ms/article.tex';
+    const sha = await repo.commitFiles(
+      new Map([
+        [qmd, 'x'],
+        [tex, 'tex'],
+      ]),
+      'Add',
+      AUTHOR,
+    );
+    expect(sha).toBeTruthy();
+    expect(await readBlob(fs, sha!, qmd)).toBe('x');
+    await expect(readBlob(fs, sha!, tex)).rejects.toThrow();
+  });
+});
+
 describe('LocalRepo.unpushed', () => {
   it('returns local commits unreachable from the remote ref, oldest first', async () => {
     const { fs, repo } = await initRepo();

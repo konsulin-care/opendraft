@@ -6,6 +6,8 @@ export interface ValidationError {
   path: string;
   /** Human-readable error description. */
   message: string;
+  /** Stable validation code identifying the violation kind, e.g. "OD301". */
+  code?: string;
 }
 
 /**

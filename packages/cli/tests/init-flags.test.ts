@@ -146,6 +146,38 @@ describe('init — --dry-run', () => {
   });
 });
 
+describe('init — --check', () => {
+  it('prints the plan, exits 1, and writes nothing when drift exists', async () => {
+    const before = readFileSync(join(dir, 'opendraft.yml'), 'utf8');
+
+    const run = await capture([dir, '--check']);
+
+    expect(run.code).toBe(1);
+    expect(run.stdout).toContain('opendraft.yml');
+    expect(run.stdout).toContain('case-series-review');
+    expect(readFileSync(join(dir, 'opendraft.yml'), 'utf8')).toBe(before);
+  });
+
+  it('exits 0 when the project is already in sync', async () => {
+    rmSync(join(dir, 'manuscripts', 'case-series-review'), { recursive: true, force: true });
+
+    const run = await capture([dir, '--check']);
+
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain('nothing to do');
+  });
+
+  it('exits 2 when combined with --dry-run', async () => {
+    const before = readFileSync(join(dir, 'opendraft.yml'), 'utf8');
+
+    const run = await capture([dir, '--check', '--dry-run']);
+
+    expect(run.code).toBe(2);
+    expect(run.stderr).toContain('usage: opendraft init');
+    expect(readFileSync(join(dir, 'opendraft.yml'), 'utf8')).toBe(before);
+  });
+});
+
 describe('init — discovery without unlisted folders', () => {
   it('still reports nothing to do', async () => {
     rmSync(join(dir, 'manuscripts', 'case-series-review'), { recursive: true, force: true });

@@ -3,9 +3,10 @@
  * lines and the machine-readable `--json` report.
  */
 
-/** One finding: its level, project-relative location, path and message. */
+/** One finding: its level, stable code, project-relative location, path and message. */
 export interface Finding {
   level: 'error' | 'warning';
+  code?: string;
   location: string;
   path: string;
   message: string;
@@ -13,6 +14,7 @@ export interface Finding {
 
 /** One finding as it appears in the `--json` report. */
 export interface JsonFinding {
+  code?: string;
   location: string;
   path: string;
   message: string;
@@ -28,12 +30,13 @@ export interface JsonReport {
  * Format a finding as one human-readable line.
  *
  * @param finding - Finding to format.
- * @returns `location (path): message`; when the finding carries no path,
- *          just `location: message`.
+ * @returns `OD<nnn>: location (path): message`; when the finding carries
+ *          no path, just `OD<nnn>: location: message`.
  */
 export function formatFinding(finding: Finding): string {
   const subject = finding.path ? `${finding.location} (${finding.path})` : finding.location;
-  return `${subject}: ${finding.message}`;
+  const prefix = finding.code === undefined ? '' : `${finding.code}: `;
+  return `${prefix}${subject}: ${finding.message}`;
 }
 
 /**
@@ -47,7 +50,7 @@ export function toJsonReport(findings: Finding[]): JsonReport {
   const pick = (level: 'error' | 'warning'): JsonFinding[] =>
     findings
       .filter((finding) => finding.level === level)
-      .map(({ location, path, message }) => ({ location, path, message }));
+      .map(({ code, location, path, message }) => ({ code, location, path, message }));
   return { errors: pick('error'), warnings: pick('warning') };
 }
 

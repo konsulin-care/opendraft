@@ -59,6 +59,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 		git := newGitRelayHandler(cfg, auth)
 		owners := newOwnersHandler(auth, deps)
 		proposals := newProposalsHandler(auth, deps)
+		compare := newCompareHandler(auth, deps)
 		tags := newTagsHandler(auth, deps)
 		round := newPullsRoundHandler(auth, deps)
 
@@ -78,6 +79,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 		api.HandleFunc("GET "+pullsPath, suggestions.handlePullLookup)
 		api.HandleFunc("GET "+proposalsPath, proposals.handleProposals)
 		api.HandleFunc("GET "+proposalCommitsPath, proposals.handleProposalCommits)
+		api.HandleFunc("GET "+comparePath, compare.handleCompare)
 		api.HandleFunc("POST "+mergeUpstreamPath, suggestions.handleMergeUpstream)
 		api.HandleFunc("POST "+mergePullPath, suggestions.handleMergePull)
 		api.HandleFunc("POST "+tagsPath, tags.handleCreate)

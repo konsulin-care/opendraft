@@ -24,7 +24,8 @@ import { withListTablePreview } from '../list-table/list-table-preview';
 import { quartoDivDecoration } from '../list-table/quarto-div-decoration';
 import { fencedDivInputRule } from '../list-table/fenced-div-input-rule';
 import { buildListTableMenu } from '../list-table/list-table-slash-item';
-import { createTestApi, focusBlockEditor, fulfillPendingFocus, registerBlockEditor, type EditorTestApi } from '../caret-mode-switch';
+import { focusBlockEditor, registerBlockEditor, type EditorTestApi } from '../caret-mode-switch';
+import { createTestApi, fulfillPendingFocus } from '../block-editor/editor-inspection';
 import type { DebouncedSaver } from './editor/autosave';
 import { previewClickToEdit } from './preview-click-to-edit';
 import { trackEditorView } from '../block-editor/editor-liveness';
@@ -257,13 +258,13 @@ export function useEditorWiring(options: EditorWiringOptions): void {
       editorRef.current = editor;
       wireEditor(editor, saver, syncContent, onEditorReady);
     }
-    const unregister = registerBlockEditor(editor);
+    const surface = editor.action((ctx) => ctx.get(editorViewCtx));
+    const unregister = registerBlockEditor(editor, () => surface);
     // A focus request made at block creation is fulfilled here, once
     // the new block's editor finally exists (lazy mount + async create).
     // wireEditor, registerBlockEditor and this call run synchronously in
     // one effect, so waitForApi() implies fulfilment has run.
     fulfillPendingFocus(editor, short);
-    const surface = editor.action((ctx) => ctx.get(editorViewCtx));
     // Liveness follows the editor's status: the view can outlive its context.
     trackEditorView(surface, editor);
     const onFocus = () => focusBlockEditor(editor);

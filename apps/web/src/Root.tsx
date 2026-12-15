@@ -1,29 +1,27 @@
 import { lazy, Suspense } from 'react';
-import { LoaderCircle } from 'lucide-react';
-import { parseReaderRoute } from './reader/route.js';
+import { parseDemoPath } from './demo/base-path';
+import { RouteLoading, RouteSwitch } from './route-switch';
+import { isShowcaseEnabled } from './showcase';
 
-const App = lazy(() => import('./App.js'));
-
-const ReaderPage = lazy(() =>
-  import('./reader/ReaderPage.js').then((module) => ({
-    default: module.ReaderPage,
+const DemoIndex = lazy(() =>
+  import('./demo/DemoIndex.js').then((module) => ({
+    default: module.DemoIndex,
   })),
 );
 
-/** Centered, accessible status indicator shown while a route chunk loads. */
-function RouteLoading() {
+const DemoShell = lazy(() =>
+  import('./demo/DemoShell.js').then((module) => ({
+    default: module.DemoShell,
+  })),
+);
+
+/** Notice rendered for `/@demo` when the showcase build flag is `off`. */
+function ShowcaseDisabled() {
   return (
-    <div
-      role="status"
-      aria-busy="true"
-      data-testid="route-loading"
-      className="flex min-h-screen items-center justify-center"
-    >
-      <LoaderCircle
-        aria-hidden="true"
-        className="h-6 w-6 animate-spin motion-reduce:animate-none"
-      />
-    </div>
+    <main className="showcase-disabled" data-testid="showcase-disabled">
+      <h1>Not found</h1>
+      <p>This page is not available.</p>
+    </main>
   );
 }
 
@@ -34,19 +32,25 @@ export interface RootProps {
 }
 
 /**
- * Root dispatcher: render the read-only reader for reader URLs, otherwise the
- * editor app.
+ * Root dispatcher: render a demo page for `/@demo` URLs when the showcase is
+ * enabled, otherwise delegate the reader/editor dispatch unchanged.
  *
  * @param props - Optional pathname override, primarily for tests.
- * @returns The reader page when the path parses as a repository route, else App.
+ * @returns The demo index, a demo scenario, a not-found notice, or RouteSwitch.
  */
 export function Root({ pathname = window.location.pathname }: RootProps) {
-  const route = parseReaderRoute(pathname);
-  return (
-    <Suspense fallback={<RouteLoading />}>
-      {route ? <ReaderPage route={route} /> : <App />}
-    </Suspense>
-  );
+  const demo = parseDemoPath(pathname);
+
+  if (demo !== null) {
+    if (!isShowcaseEnabled()) return <ShowcaseDisabled />;
+    return (
+      <Suspense fallback={<RouteLoading />}>
+        {demo.kind === 'index' ? <DemoIndex /> : <DemoShell pathname={pathname} />}
+      </Suspense>
+    );
+  }
+
+  return <RouteSwitch pathname={pathname} />;
 }
 
 export default Root;

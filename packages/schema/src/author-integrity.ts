@@ -64,6 +64,7 @@ function checkRegistryIds(affiliations: unknown, errors: ValidationError[]): voi
     if (seen.has(entry.id)) {
       errors.push({
         path: `affiliations.${index}.id`,
+        code: 'OD206',
         message: `duplicate registry id '${entry.id}'`,
       });
       return;
@@ -80,6 +81,7 @@ function checkAuthorIds(authors: unknown[], errors: ValidationError[]): void {
     if (seen.has(author.id)) {
       errors.push({
         path: `authors.${index}.id`,
+        code: 'OD206',
         message: `duplicate author id '${author.id}'`,
       });
       return;
@@ -101,6 +103,7 @@ function checkRefs(
     if (ref !== null && !registryIds.has(ref)) {
       errors.push({
         path: `${pathPrefix}.${refIndex}.ref`,
+        code: 'OD206',
         message: `affiliation ref '${ref}' unresolved`,
       });
     }
@@ -139,6 +142,7 @@ function checkBehalfOf(
   if (!target) {
     errors.push({
       path: `authors.${index}.on-behalf-of`,
+      code: 'OD206',
       message: `on-behalf-of target '${behalf}' not found`,
     });
     return;
@@ -146,6 +150,7 @@ function checkBehalfOf(
   if (!isGroupAuthor(target)) {
     errors.push({
       path: `authors.${index}.on-behalf-of`,
+      code: 'OD206',
       message: `on-behalf-of '${behalf}' points to a person author; target must be a group author`,
     });
   }

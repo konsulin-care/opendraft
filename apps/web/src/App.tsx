@@ -9,6 +9,7 @@ import { EditorArea } from './components/EditorArea';
 import { useDraftSection } from './hooks/use-draft-section';
 import type { HeaderStatus } from './hooks/draft-header-status';
 import { createDraftSectionDeps } from './suggest/draft-deps';
+import { DraftFreshness, useDraftFreshness } from './suggest/freshness-deps';
 import { ProjectDrawer, useDrawerState } from './components/project-drawer/ProjectDrawer';
 import { ProjectSwitcher } from './components/project-drawer/ProjectSwitcher';
 import { ProjectSidebar } from './components/project-drawer/ProjectSidebar';
@@ -222,29 +223,26 @@ function DrawerSection({
 }
 
 export function App() {
-  const {
-    workspace, projects, active, loading, error, switchTo, create, rename, remove,
-  } = useProjects();
+  const { workspace, projects, active, loading, error, switchTo, create, rename, remove } = useProjects();
   const { activePath, openFile } = useActiveFile(workspace, active?.id ?? null);
   const paths = useWorkspacePaths(workspace, active);
   const { session, loginEnabled, logout } = useSession(); const owners = useOwners(session);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const [pendingReview, setPendingReview] = useState(0); const [reviewRoundCount, setReviewRoundCount] = useState(0);
   const { isDir, contentPath } = resolveContentPath(activePath, paths); const file = useActiveFileContent(workspace, contentPath);
-  const drawer = useDrawerState(); const review = useReviewSidebar();
-  useSwipeNavigation(drawer, review);
-  const dirName = activePath === null ? null : manuscriptDirName(activePath);
+  const drawer = useDrawerState(); const review = useReviewSidebar(); useSwipeNavigation(drawer, review);
+  const dirName = activePath === null ? null : manuscriptDirName(activePath); const freshnessState = useDraftFreshness(active, session);
   const draft = useDraftSection({
     project: active, workspace, session, owners, pendingReview, reviewRoundCount,
+    upstreamAhead: freshnessState.freshness?.state === 'behind', onUpdateFromMain: freshnessState.update,
     manuscriptDir: dirName, deps: createDraftSectionDeps(session),
   });
-
   if (loading) return <div>Loading workspace...</div>;
   if (error) return <div>Error: {error.message}</div>;
   if (!workspace || !activePath) return <div>Empty workspace</div>;
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="relative flex h-dvh flex-col">
       <HeaderSection
         active={active} source={active?.source} dirName={dirName}
         workspace={workspace} openFile={openFile} activePath={activePath}
@@ -252,21 +250,20 @@ export function App() {
         session={session} loginEnabled={loginEnabled} onLogout={logout}
         returnTo={`${window.location.pathname}${window.location.search}`} action={draft.action} drawer={drawer}
       />
+      <DraftFreshness project={active} state={freshnessState} />
       <EditorArea
         workspace={workspace} activePath={activePath} isDir={isDir}
         file={file !== null && file.path === contentPath ? file : null}
         projectId={active?.id ?? ''} onSaveStatusChange={setSaveStatus}
-        formattingToolbar openFile={openFile}
-        source={active?.source} session={session}
-        onReviewUnsavedChange={setPendingReview}
-        onReviewRoundCountChange={setReviewRoundCount}
+        formattingToolbar openFile={openFile} source={active?.source} session={session}
+        onReviewUnsavedChange={setPendingReview} onReviewRoundCountChange={setReviewRoundCount}
       />
       <DrawerSection
         projects={projects} active={active} switchTo={switchTo}
         create={create} rename={rename} remove={remove} drawer={drawer}
         workspace={workspace} paths={paths} activePath={activePath} onOpen={openFile}
       />
-      {draft.dialogs}
+      {draft.panel}{draft.dialogs}
     </div>
   );
 }

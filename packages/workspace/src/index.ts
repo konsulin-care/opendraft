@@ -1,6 +1,9 @@
 export type { WorkspaceAdapter } from './adapter.js';
 export { withLogging } from './logging.js';
 export type { WorkspaceLogger } from './logging.js';
+export { observeWorkspace, isObservedWorkspace } from './observed.js';
+export type { ObservedWorkspace, WorkspaceListener } from './observed.js';
+export type { ManagedWorkspace } from './manager.js';
 export { MemoryWorkspace } from './memory.js';
 export { readOnlyWorkspace } from './read-only.js';
 export { IndexedDBWorkspace } from './indexeddb.js';

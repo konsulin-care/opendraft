@@ -90,7 +90,7 @@ describe('loadRouteRepo compare route', () => {
     };
     const prepared = await loadRouteRepo(route, deps, REQUEST, () => undefined);
     expect(prepared.repo.sha).toBe('feature/x');
-    expect(prepared.diffBase?.get('blocks/intro.md')).toBe('base text');
+    expect(prepared.diffBase?.get('manuscripts/demo/blocks/intro.md')).toBe('base text');
     expect(prepared.trusted).toBeNull();
     expect(deps.compareRefs).toHaveBeenCalledWith(
       'konsulin-care',
@@ -145,7 +145,7 @@ describe('loadRouteRepo pull route', () => {
     );
     expect(prepared.reviewBase).toBe(HEAD_SHA);
     expect(prepared.trusted).toBe(files);
-    expect(prepared.diffBase?.get('blocks/intro.md')).toBe('base text');
+    expect(prepared.diffBase?.get('manuscripts/demo/blocks/intro.md')).toBe('base text');
     expect(deps.loadProposalContext).toHaveBeenCalledWith(
       'konsulin-care',
       'citizen-science',

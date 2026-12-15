@@ -232,6 +232,40 @@ describe('commitWorkspace', () => {
   });
 });
 
+describe('commitWorkspace binary guard', () => {
+  it('leaves a repo binary unchanged when the workspace holds a different string', async () => {
+    const files = repoFiles();
+    files.set('manuscripts/a/figures/plot.png', 'PNG-original');
+    const workspace = new MemoryWorkspace();
+    for (const [path, content] of files) await workspace.writeFile(path, content);
+    await workspace.writeFile('manuscripts/a/figures/plot.png', 'PNG\uFFFDcorrupt');
+    const { deps } = makeDeps({ workspace, files });
+    await openProjectRepo(project(), deps);
+    vi.mocked(deps.commitFiles).mockClear();
+
+    const sha = await commitWorkspace('project-1', 'docs: save');
+
+    expect(sha).toBeNull();
+    expect(deps.commitFiles).not.toHaveBeenCalled();
+    expect(files.get('manuscripts/a/figures/plot.png')).toBe('PNG-original');
+  });
+
+  it('does not delete a repo binary path missing from the workspace', async () => {
+    const files = repoFiles();
+    files.set('manuscripts/a/figures/plot.png', 'PNG-original');
+    const workspace = new MemoryWorkspace();
+    await workspace.writeFile('opendraft.yml', 'project: new\n');
+    const { deps } = makeDeps({ workspace, files });
+    await openProjectRepo(project(), deps);
+
+    await commitWorkspace('project-1', 'docs: save');
+
+    const commit = vi.mocked(deps.commitFiles).mock.calls[0][2];
+    expect(commit.changes.has('manuscripts/a/figures/plot.png')).toBe(false);
+    expect(files.get('manuscripts/a/figures/plot.png')).toBe('PNG-original');
+  });
+});
+
 describe('checkoutToWorkspace', () => {
   it('writes scoped repository files and deletes scoped files missing from the repo', async () => {
     const workspace = new MemoryWorkspace();

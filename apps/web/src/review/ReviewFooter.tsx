@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import { roundReadiness } from '@opendraft/review';
 import type { ReviewRound, Thread } from '@opendraft/review';
 
+import { appPathname } from '../demo/base-path';
 import { listTags } from '../reader/github-tags';
 import { parseReaderRoute } from '../reader/route';
 import type { ReaderRoute } from '../reader/route';
@@ -77,7 +78,7 @@ function ApproveAction({ owner, repo, pull, round }: ApproveActionProps): ReactN
 /** Resolve the reader route from the current URL, when in the browser. */
 function currentRoute(): ReaderRoute | null {
   if (typeof window === 'undefined') return null;
-  return parseReaderRoute(window.location.pathname, window.location.search);
+  return parseReaderRoute(appPathname(window), window.location.search);
 }
 
 /** Props of the approvable target, or null when the round cannot be approved. */

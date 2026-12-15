@@ -28,6 +28,13 @@ export interface HeaderStatusInput {
   error?: string | null;
   /** Notice of the last draft action, if any. */
   notice?: string | null;
+  /**
+   * Undecided hunks of a pending conflict session.
+   *
+   * Omit the field when no conflict session is pending; any value, including
+   * `0`, marks the draft as needing attention until the merge is finished.
+   */
+  pendingConflict?: number;
 }
 
 const ATTENTION_STATES: readonly SuggestionState[] = ['revision-needed', 'remote-moved'];
@@ -48,8 +55,10 @@ export function headerStatus({
   status,
   error,
   notice,
+  pendingConflict,
 }: HeaderStatusInput): HeaderStatus {
-  const attention = status !== null && ATTENTION_STATES.includes(status.state);
+  const attention = pendingConflict !== undefined
+    || (status !== null && ATTENTION_STATES.includes(status.state));
   if (source.kind !== 'github') {
     return { draftLabel, notice: error ?? notice ?? null, attention };
   }

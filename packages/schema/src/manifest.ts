@@ -39,6 +39,7 @@ function mapErrors(errors: AjvError[] | undefined | null): ValidationError[] {
     }
     return {
       path: path || 'root',
+      code: 'OD201',
       message: err.message ?? 'unknown error',
     };
   });
@@ -54,15 +55,15 @@ function validateBlockEntry(
   const errors: ValidationError[] = [];
 
   if (!SLUG_PATTERN.test(block.id)) {
-    errors.push({ path: `blocks[${index}].id`, message: `Invalid slug "${block.id}". Must match ${SLUG_PATTERN}.` });
+    errors.push({ path: `blocks[${index}].id`, code: 'OD201', message: `Invalid slug "${block.id}". Must match ${SLUG_PATTERN}.` });
   }
 
   if (!fileSet.has(block.file)) {
-    errors.push({ path: `blocks[${index}].file`, message: `Missing block file "${block.file}".` });
+    errors.push({ path: `blocks[${index}].file`, code: 'OD303', message: `Missing block file "${block.file}".` });
   }
 
   if (contents && contents[block.file] !== undefined && contents[block.file].trim() === '') {
-    errors.push({ path: `blocks[${index}].file`, message: `Empty block file "${block.file}".` });
+    errors.push({ path: `blocks[${index}].file`, code: 'OD201', message: `Empty block file "${block.file}".` });
   }
 
   return errors;
@@ -76,7 +77,7 @@ function findOrphans(
   const errors: ValidationError[] = [];
   for (const file of files) {
     if (file.endsWith('.qmd') && !manifestIds.has(file.replace(/\.qmd$/, ''))) {
-      errors.push({ path: 'blocks', message: `Orphan block file "${file}" not in manifest.` });
+      errors.push({ path: 'blocks', code: 'OD306', message: `Orphan block file "${file}" not in manifest.` });
     }
   }
   return errors;
@@ -99,14 +100,17 @@ export function validateBlockStructure(
   contents?: Record<string, string>,
 ): ValidationResult {
   if (typeof manifest !== 'object' || manifest === null) {
-    return { valid: false, errors: [{ path: 'manifest', message: 'Manifest is not an object.' }] };
+    return {
+      valid: false,
+      errors: [{ path: 'manifest', code: 'OD201', message: 'Manifest is not an object.' }],
+    };
   }
 
   const m = manifest as ManifestData;
   const errors: ValidationError[] = [];
 
   if (!SUPPORTED_VERSIONS.has(m.version)) {
-    errors.push({ path: 'version', message: `Unsupported manifest version "${m.version}". Supported: ${[...SUPPORTED_VERSIONS].join(', ')}.` });
+    errors.push({ path: 'version', code: 'OD201', message: `Unsupported manifest version "${m.version}". Supported: ${[...SUPPORTED_VERSIONS].join(', ')}.` });
   }
 
   if (!Array.isArray(m.blocks)) return { valid: false, errors };
@@ -149,6 +153,7 @@ export function validateManifest(data: unknown): ValidationResult {
       if (block.file !== expectedFile) {
         errors.push({
           path: `blocks[${i}].file`,
+          code: 'OD304',
           message: `File must equal "${expectedFile}", got "${block.file}".`,
         });
       }
@@ -156,6 +161,7 @@ export function validateManifest(data: unknown): ValidationResult {
       if (seen.has(block.id)) {
         errors.push({
           path: `blocks[${i}].id`,
+          code: 'OD201',
           message: `Duplicate id "${block.id}".`,
         });
       }
