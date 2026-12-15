@@ -78,6 +78,15 @@ describe('history prefixing', () => {
     expect(push).toHaveBeenNthCalledWith(1, {}, '', `${BASE}/demo-lab/repo`);
     expect(push).toHaveBeenNthCalledWith(2, {}, '', BASE);
   });
+
+  it('passes the demo index through unchanged', () => {
+    const push = vi.spyOn(window.history, 'pushState');
+    const win = install();
+
+    win.history.pushState({}, '', '/@demo');
+
+    expect(push).toHaveBeenCalledWith({}, '', '/@demo');
+  });
 });
 
 describe('history url filtering', () => {
@@ -149,6 +158,15 @@ describe('anchor rewriting', () => {
 
     expect(inside.getAttribute('href')).toBe(`${BASE}/demo-lab/repo`);
     expect(foreign.getAttribute('href')).toBe('https://example.com/demo-lab/repo');
+  });
+
+  it('leaves the demo index anchor alone so Exit reaches /@demo', () => {
+    install();
+    const exit = anchor('/@demo');
+
+    click(exit);
+
+    expect(exit.getAttribute('href')).toBe('/@demo');
   });
 });
 

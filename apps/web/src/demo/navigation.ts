@@ -8,6 +8,8 @@
  * because the real GitHub OAuth flow cannot run inside gitstub.
  */
 
+import { isDemoPath } from './base-path';
+
 /** App paths that belong to the persona switcher, not to navigation. */
 const AUTH_PATHS = new Set(['/@api/auth/login', '/@api/auth/install']);
 
@@ -45,11 +47,17 @@ function baseUrlOf(win: DemoNavigationWindow): string {
 
 /**
  * Prefix a path with the demo base exactly once.
+ *
+ * Paths already inside the demo namespace (`/@demo` and everything below it)
+ * are returned unchanged: the demo index must stay reachable from inside a
+ * scenario, otherwise Exit would land on `/@demo/<id>/@demo`.
+ *
  * @param path - App path, usually starting with `/`.
  * @param base - Scenario base, `/@demo/<scenarioId>`.
  * @returns The prefixed path.
  */
 function prefixPath(path: string, base: string): string {
+  if (isDemoPath(path)) return path;
   if (path === base || path.startsWith(`${base}/`)) return path;
   return `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
