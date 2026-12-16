@@ -41,9 +41,37 @@ metadata-files:
 bibliography: ../references.bib
 ---
 
+{{< include blocks/_001-introduction.qmd >}}
+
 ::: {#refs}
 :::
 `;
+
+/** Container file for the compare feature branch, including its discussion block. */
+const FEATURE_ARTICLE = `---
+metadata-files:
+- _author.yml
+- _abstract.yml
+- _frontmatter.yml
+bibliography: ../references.bib
+---
+
+{{< include blocks/_001-introduction.qmd >}}
+{{< include blocks/_002-discussion.qmd >}}
+
+::: {#refs}
+:::
+`;
+
+/** Base introduction block seeded on the initial commit. */
+const BASE_INTRODUCTION = '# Introduction\n\nCoastal communities face rising seas.\n';
+
+/** Expanded introduction block committed to main after the v1.0 release. */
+const EXPANDED_INTRODUCTION =
+  '# Introduction\n\nCoastal communities face rising seas and need evidence-based adaptation.\n';
+
+/** Discussion block added by the compare feature branch. */
+const DISCUSSION = '# Discussion\n\nAdaptation measures buy time.\n';
 
 /** Frontmatter of the demo manuscript. */
 const FRONTMATTER = `title: "Coastal Resilience Under Rising Seas"
@@ -87,6 +115,7 @@ const BASE_FILES: Record<string, string> = {
   'manuscripts/paper/_frontmatter.yml': FRONTMATTER,
   'manuscripts/paper/_author.yml': AUTHORS,
   'manuscripts/paper/_abstract.yml': ABSTRACT,
+  'manuscripts/paper/blocks/_001-introduction.qmd': BASE_INTRODUCTION,
 };
 
 /**
@@ -142,8 +171,7 @@ export const readerPublic: Scenario = {
           author: AUTHOR,
           timestamp: SECOND_TIMESTAMP,
           files: {
-            'manuscripts/paper/blocks/001-introduction.qmd':
-              '# Introduction\n\nCoastal communities face rising seas.\n',
+            'manuscripts/paper/blocks/_001-introduction.qmd': EXPANDED_INTRODUCTION,
           },
         },
       ],
@@ -194,8 +222,8 @@ export const readerCompare: Scenario = {
           author: AUTHOR,
           timestamp: SECOND_TIMESTAMP,
           files: {
-            'manuscripts/paper/blocks/002-discussion.qmd':
-              '# Discussion\n\nAdaptation measures buy time.\n',
+            'manuscripts/paper/blocks/_002-discussion.qmd': DISCUSSION,
+            'manuscripts/paper/article.qmd': FEATURE_ARTICLE,
           },
         },
       ],
@@ -243,8 +271,7 @@ export const readerTag: Scenario = {
           author: AUTHOR,
           timestamp: SECOND_TIMESTAMP,
           files: {
-            'manuscripts/paper/blocks/001-introduction.qmd':
-              '# Introduction\n\nCoastal communities face rising seas.\n',
+            'manuscripts/paper/blocks/_001-introduction.qmd': EXPANDED_INTRODUCTION,
           },
         },
       ],

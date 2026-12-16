@@ -133,3 +133,42 @@ describe('seeded suggest and review manuscripts', () => {
     );
   }, 30000);
 });
+
+describe('seeded reader manuscripts', () => {
+  it('renders the reader-public main manuscript with the expanded introduction', async () => {
+    const container = await renderSeeded('reader-public');
+
+    expect(await screen.findByRole('heading', { name: 'Introduction' })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(container.textContent).toContain(BASE_INTRO);
+      },
+      { timeout: 10000 },
+    );
+  }, 30000);
+
+  it('renders the reader-tag v1.0 manuscript with the base introduction', async () => {
+    const container = await renderSeeded('reader-tag', 'v1.0');
+
+    expect(await screen.findByRole('heading', { name: 'Introduction' })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(container.textContent).toContain('Coastal communities face rising seas.');
+      },
+      { timeout: 10000 },
+    );
+  }, 30000);
+
+  it('renders the reader-compare feature manuscript with introduction and discussion', async () => {
+    const container = await renderSeeded('reader-compare', 'feature');
+
+    expect(await screen.findByRole('heading', { name: 'Introduction' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Discussion' })).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(container.textContent).toContain('Adaptation measures buy time.');
+      },
+      { timeout: 10000 },
+    );
+  }, 30000);
+});
