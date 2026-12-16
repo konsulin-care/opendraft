@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { BootedDemo, BootDemoOptions, DemoBootWindow } from './boot';
-import { bootDemo } from './boot';
+import { bootDemo, storagePrefixFor } from './boot';
 import { parseDemoPath } from './base-path';
 import type { DemoPath } from './base-path';
 import type { DemoNavigationWindow } from './navigation';
@@ -65,11 +65,6 @@ export interface DemoShellProps {
   win?: DemoShellWindow;
 }
 
-/** Read the demo window behind the global one. */
-function currentWindow(): DemoShellWindow {
-  return window as unknown as DemoShellWindow;
-}
-
 /**
  * Check whether the query string asks for a restart.
  * @param search - Query string, with or without the leading `?`.
@@ -91,11 +86,31 @@ export function stripRestart(search: string): string {
   return next === '' ? '' : `?${next}`;
 }
 
-/** Rewrite the current history entry without the restart flag. */
-function clearRestart(win: DemoShellWindow, pathname: string, search: string): void {
-  const cleaned = stripRestart(search);
-  if (cleaned === search) return;
-  win.history.replaceState(null, '', `${pathname}${cleaned}`);
+/** localStorage key under which the editor stores the active project id. */
+const ACTIVE_PROJECT_KEY = 'opendraft:active-project';
+
+/**
+ * Resolve the inner app path a scenario entry renders.
+ * @param win - Window providing the demo's namespaced localStorage.
+ * @param scenarioId - Scenario id whose active project is checked for a bare root.
+ * @param scenario - Resolved scenario, or undefined when unknown.
+ * @param innerPath - Inner path parsed from the scenario URL.
+ * @returns The scenario startPath for a bare root without an active project.
+ */
+function effectiveInnerPath(
+  win: DemoShellWindow,
+  scenarioId: string,
+  scenario: Scenario | undefined,
+  innerPath: string,
+): string {
+  if (!scenario || scenario.startPath === '/' || innerPath !== '/') return innerPath;
+  try {
+    const key = `${storagePrefixFor(scenarioId)}${ACTIVE_PROJECT_KEY}`;
+    if (win.localStorage.getItem(key) !== null) return innerPath;
+  } catch {
+    return scenario.startPath;
+  }
+  return scenario.startPath;
 }
 
 /** Render the notice shown instead of a demo that cannot run. */
@@ -116,13 +131,9 @@ function DemoNotice({ kind, id }: { kind: 'not-found' | 'boot-failed'; id?: stri
 
 /** Scenario-related values derived from one parsed demo path. */
 interface ResolvedScenario {
-  /** Registered scenario, or undefined when the id is unknown. */
   scenario?: Scenario;
-  /** Scenario id from the URL, empty outside a scenario. */
   scenarioId: string;
-  /** App path inside the scenario. */
   innerPath: string;
-  /** URL prefix of the scenario. */
   base: string;
 }
 
@@ -141,7 +152,7 @@ function resolveScenario(parsed: DemoPath | null): ResolvedScenario {
 /** Inputs of one scenario boot. */
 interface ScenarioBoot {
   scenario?: Scenario;
-  route: { base: string; pathname: string; search: string };
+  route: { base: string; pathname: string; search: string; redirect?: string };
   win: DemoShellWindow;
   boot: DemoBootFn;
 }
@@ -153,17 +164,10 @@ interface ScenarioBootSetters {
   switcherRef: RefObject<HTMLElement | null>;
 }
 
-/** State the boot hook exposes to the shell. */
-interface ScenarioBootState {
-  booted: BootedDemo | null;
-  failed: boolean;
-  switcherRef: RefObject<HTMLElement | null>;
-}
-
 /** Run the boot sequence of one scenario, returning its cleanup. */
 function runScenarioBoot(args: ScenarioBoot & ScenarioBootSetters): () => void {
   const { scenario, route, boot, win, setBooted, setFailed, switcherRef } = args;
-  const { base, pathname, search } = route;
+  const { base, pathname, search, redirect } = route;
   if (!scenario) return () => undefined;
 
   let cancelled = false;
@@ -172,7 +176,10 @@ function runScenarioBoot(args: ScenarioBoot & ScenarioBootSetters): () => void {
   const restart = isRestart(search);
   setBooted(null);
   setFailed(false);
-  if (restart) clearRestart(win, pathname, search);
+  const cleaned = stripRestart(search);
+  if (redirect !== undefined || cleaned !== search) {
+    win.history.replaceState(null, '', `${redirect ?? pathname}${cleaned}`);
+  }
 
   void boot(scenario.id, win, { restart }).then(
     (result) => {
@@ -188,10 +195,7 @@ function runScenarioBoot(args: ScenarioBoot & ScenarioBootSetters): () => void {
       );
       setBooted(result);
     },
-    (error: unknown) => {
-      console.error('demo boot failed:', error);
-      if (!cancelled) setFailed(true);
-    },
+    (error: unknown) => { console.error('demo boot failed:', error); if (!cancelled) setFailed(true); },
   );
 
   return () => {
@@ -202,8 +206,12 @@ function runScenarioBoot(args: ScenarioBoot & ScenarioBootSetters): () => void {
 }
 
 /** Boot the scenario and install demo navigation while it is active. */
-function useScenarioBoot(args: ScenarioBoot): ScenarioBootState {
-  const { base, pathname, search } = args.route;
+function useScenarioBoot(args: ScenarioBoot): {
+  booted: BootedDemo | null;
+  failed: boolean;
+  switcherRef: RefObject<HTMLElement | null>;
+} {
+  const { base, pathname, search, redirect } = args.route;
   const { boot, scenario, win } = args;
   const [booted, setBooted] = useState<BootedDemo | null>(null);
   const [failed, setFailed] = useState(false);
@@ -212,7 +220,7 @@ function useScenarioBoot(args: ScenarioBoot): ScenarioBootState {
   // Deps stay scalar: `route` is a fresh object on every render.
   useEffect(
     () => runScenarioBoot({ ...args, setBooted, setFailed, switcherRef }),
-    [base, boot, pathname, scenario, search, win],
+    [base, boot, pathname, redirect, scenario, search, win],
   );
 
   return { booted, failed, switcherRef };
@@ -246,23 +254,23 @@ export function DemoShell({
   boot = bootDemo,
   win,
 }: DemoShellProps): ReactNode {
-  const shell = win ?? currentWindow();
+  const shell = win ?? (window as unknown as DemoShellWindow);
   const currentPath = pathname ?? shell.location.pathname;
   const currentSearch = search ?? shell.location.search ?? '';
   const parsed = parseDemoPath(currentPath);
   const resolved = resolveScenario(parsed);
+  const innerPath = effectiveInnerPath(shell, resolved.scenarioId, resolved.scenario, resolved.innerPath);
+  const redirect = innerPath === resolved.innerPath ? undefined : `${resolved.base}${innerPath}`;
   const { booted, failed, switcherRef } = useScenarioBoot({
     scenario: resolved.scenario,
-    route: { base: resolved.base, pathname: currentPath, search: currentSearch },
+    route: { base: resolved.base, pathname: currentPath, search: currentSearch, redirect },
     win: shell,
     boot,
   });
   const { tourOpen, setTourOpen } = useTour(booted, resolved.scenario);
 
   if (parsed === null || parsed.kind === 'index') return null;
-  if (!resolved.scenario) {
-    return <DemoNotice kind="not-found" id={resolved.scenarioId} />;
-  }
+  if (!resolved.scenario) return <DemoNotice kind="not-found" id={resolved.scenarioId} />;
   if (failed) return <DemoNotice kind="boot-failed" />;
   if (!booted) return <RouteLoading />;
 
@@ -270,10 +278,7 @@ export function DemoShell({
   const siblings = SCENARIOS.filter(
     (candidate) => candidate.group === scenario.group && candidate.id !== scenario.id,
   );
-  const closeTour = (): void => {
-    markTourSeen();
-    setTourOpen(false);
-  };
+  const closeTour = (): void => { markTourSeen(); setTourOpen(false); };
 
   return (
     <>
@@ -283,7 +288,7 @@ export function DemoShell({
         personaRef={switcherRef}
         onShowGuide={() => setTourOpen(true)}
       />
-      <RouteSwitch pathname={resolved.innerPath} />
+      <RouteSwitch pathname={innerPath} />
       {tourOpen ? <DemoTour steps={scenario.steps} onClose={closeTour} /> : null}
     </>
   );

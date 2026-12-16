@@ -49,12 +49,13 @@ interface TestBoot {
 
 /**
  * Build a boot function over a memory gitstub and seed the scenario.
+ * @param scenarioId - Scenario to seed into the gitstub.
  * @returns The injected boot function and its gitstub.
  */
-function makeBoot(): TestBoot {
+function makeBoot(scenarioId = SCENARIO_ID): TestBoot {
   const gitstub = createGitstub({ fs: new MemoryFS() });
-  const scenario = getScenario(SCENARIO_ID);
-  if (!scenario) throw new Error('missing reader-public scenario');
+  const scenario = getScenario(scenarioId);
+  if (!scenario) throw new Error(`missing ${scenarioId} scenario`);
   const seeded = seedScenario(gitstub, scenario);
 
   const boot: DemoBootFn = async () => {
@@ -65,19 +66,28 @@ function makeBoot(): TestBoot {
 }
 
 /**
- * Render the shell for one inner path of the shared scenario.
+ * Render the shell for one inner path of a scenario.
  * @param boot - Boot implementation handed to the shell.
  * @param inner - App path inside the scenario.
+ * @param scenarioId - Scenario id the URL names.
+ * @param search - Query string of the demo URL.
  * @returns The testing-library render result.
  */
-function renderShell(boot: DemoBootFn, inner = '') {
+function renderShell(
+  boot: DemoBootFn,
+  inner = '',
+  scenarioId = SCENARIO_ID,
+  search = '',
+) {
   return render(
-    <DemoShell pathname={`/@demo/${SCENARIO_ID}${inner}`} search="" boot={boot} />,
+    <DemoShell pathname={`/@demo/${scenarioId}${inner}`} search={search} boot={boot} />,
   );
 }
 
 afterEach(() => {
   vi.restoreAllMocks();
+  window.history.replaceState(null, '', '/');
+  window.localStorage.clear();
 });
 
 describe('DemoShell routing', () => {
@@ -93,10 +103,56 @@ describe('DemoShell routing', () => {
 
   it('renders the editor for any other inner path after boot', async () => {
     const { boot } = makeBoot();
-    renderShell(boot);
+    renderShell(boot, '/editor-only');
 
     expect(await screen.findByTestId('app')).toBeInTheDocument();
     expect(screen.queryByTestId('reader-page')).toBeNull();
+  });
+});
+
+describe('DemoShell startPath redirect', () => {
+  it('replaces the history entry with the scenario startPath for a bare URL', async () => {
+    const { boot } = makeBoot('contributor-submit');
+    const spyBoot = vi.fn<DemoBootFn>(boot);
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
+
+    renderShell(spyBoot, '', 'contributor-submit', '?manuscript=paper');
+
+    const page = await screen.findByTestId('reader-page');
+    expect(page).toHaveAttribute('data-owner', 'demo-lab');
+    expect(page).toHaveAttribute('data-repo', 'paper');
+    expect(window.location.pathname).toBe('/@demo/contributor-submit/demo-lab/paper');
+    expect(window.location.search).toBe('?manuscript=paper');
+    expect(replace).toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(spyBoot).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders an explicit inner path without replacing history', async () => {
+    const { boot } = makeBoot('contributor-submit');
+    const replace = vi.spyOn(window.history, 'replaceState');
+
+    renderShell(boot, '/demo-lab/paper', 'contributor-submit');
+
+    const page = await screen.findByTestId('reader-page');
+    expect(page).toHaveAttribute('data-repo', 'paper');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('keeps the editor at the bare URL when the namespace holds an active project', async () => {
+    const { boot } = makeBoot('contributor-submit');
+    window.localStorage.setItem(
+      'od-demo-contributor-submit-opendraft:active-project',
+      'suggestion-project',
+    );
+    const replace = vi.spyOn(window.history, 'replaceState');
+
+    renderShell(boot, '', 'contributor-submit');
+
+    expect(await screen.findByTestId('app')).toBeInTheDocument();
+    expect(screen.queryByTestId('reader-page')).toBeNull();
+    expect(replace).not.toHaveBeenCalled();
   });
 });
 
