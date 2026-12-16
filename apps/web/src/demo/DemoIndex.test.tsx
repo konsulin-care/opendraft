@@ -109,7 +109,7 @@ describe('DemoIndex actions', () => {
       const entry = within(findEntry(scenario.title));
       expect(entry.getByRole('link', { name: /^start$/i })).toHaveAttribute(
         'href',
-        `/@demo/${scenario.id}/`,
+        `/@demo/${scenario.id}${scenario.startPath}`,
       );
       expect(entry.queryByRole('link', { name: /restart/i })).toBeNull();
     }
@@ -124,11 +124,11 @@ describe('DemoIndex actions', () => {
     });
     expect(stored.getByRole('link', { name: /resume/i })).toHaveAttribute(
       'href',
-      '/@demo/reader-public/',
+      '/@demo/reader-public/demo-lab/paper',
     );
     expect(stored.getByRole('link', { name: /restart/i })).toHaveAttribute(
       'href',
-      '/@demo/reader-public/?restart=1',
+      '/@demo/reader-public/demo-lab/paper?restart=1',
     );
     expect(stored.queryByRole('link', { name: /^start$/i })).toBeNull();
 

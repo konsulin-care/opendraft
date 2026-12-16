@@ -78,7 +78,7 @@ describe('DemoBanner links', () => {
     for (const sibling of siblings) {
       expect(within(banner).getByRole('link', { name: sibling.title })).toHaveAttribute(
         'href',
-        `/@demo/${sibling.id}/`,
+        `/@demo/${sibling.id}${sibling.startPath}`,
       );
     }
     expect(within(banner).getByText('Maintainer')).toBeInTheDocument();

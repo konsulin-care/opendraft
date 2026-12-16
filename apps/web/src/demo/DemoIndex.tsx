@@ -92,7 +92,7 @@ interface ScenarioActionsProps {
  * @returns The action links for the entry.
  */
 function ScenarioActions({ scenario, stored }: ScenarioActionsProps) {
-  const base = `/@demo/${scenario.id}/`;
+  const base = `/@demo/${scenario.id}${scenario.startPath}`;
   if (!stored) {
     return (
       <a className="demo-action" href={base}>

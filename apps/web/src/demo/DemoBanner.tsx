@@ -55,7 +55,7 @@ function SiblingLinks({ siblings }: SiblingLinksProps) {
       <ul className="demo-banner-sibling-list">
         {siblings.map((sibling) => (
           <li key={sibling.id}>
-            <a className="demo-banner-sibling" href={`/@demo/${sibling.id}/`}>
+            <a className="demo-banner-sibling" href={`/@demo/${sibling.id}${sibling.startPath}`}>
               {sibling.title}
             </a>
           </li>
