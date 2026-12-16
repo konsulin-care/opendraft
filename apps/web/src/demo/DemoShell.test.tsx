@@ -8,8 +8,8 @@
  * scenario, states that nothing is saved and locks the persona to the
  * scenario's player with the goal and friction badge.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryFS } from '@opendraft/git';
 import { createGitstub } from '../gitstub';
@@ -18,6 +18,7 @@ import type { DemoBootFn } from './DemoShell';
 import { getScenario } from './scenarios';
 import { FRICTION_LABELS } from './scenarios/types';
 import { seedScenario } from './scenarios/seed-scenario';
+import { TOUR_SEEN_KEY } from './tour-state';
 
 vi.mock('../App.js', () => ({
   default: () => <div data-testid="app" />,
@@ -29,7 +30,9 @@ vi.mock('../reader/ReaderPage.js', () => ({
       data-testid="reader-page"
       data-owner={props.route.owner}
       data-repo={props.route.repo}
-    />
+    >
+      <div data-testid="reader-shell" />
+    </div>
   ),
 }));
 
@@ -158,5 +161,51 @@ describe('DemoBanner', () => {
     expect(within(banner).getByText('Outsider')).toBeInTheDocument();
     expect(within(banner).queryByRole('combobox')).toBeNull();
     expect(await screen.findByTestId('reader-page')).toBeInTheDocument();
+  });
+});
+
+describe('Demo tour', () => {
+  const firstNote = getScenario(SCENARIO_ID)?.steps[0]?.note as string;
+
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => window.localStorage.clear());
+
+  it('auto-opens on the first visit showing the first step note', async () => {
+    const { boot } = makeBoot();
+    renderShell(boot, '/demo-lab/paper');
+
+    const tour = await screen.findByTestId('demo-tour');
+    expect(tour).toHaveTextContent(firstNote);
+    expect(within(tour).getByTestId('demo-tour-card')).toHaveTextContent('1 of');
+  });
+
+  it('closes on Skip, marks the tour seen and does not auto-open on remount', async () => {
+    const { boot } = makeBoot();
+    const { unmount } = renderShell(boot, '/demo-lab/paper');
+    await screen.findByTestId('demo-tour');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.queryByTestId('demo-tour')).toBeNull();
+    expect(window.localStorage.getItem(TOUR_SEEN_KEY)).toBe('1');
+
+    unmount();
+    renderShell(boot, '/demo-lab/paper');
+    await screen.findByTestId('reader-page');
+    expect(screen.queryByTestId('demo-tour')).toBeNull();
+  });
+
+  it('reopens the tour at step 1 from the Guide button', async () => {
+    window.localStorage.setItem(TOUR_SEEN_KEY, '1');
+    const { boot } = makeBoot();
+    renderShell(boot, '/demo-lab/paper');
+    await screen.findByTestId('reader-page');
+    expect(screen.queryByTestId('demo-tour')).toBeNull();
+
+    const banner = screen.getByTestId('demo-banner');
+    fireEvent.click(within(banner).getByRole('button', { name: /guide/i }));
+
+    const tour = await screen.findByTestId('demo-tour');
+    expect(tour).toHaveTextContent(firstNote);
+    expect(within(tour).getByTestId('demo-tour-card')).toHaveTextContent('1 of');
   });
 });

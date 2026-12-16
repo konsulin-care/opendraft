@@ -1,11 +1,10 @@
 /**
  * Shell for one in-browser demo scenario (`/@demo/<scenarioId>/<inner path>`).
  *
- * Boot happens before any app module loads: resolve the scenario, optionally
- * restart it (`?restart=1`, then the flag is stripped from the URL), run
- * {@link bootDemo} to install the storage namespace, gitstub and fetch
- * interceptor, then install the navigation adapter so history and anchors stay
- * under the scenario prefix. Only then does the demo bar and route switch render.
+ * Boot happens before any app module loads: run {@link bootDemo} to install the
+ * storage namespace, gitstub and fetch interceptor, install the navigation
+ * adapter under the scenario prefix, then render the demo bar, the inner route
+ * and, on the first visit of a scenario, the spotlight tour.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -19,6 +18,8 @@ import { installDemoNavigation } from './navigation';
 import { getScenario, SCENARIOS } from './scenarios';
 import type { Scenario } from './scenarios/types';
 import { DemoBanner } from './DemoBanner';
+import { DemoTour } from './DemoTour';
+import { isTourSeen, markTourSeen } from './tour-state';
 import { RouteLoading, RouteSwitch } from '../route-switch';
 
 /** History method signature the demo window has to expose. */
@@ -90,24 +91,14 @@ export function stripRestart(search: string): string {
   return next === '' ? '' : `?${next}`;
 }
 
-/**
- * Rewrite the current history entry without the restart flag.
- * @param win - Demo window whose URL is cleaned.
- * @param pathname - Current pathname.
- * @param search - Current query string.
- */
+/** Rewrite the current history entry without the restart flag. */
 function clearRestart(win: DemoShellWindow, pathname: string, search: string): void {
   const cleaned = stripRestart(search);
   if (cleaned === search) return;
   win.history.replaceState(null, '', `${pathname}${cleaned}`);
 }
 
-/**
- * Render the notice shown instead of a demo that cannot run: an unknown id, or
- * a registered scenario whose boot rejected. The error stays in the console.
- * @param props - Variant and, for an unknown id, the id from the URL.
- * @returns The notice page.
- */
+/** Render the notice shown instead of a demo that cannot run. */
 function DemoNotice({ kind, id }: { kind: 'not-found' | 'boot-failed'; id?: string }) {
   const bootFailed = kind === 'boot-failed';
   const heading = bootFailed ? 'The demo could not start' : 'Scenario not found';
@@ -149,41 +140,27 @@ function resolveScenario(parsed: DemoPath | null): ResolvedScenario {
 
 /** Inputs of one scenario boot. */
 interface ScenarioBoot {
-  /** Scenario to boot, or undefined for unknown ids. */
   scenario?: Scenario;
-  /** Scenario URL base, current pathname and current query string. */
   route: { base: string; pathname: string; search: string };
-  /** Demo window the scenario runs in. */
   win: DemoShellWindow;
-  /** Boot implementation. */
   boot: DemoBootFn;
 }
 
 /** State setters and persona ref owned by the hook that runs the boot. */
 interface ScenarioBootSetters {
-  /** Setter for the booted demo. */
   setBooted: (demo: BootedDemo | null) => void;
-  /** Setter for the failure flag. */
   setFailed: (failed: boolean) => void;
-  /** Ref to the persona indicator opened by auth links. */
   switcherRef: RefObject<HTMLElement | null>;
 }
 
 /** State the boot hook exposes to the shell. */
 interface ScenarioBootState {
-  /** Booted demo, null while booting. */
   booted: BootedDemo | null;
-  /** True when the boot rejected. */
   failed: boolean;
-  /** Ref to the persona indicator opened by auth links. */
   switcherRef: RefObject<HTMLElement | null>;
 }
 
-/**
- * Run the boot sequence of one scenario.
- * @param boot - Scenario, route, window, boot implementation and setters.
- * @returns Cleanup that cancels the boot and uninstalls navigation.
- */
+/** Run the boot sequence of one scenario, returning its cleanup. */
 function runScenarioBoot(args: ScenarioBoot & ScenarioBootSetters): () => void {
   const { scenario, route, boot, win, setBooted, setFailed, switcherRef } = args;
   const { base, pathname, search } = route;
@@ -224,11 +201,7 @@ function runScenarioBoot(args: ScenarioBoot & ScenarioBootSetters): () => void {
   };
 }
 
-/**
- * Boot the scenario and install demo navigation while it is active.
- * @param args - Scenario, route, window, boot implementation and setters.
- * @returns The booted demo, failure flag and persona switcher ref.
- */
+/** Boot the scenario and install demo navigation while it is active. */
 function useScenarioBoot(args: ScenarioBoot): ScenarioBootState {
   const { base, pathname, search } = args.route;
   const { boot, scenario, win } = args;
@@ -243,6 +216,21 @@ function useScenarioBoot(args: ScenarioBoot): ScenarioBootState {
   );
 
   return { booted, failed, switcherRef };
+}
+
+/** Track the tour overlay and auto-open it once per scenario. */
+function useTour(
+  booted: BootedDemo | null,
+  scenario: Scenario | undefined,
+): { tourOpen: boolean; setTourOpen: (open: boolean) => void } {
+  const [tourOpen, setTourOpen] = useState(false);
+
+  useEffect(() => {
+    if (!booted || !scenario) return;
+    if (!isTourSeen()) setTourOpen(true);
+  }, [booted, scenario]);
+
+  return { tourOpen, setTourOpen };
 }
 
 /**
@@ -269,6 +257,7 @@ export function DemoShell({
     win: shell,
     boot,
   });
+  const { tourOpen, setTourOpen } = useTour(booted, resolved.scenario);
 
   if (parsed === null || parsed.kind === 'index') return null;
   if (!resolved.scenario) {
@@ -277,19 +266,25 @@ export function DemoShell({
   if (failed) return <DemoNotice kind="boot-failed" />;
   if (!booted) return <RouteLoading />;
 
+  const scenario = resolved.scenario;
   const siblings = SCENARIOS.filter(
-    (candidate) =>
-      candidate.group === resolved.scenario?.group &&
-      candidate.id !== resolved.scenario?.id,
+    (candidate) => candidate.group === scenario.group && candidate.id !== scenario.id,
   );
+  const closeTour = (): void => {
+    markTourSeen();
+    setTourOpen(false);
+  };
+
   return (
     <>
       <DemoBanner
-        scenario={resolved.scenario}
+        scenario={scenario}
         siblings={siblings}
         personaRef={switcherRef}
+        onShowGuide={() => setTourOpen(true)}
       />
       <RouteSwitch pathname={resolved.innerPath} />
+      {tourOpen ? <DemoTour steps={scenario.steps} onClose={closeTour} /> : null}
     </>
   );
 }
