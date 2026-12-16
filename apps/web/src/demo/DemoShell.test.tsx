@@ -5,18 +5,18 @@
  * The shell resolves a scenario, boots it, then renders the demo bar plus the
  * shared route switch for the inner app path: repository paths reach the
  * reader, every other inner path reaches the editor. The bar always names the
- * scenario and the nothing-is-saved rule, and switching persona changes what
- * the fake `/@api/auth/session` answers.
+ * scenario, states that nothing is saved and locks the persona to the
+ * scenario's player with the goal and friction badge.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryFS } from '@opendraft/git';
 import { createGitstub } from '../gitstub';
-import { installFetchInterceptor } from '../gitstub/interceptor';
 import { DemoShell } from './DemoShell';
 import type { DemoBootFn } from './DemoShell';
 import { getScenario } from './scenarios';
+import { FRICTION_LABELS } from './scenarios/types';
 import { seedScenario } from './scenarios/seed-scenario';
 
 vi.mock('../App.js', () => ({
@@ -45,8 +45,7 @@ interface TestBoot {
 }
 
 /**
- * Build a boot function over a memory gitstub, seed the scenario and install
- * the fetch interceptor so `/@api` requests reach the fake upstream.
+ * Build a boot function over a memory gitstub and seed the scenario.
  * @returns The injected boot function and its gitstub.
  */
 function makeBoot(): TestBoot {
@@ -54,11 +53,10 @@ function makeBoot(): TestBoot {
   const scenario = getScenario(SCENARIO_ID);
   if (!scenario) throw new Error('missing reader-public scenario');
   const seeded = seedScenario(gitstub, scenario);
-  const uninstall = installFetchInterceptor(window, gitstub);
 
   const boot: DemoBootFn = async () => {
     await seeded;
-    return { gitstub, uninstall };
+    return { gitstub, uninstall: () => undefined };
   };
   return { boot, gitstub };
 }
@@ -71,24 +69,8 @@ function makeBoot(): TestBoot {
  */
 function renderShell(boot: DemoBootFn, inner = '') {
   return render(
-    <DemoShell
-      pathname={`/@demo/${SCENARIO_ID}${inner}`}
-      search=""
-      boot={boot}
-      reload={() => undefined}
-    />,
+    <DemoShell pathname={`/@demo/${SCENARIO_ID}${inner}`} search="" boot={boot} />,
   );
-}
-
-/**
- * Read the login the fake `/@api/auth/session` currently answers with.
- * @returns The session login.
- */
-async function authSessionLogin(): Promise<string> {
-  const response = await fetch(new URL('/@api/auth/session', window.location.href));
-  expect(response.status).toBe(200);
-  const session = (await response.json()) as { login: string };
-  return session.login;
 }
 
 afterEach(() => {
@@ -98,14 +80,7 @@ afterEach(() => {
 describe('DemoShell routing', () => {
   it('renders the reader for an inner repository path after boot', async () => {
     const { boot } = makeBoot();
-    render(
-      <DemoShell
-        pathname={`/@demo/${SCENARIO_ID}/demo-lab/paper`}
-        search=""
-        boot={boot}
-        reload={() => undefined}
-      />,
-    );
+    renderShell(boot, '/demo-lab/paper');
 
     const page = await screen.findByTestId('reader-page');
     expect(page).toHaveAttribute('data-owner', 'demo-lab');
@@ -115,14 +90,7 @@ describe('DemoShell routing', () => {
 
   it('renders the editor for any other inner path after boot', async () => {
     const { boot } = makeBoot();
-    render(
-      <DemoShell
-        pathname={`/@demo/${SCENARIO_ID}/`}
-        search=""
-        boot={boot}
-        reload={() => undefined}
-      />,
-    );
+    renderShell(boot);
 
     expect(await screen.findByTestId('app')).toBeInTheDocument();
     expect(screen.queryByTestId('reader-page')).toBeNull();
@@ -149,14 +117,7 @@ describe('DemoShell boot failures', () => {
   it('renders the not-found notice for an id missing from the registry', () => {
     const boot = vi.fn<DemoBootFn>();
 
-    render(
-      <DemoShell
-        pathname="/@demo/nope/"
-        search=""
-        boot={boot}
-        reload={() => undefined}
-      />,
-    );
+    render(<DemoShell pathname="/@demo/nope/" search="" boot={boot} />);
 
     expect(screen.getByRole('heading', { name: 'Scenario not found' })).toBeInTheDocument();
     expect(screen.getByText(/“nope” does not exist/)).toBeInTheDocument();
@@ -170,14 +131,7 @@ describe('DemoBanner', () => {
     const scenario = getScenario(SCENARIO_ID);
     if (!scenario) throw new Error('missing reader-public scenario');
     const { boot } = makeBoot();
-    render(
-      <DemoShell
-        pathname={`/@demo/${SCENARIO_ID}/demo-lab/paper`}
-        search=""
-        boot={boot}
-        reload={() => undefined}
-      />,
-    );
+    renderShell(boot, '/demo-lab/paper');
 
     const banner = await screen.findByTestId('demo-banner');
     expect(within(banner).getByText(/nothing is saved to GitHub/i)).toBeInTheDocument();
@@ -192,21 +146,17 @@ describe('DemoBanner', () => {
     );
   });
 
-  it('answers /@api/auth/session with the persona chosen in the switcher', async () => {
-    const { boot, gitstub } = makeBoot();
-    renderShell(boot);
+  it('shows the goal, friction badge and locked persona instead of a switcher', async () => {
+    const scenario = getScenario(SCENARIO_ID);
+    if (!scenario) throw new Error('missing reader-public scenario');
+    const { boot } = makeBoot();
+    renderShell(boot, '/demo-lab/paper');
 
-    const select = (await screen.findByLabelText('Persona')) as HTMLSelectElement;
-    await waitFor(() => {
-      expect(select.value).toBe('demo-outsider');
-    });
-
-    fireEvent.change(select, { target: { value: 'demo-contributor' } });
-
-    await waitFor(async () => {
-      expect((await gitstub.state.load()).activePersona).toBe('demo-contributor');
-    });
-
-    expect(await authSessionLogin()).toBe('demo-contributor');
+    const banner = await screen.findByTestId('demo-banner');
+    expect(within(banner).getByText(scenario.goal)).toBeInTheDocument();
+    expect(within(banner).getByText(FRICTION_LABELS[scenario.friction])).toBeInTheDocument();
+    expect(within(banner).getByText('Outsider')).toBeInTheDocument();
+    expect(within(banner).queryByRole('combobox')).toBeNull();
+    expect(await screen.findByTestId('reader-page')).toBeInTheDocument();
   });
 });

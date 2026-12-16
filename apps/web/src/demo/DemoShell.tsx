@@ -10,14 +10,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import type { Gitstub } from '../gitstub';
 import type { BootedDemo, BootDemoOptions, DemoBootWindow } from './boot';
 import { bootDemo } from './boot';
 import { parseDemoPath } from './base-path';
 import type { DemoPath } from './base-path';
 import type { DemoNavigationWindow } from './navigation';
 import { installDemoNavigation } from './navigation';
-import { getScenario } from './scenarios';
+import { getScenario, SCENARIOS } from './scenarios';
 import type { Scenario } from './scenarios/types';
 import { DemoBanner } from './DemoBanner';
 import { RouteLoading, RouteSwitch } from '../route-switch';
@@ -63,8 +62,6 @@ export interface DemoShellProps {
   boot?: DemoBootFn;
   /** Window the scenario runs in; defaults to the global window. */
   win?: DemoShellWindow;
-  /** Reload hook handed to the demo bar; defaults to `location.reload()`. */
-  reload?: () => void;
 }
 
 /** Read the demo window behind the global one. */
@@ -168,8 +165,8 @@ interface ScenarioBootSetters {
   setBooted: (demo: BootedDemo | null) => void;
   /** Setter for the failure flag. */
   setFailed: (failed: boolean) => void;
-  /** Ref to the persona select opened by auth links. */
-  switcherRef: RefObject<HTMLSelectElement | null>;
+  /** Ref to the persona indicator opened by auth links. */
+  switcherRef: RefObject<HTMLElement | null>;
 }
 
 /** State the boot hook exposes to the shell. */
@@ -178,8 +175,8 @@ interface ScenarioBootState {
   booted: BootedDemo | null;
   /** True when the boot rejected. */
   failed: boolean;
-  /** Ref to the persona select opened by auth links. */
-  switcherRef: RefObject<HTMLSelectElement | null>;
+  /** Ref to the persona indicator opened by auth links. */
+  switcherRef: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -237,7 +234,7 @@ function useScenarioBoot(args: ScenarioBoot): ScenarioBootState {
   const { boot, scenario, win } = args;
   const [booted, setBooted] = useState<BootedDemo | null>(null);
   const [failed, setFailed] = useState(false);
-  const switcherRef = useRef<HTMLSelectElement | null>(null);
+  const switcherRef = useRef<HTMLElement | null>(null);
 
   // Deps stay scalar: `route` is a fresh object on every render.
   useEffect(
@@ -260,7 +257,6 @@ export function DemoShell({
   search,
   boot = bootDemo,
   win,
-  reload,
 }: DemoShellProps): ReactNode {
   const shell = win ?? currentWindow();
   const currentPath = pathname ?? shell.location.pathname;
@@ -281,13 +277,17 @@ export function DemoShell({
   if (failed) return <DemoNotice kind="boot-failed" />;
   if (!booted) return <RouteLoading />;
 
+  const siblings = SCENARIOS.filter(
+    (candidate) =>
+      candidate.group === resolved.scenario?.group &&
+      candidate.id !== resolved.scenario?.id,
+  );
   return (
     <>
       <DemoBanner
-        title={resolved.scenario.title}
-        gitstub={booted.gitstub as Pick<Gitstub, 'state'>}
-        reload={reload}
-        switcherRef={switcherRef}
+        scenario={resolved.scenario}
+        siblings={siblings}
+        personaRef={switcherRef}
       />
       <RouteSwitch pathname={resolved.innerPath} />
     </>

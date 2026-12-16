@@ -1,9 +1,5 @@
 /**
- * Styles for the in-browser demo surfaces (`/@demo`).
- *
- * Monochrome only: the demo index, its action links, the sticky demo bar and
- * the two notices reuse the palette declared in `index.css`, so nothing here
- * introduces a new color.
+ * Styles for the in-browser demo surfaces (`/@demo`), monochrome tokens only.
  */
 
 .demo-index {
@@ -28,9 +24,7 @@
   color: var(--color-muted);
 }
 
-.demo-group {
-  margin-top: 36px;
-}
+.demo-group { margin-top: 36px; }
 
 .demo-group-title {
   margin: 0 0 4px;
@@ -112,9 +106,7 @@
   color: var(--color-muted);
 }
 
-.demo-details summary {
-  cursor: pointer;
-}
+.demo-details summary { cursor: pointer; }
 
 .demo-details p {
   margin-top: 6px;
@@ -142,9 +134,7 @@
   transition: background-color 120ms ease-out;
 }
 
-.demo-action:hover {
-  background: var(--color-inverse);
-}
+.demo-action:hover { background: var(--color-inverse); }
 
 .demo-action:focus-visible {
   outline: 2px solid var(--color-outline);
@@ -175,20 +165,79 @@
   white-space: nowrap;
 }
 
+.demo-banner-goal {
+  flex: 1 1 240px;
+  min-width: 0;
+  color: var(--color-secondary);
+}
+
+.demo-banner .demo-friction {
+  color: var(--color-white);
+  border-color: var(--color-muted);
+}
+
 .demo-banner-persona {
   display: inline-flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   gap: 6px;
   color: var(--color-secondary);
 }
 
-.demo-banner-persona select {
-  padding: 2px 6px;
+.demo-banner-persona:focus-visible {
+  outline: 2px solid var(--color-white);
+  outline-offset: 2px;
+}
+
+.demo-banner-persona-label {
+  padding: 1px 8px;
   background: var(--color-black);
   color: var(--color-white);
   border: 1px solid var(--color-muted);
   border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.demo-banner-persona-permission { font-size: 0.75rem; }
+
+.demo-banner-guide,
+.demo-banner-siblings summary {
+  padding: 2px 10px;
+  color: var(--color-white);
+  border: 1px solid var(--color-muted);
+  border-radius: 4px;
   font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.demo-banner-guide { background: var(--color-black); }
+.demo-banner-guide:hover { border-color: var(--color-white); }
+.demo-banner-siblings { position: relative; }
+
+.demo-banner-sibling-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 240px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--color-inverse);
+  border: 1px solid var(--color-muted);
+  border-radius: 6px;
+}
+
+.demo-banner-sibling {
+  display: block;
+  padding: 4px 8px;
+  color: var(--color-white);
+  text-decoration: none;
+  border-radius: 4px;
+}
+
+.demo-banner-sibling:hover {
+  background: var(--color-black);
 }
 
 .demo-banner-restart,
