@@ -104,6 +104,23 @@ export const readerPublic: Scenario = {
   title: 'Reader: published manuscript',
   description:
     'Reads the published demonstration manuscript in demo-lab/paper as an anonymous visitor.',
+  group: 'read',
+  goal: 'Read the published manuscript without signing in.',
+  friction: 'read-only',
+  steps: [
+    {
+      target: 'reader-shell',
+      note: 'The reader opens the manuscript from a public repository, with no session involved.',
+    },
+    {
+      target: 'manuscript-card-title',
+      note: 'Title, authors and abstract all come from the manuscript metadata files.',
+    },
+    {
+      target: 'reader-main',
+      note: 'The body renders the manuscript blocks as published; nothing here edits anything.',
+    },
+  ],
   persona: 'demo-outsider',
   startPath: `/${OWNER}/${REPO}`,
   repos: {
@@ -142,6 +159,19 @@ export const readerCompare: Scenario = {
   title: 'Reader: compare two refs',
   description:
     'Compares the released v1.0 tag with a feature branch that adds a discussion chapter.',
+  group: 'read',
+  goal: 'Compare the released v1.0 tag with the feature branch.',
+  friction: 'read-only',
+  steps: [
+    {
+      target: 'reader-shell',
+      note: 'This route diffs two refs instead of opening one manuscript.',
+    },
+    {
+      target: 'reader-main',
+      note: 'The compare summary lists what the feature branch adds over v1.0.',
+    },
+  ],
   persona: 'demo-outsider',
   startPath: `/${OWNER}/${REPO}/compare/v1.0...feature`,
   repos: {
@@ -179,6 +209,19 @@ export const readerTag: Scenario = {
   id: 'reader-tag',
   title: 'Reader: released tag',
   description: 'Opens the manuscript at the immutable v1.0 tag while main has moved on.',
+  group: 'read',
+  goal: 'Read the manuscript pinned at the immutable v1.0 tag.',
+  friction: 'read-only',
+  steps: [
+    {
+      target: 'reader-shell',
+      note: 'The tree route is pinned at the v1.0 tag rather than the default branch.',
+    },
+    {
+      target: 'manuscript-card-title',
+      note: 'Content matches the tag, so main can keep moving while this stays fixed.',
+    },
+  ],
   persona: 'demo-outsider',
   startPath: `/${OWNER}/${REPO}/tree/v1.0`,
   repos: {

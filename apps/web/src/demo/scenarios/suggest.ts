@@ -1,44 +1,23 @@
 /**
  * Suggestion scenarios: contributing a change, forking as an outsider, revising
  * after a request for changes and resolving a conflict with the default branch.
- *
- * All four run against the same `demo-lab/paper` repository. Each scenario is
- * pre-arranged so the suggestion flow can be demonstrated without hand-editing
- * files, opening pull requests or forcing conflicts.
+ * All four run against `demo-lab/paper` and are pre-arranged.
  */
 
 import type { CommitSpec, RepoSpec } from '@opendraft/git';
 import type { GitstubPull } from '../../gitstub/state';
 import type { Scenario } from './types';
 
-/** Owner of every scenario repository. */
 const OWNER = 'demo-lab';
-
-/** Repository name of the suggestion scenarios. */
 const REPO = 'paper';
-
-/** Repository key used by every scenario in this module. */
 const REPO_KEY = `${OWNER}/${REPO}`;
-
-/** Author identity of the seeded manuscript commits. */
 const AUTHOR = { name: 'Demo Author', email: 'demo@example.com' };
-
-/** Deterministic base commit timestamp (2023-11-14T22:13:20Z). */
 const BASE_TIMESTAMP = 1_700_000_000;
-
-/** Deterministic follow-up timestamp, about 17 minutes later. */
 const EDIT_TIMESTAMP = 1_700_001_000;
-
-/** Timestamp of the pre-arranged pull requests. */
 const PULL_CREATED_AT = '2023-11-14T22:20:00Z';
-
-/** Branch the update-conflict suggestion lives on. */
 const SUGGESTION_BRANCH = 'suggestion';
-
-/** Path of the manuscript block edited on both sides of the conflict. */
 const BLOCK_PATH = 'manuscripts/paper/blocks/001-introduction.qmd';
 
-/** `opendraft.yml` declaring the single demo manuscript. */
 const CONFIG = `protocol:
   name: opendraft
   version: 1.0.0
@@ -47,7 +26,6 @@ manuscripts:
     path: manuscripts/paper
 `;
 
-/** Container file of the demo manuscript. */
 const ARTICLE = `---
 metadata-files:
 - _author.yml
@@ -60,24 +38,20 @@ bibliography: ../references.bib
 :::
 `;
 
-/** Frontmatter of the demo manuscript. */
 const FRONTMATTER = `title: "Coastal Resilience Under Rising Seas"
 date: 2024-01-15
 license: "CC BY 4.0"
 `;
 
-/** Authors of the demo manuscript. */
 const AUTHORS = `authors:
   - name:
       given: Ada
       family: Lovelace
 `;
 
-/** Abstract of the demo manuscript. */
 const ABSTRACT =
   'abstract: "A demonstration manuscript about coastal resilience and sea-level rise."\n';
 
-/** Shared bibliography of the demo manuscript. */
 const REFERENCES = `@article{doe2024,
   title = {Example Article},
   author = {Doe, Jane},
@@ -86,15 +60,12 @@ const REFERENCES = `@article{doe2024,
 }
 `;
 
-/** Introduction block shared by every seeded branch before any edit. */
 const BASE_INTRODUCTION =
   '# Introduction\n\nCoastal communities face rising seas and need evidence-based adaptation.\n';
 
-/** Introduction after the default branch rewrote the paragraph. */
 const DEFAULT_INTRODUCTION =
   '# Introduction\n\nDefault branch: adaptation planning must start with regional risk assessments.\n';
 
-/** Introduction after the suggestion branch rewrote the same paragraph. */
 const SUGGESTION_INTRODUCTION =
   '# Introduction\n\nSuggestion: adaptation planning must centre affected households first.\n';
 
@@ -168,8 +139,7 @@ function contributorSubmitRepo(): RepoSpec {
         author: { name: 'Demo Contributor', email: 'demo-contributor@example.com' },
         timestamp: EDIT_TIMESTAMP,
         files: {
-          [BLOCK_PATH]:
-            '# Introduction\n\nCoastal communities face rising seas; adaptation evidence is strongest locally.\n',
+          [BLOCK_PATH]: '# Introduction\n\nCoastal communities face rising seas; adaptation evidence is strongest locally.\n',
         },
       },
     ],
@@ -182,16 +152,25 @@ export const contributorSubmit: Scenario = {
   title: 'Contributor: submit a change',
   description:
     'A contributor with write access submits a draft change to demo-lab/paper as a pull request.',
+  group: 'suggest',
+  goal: 'Submit a draft change as a pull request as a contributor with write access.',
+  friction: 'happy',
+  steps: [
+    { target: 'reader-shell', note: 'You act as the contributor, who has write access to demo-lab/paper.' },
+    {
+      target: 'manuscript-view',
+      note: 'Edit the introduction and suggest the change.',
+      expect: 'The suggestion opens a pull request against main without forking first.',
+    },
+    { target: 'review-sidebar', note: 'The open suggestion stays listed here while you keep editing.' },
+  ],
   persona: 'demo-contributor',
   startPath: `/${OWNER}/${REPO}`,
   repos: { [REPO_KEY]: contributorSubmitRepo() },
   pulls: [
-    suggestionPull(
-      1,
-      'opendraft/demo-contributor/20231114-222000',
-      'Clarify the adaptation evidence',
-      { author: 'demo-contributor' },
-    ),
+    suggestionPull(1, 'opendraft/demo-contributor/20231114-222000', 'Clarify the adaptation evidence', {
+      author: 'demo-contributor',
+    }),
   ],
 };
 
@@ -201,14 +180,20 @@ export const outsiderFork: Scenario = {
   title: 'Outsider: fork before suggesting',
   description:
     'A visitor without write access reads demo-lab/paper and must fork it before editing.',
+  group: 'suggest',
+  goal: 'Fork demo-lab/paper before suggesting an edit as a read-only visitor.',
+  friction: 'happy',
+  steps: [
+    { target: 'reader-shell', note: 'You act as an outsider with no write access to demo-lab/paper.' },
+    {
+      target: 'manuscript-view',
+      note: 'Try to edit a block.',
+      expect: 'OpenDraft forks the repository into your own namespace before the edit lands.',
+    },
+  ],
   persona: 'demo-outsider',
   startPath: `/${OWNER}/${REPO}`,
-  repos: {
-    [REPO_KEY]: {
-      defaultBranch: 'main',
-      commits: [baseCommit()],
-    },
-  },
+  repos: { [REPO_KEY]: { defaultBranch: 'main', commits: [baseCommit()] } },
 };
 
 /** Revision scenario: the open pull request requests changes. */
@@ -217,6 +202,17 @@ export const revisionNeeded: Scenario = {
   title: 'Contributor: revision needed',
   description:
     'The contributor reopens their open pull request after a maintainer requested changes.',
+  group: 'suggest',
+  goal: 'Reopen your pull request after a maintainer requested changes.',
+  friction: 'conflict',
+  steps: [
+    { target: 'review-sidebar', note: 'The open pull request carries a changes-requested review.' },
+    {
+      target: 'manuscript-view',
+      note: 'Revise the block the maintainer commented on, then update the suggestion.',
+      expect: 'Updating replaces the open pull request instead of opening a second one.',
+    },
+  ],
   persona: 'demo-contributor',
   startPath: `/${OWNER}/${REPO}`,
   repos: {
@@ -240,12 +236,10 @@ export const revisionNeeded: Scenario = {
     },
   },
   pulls: [
-    suggestionPull(
-      2,
-      'opendraft/demo-contributor/20231114-222000',
-      'Add a first discussion of adaptation',
-      { author: 'demo-contributor', reviewState: 'changes_requested' },
-    ),
+    suggestionPull(2, 'opendraft/demo-contributor/20231114-222000', 'Add a first discussion of adaptation', {
+      author: 'demo-contributor',
+      reviewState: 'changes_requested',
+    }),
   ],
 };
 
@@ -255,6 +249,17 @@ export const updateConflict: Scenario = {
   title: 'Contributor: update conflict',
   description:
     'The default branch and the suggestion branch both rewrite the introduction after a common base, so updating the suggestion reports a conflict.',
+  group: 'suggest',
+  goal: 'Update your suggestion when main rewrote the same block.',
+  friction: 'conflict',
+  steps: [
+    { target: 'freshness-banner', note: 'The default branch moved while your suggestion was open.' },
+    {
+      target: 'conflict-file-view',
+      note: 'Update the suggestion to bring it up to date.',
+      expect: 'The introduction reports a conflict and keeps both sides for resolving.',
+    },
+  ],
   persona: 'demo-contributor',
   startPath: `/${OWNER}/${REPO}`,
   repos: {
@@ -283,11 +288,7 @@ export const updateConflict: Scenario = {
       tags: { base: 'base' },
     },
   },
-  pulls: [
-    suggestionPull(3, SUGGESTION_BRANCH, 'Rewrite the introduction', {
-      author: 'demo-contributor',
-    }),
-  ],
+  pulls: [suggestionPull(3, SUGGESTION_BRANCH, 'Rewrite the introduction', { author: 'demo-contributor' })],
 };
 
 /** Every suggestion scenario, in list order. */

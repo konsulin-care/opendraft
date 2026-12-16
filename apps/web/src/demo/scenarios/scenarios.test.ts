@@ -4,6 +4,9 @@
  */
 
 import { webcrypto } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { mergeTree } from '@opendraft/manuscript';
 import { MemoryFS } from '@opendraft/git';
@@ -13,7 +16,9 @@ import { loadPublicSnapshot } from '../../reader/github-public';
 import { createGitstub } from '../../gitstub';
 import { getScenario, SCENARIOS } from './index';
 import { READER_SCENARIOS } from './reader';
+import { REVIEW_SCENARIOS } from './review';
 import { seedScenario } from './seed-scenario';
+import { SUGGEST_SCENARIOS } from './suggest';
 import type { Scenario } from './types';
 
 if (!globalThis.crypto?.subtle) {
@@ -31,17 +36,27 @@ const SUGGEST_PERSONAS: Record<string, string> = {
   'update-conflict': 'demo-contributor',
 };
 /** Review scenario ids the registry has to list. */
-const REVIEW_IDS = [
-  'maintainer-round',
-  'approve-merge',
-  'merge-head-moved',
-  'merge-not-mergeable',
-  'version-tag',
-];
-/** Owner of every scenario repository. */
+const REVIEW_IDS = ['maintainer-round', 'approve-merge', 'merge-head-moved', 'merge-not-mergeable', 'version-tag'];
+
+/** Friction values a scenario may declare. */
+const FRICTIONS = ['happy', 'conflict', 'stale', 'read-only'];
+
 const OWNER = 'demo-lab';
-/** Repository used by the scenarios. */
 const REPO = 'paper';
+
+/** Collect every data-testid string declared in the app's .tsx sources. */
+function sourceTestIds(): Set<string> {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+  const ids = new Set<string>();
+  for (const entry of readdirSync(root, { recursive: true })) {
+    const path = String(entry);
+    if (!path.endsWith('.tsx')) continue;
+    for (const match of readFileSync(join(root, path), 'utf8').matchAll(/data-testid="([^"]+)"/g)) {
+      ids.add(match[1]);
+    }
+  }
+  return ids;
+}
 
 /** Create a fresh gitstub over a memory filesystem. */
 function makeGitstub(): ReturnType<typeof createGitstub> {
@@ -69,12 +84,7 @@ async function expectManuscriptRepo(
   expect(await gitstub.repos.has(owner, repo)).toBe(true);
   const branches = await gitstub.repos.listBranches(owner, repo);
   expect(branches.map((branch) => branch.name)).toContain(defaultBranch);
-
-  const files = await readRefFiles(
-    gitstub,
-    repository,
-    scenario.repos[repository].defaultBranch,
-  );
+  const files = await readRefFiles(gitstub, repository, scenario.repos[repository].defaultBranch);
   expect(files.get('opendraft.yml')).toContain('manuscripts/paper');
   expect(files.has('manuscripts/paper/article.qmd')).toBe(true);
   expect(files.has('manuscripts/paper/_frontmatter.yml')).toBe(true);
@@ -91,19 +101,15 @@ async function readRefFiles(
   const snapshot = await loadPublicSnapshot(owner, repo, ref, gitstubFetch(gitstub));
   const files = new Map(snapshot.files);
   for (const entry of snapshot.tree ?? []) {
-    if (files.has(entry.path) || !snapshot.fetchBlob) continue;
-    files.set(entry.path, await snapshot.fetchBlob(entry.path, entry.sha));
+    if (!files.has(entry.path) && snapshot.fetchBlob) {
+      files.set(entry.path, await snapshot.fetchBlob(entry.path, entry.sha));
+    }
   }
   return files;
 }
 
-/** Collect every conflict segment of a merge result. */
-function collectConflicts(
-  merged: Awaited<ReturnType<typeof mergeTree>>,
-): Array<{ kind: string; hunk: { path: string } }> {
-  return merged.files.flatMap((file) =>
-    file.segments.filter((segment) => segment.kind === 'conflict'),
-  );
+function collectConflicts(merged: Awaited<ReturnType<typeof mergeTree>>) {
+  return merged.files.flatMap((file) => file.segments.filter((s) => s.kind === 'conflict'));
 }
 
 describe('SCENARIOS', () => {
@@ -137,6 +143,34 @@ describe('SCENARIOS', () => {
   });
 });
 
+describe('scenario metadata', () => {
+  it('declares a group, goal, friction and tour steps for every scenario', () => {
+    for (const { id, group, goal, friction, steps } of SCENARIOS) {
+      expect(group, id).toBeTruthy();
+      expect(goal.length, id).toBeGreaterThan(0);
+      expect(FRICTIONS).toContain(friction);
+      expect(steps.length, id).toBeGreaterThan(0);
+      for (const step of steps) {
+        expect(step.target, id).toBeTruthy();
+        expect(step.note.length, id).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('points every tour step at a data-testid that exists in the app sources', () => {
+    const ids = sourceTestIds();
+    for (const { id, steps } of SCENARIOS) {
+      for (const step of steps) expect(ids.has(step.target), `${id}: ${step.target}`).toBe(true);
+    }
+  });
+
+  it('assigns each scenario the group of its family module', () => {
+    for (const scenario of READER_SCENARIOS) expect(scenario.group).toBe('read');
+    for (const scenario of SUGGEST_SCENARIOS) expect(scenario.group).toBe('suggest');
+    for (const scenario of REVIEW_SCENARIOS) expect(scenario.group).toBe('review');
+  });
+});
+
 describe('seedScenario', () => {
   it('creates every declared repository with its manuscript files on the default branch', async () => {
     for (const scenario of READER_SCENARIOS) {
@@ -152,9 +186,7 @@ describe('seedScenario', () => {
   it('persists the scenario persona, pulls and flags in the gitstub state', async () => {
     const scenario = getScenario('reader-public') as Scenario;
     const gitstub = makeGitstub();
-
     await seedScenario(gitstub, scenario);
-
     const state = await gitstub.state.load();
     expect(state.activePersona).toBe(scenario.persona);
     expect(state.personas[scenario.persona]).toBeDefined();
@@ -167,17 +199,11 @@ describe('seedScenario pull requests', () => {
   it('seeds the revision-needed pull with a changes-requested review', async () => {
     const scenario = getScenario('revision-needed') as Scenario;
     const gitstub = makeGitstub();
-
     await seedScenario(gitstub, scenario);
-
     const pull = scenario.pulls?.[0];
     expect(pull?.state).toBe('open');
-    expect((pull as { reviewState?: string } | undefined)?.reviewState).toBe(
-      'changes_requested',
-    );
-
-    const state = await gitstub.state.load();
-    expect(state.pulls).toHaveLength(1);
+    expect((pull as { reviewState?: string } | undefined)?.reviewState).toBe('changes_requested');
+    expect((await gitstub.state.load()).pulls).toHaveLength(1);
   });
 });
 
@@ -187,22 +213,18 @@ describe('seedScenario pull numbering', () => {
       id: 'seed-state',
       title: 'Seed state',
       description: 'Internal fixture for the seeder.',
+      group: 'suggest',
+      goal: 'Seed a single pull request.',
+      friction: 'happy',
+      steps: [{ target: 'app', note: 'Fixture step.' }],
       persona: 'demo-maintainer',
       startPath: `/${OWNER}/${REPO}`,
       repos: {},
       pulls: [
         {
-          number: 4,
-          owner: OWNER,
-          repo: REPO,
-          title: 'Add notes',
-          body: '',
-          head: 'feature',
-          base: 'main',
-          url: `https://github.com/${OWNER}/${REPO}/pull/4`,
-          state: 'open',
-          author: 'demo-contributor',
-          createdAt: '2023-11-14T22:13:20Z',
+          number: 4, owner: OWNER, repo: REPO, title: 'Add notes', body: '',
+          head: 'feature', base: 'main', url: `https://github.com/${OWNER}/${REPO}/pull/4`,
+          state: 'open', author: 'demo-contributor', createdAt: '2023-11-14T22:13:20Z',
         },
       ],
       flags: { mergeable: false },
@@ -226,13 +248,11 @@ describe('review scenario merging', () => {
     const gitstub = makeGitstub();
     await seedScenario(gitstub, scenario);
     const fetchFn = gitstubFetch(gitstub);
-
     const found = await findSuggestionPull(OWNER, REPO, pull?.head ?? '', fetchFn);
     expect(found?.headSha).toBeTruthy();
-
-    await expect(
-      mergePull(OWNER, REPO, pull?.number ?? 0, found?.headSha ?? '', fetchFn),
-    ).resolves.toEqual({ kind: 'not-mergeable' });
+    await expect(mergePull(OWNER, REPO, pull?.number ?? 0, found?.headSha ?? '', fetchFn)).resolves.toEqual({
+      kind: 'not-mergeable',
+    });
   });
 
   it('seeds the merge-head-moved pull so merging the shown head reports head-moved', async () => {
@@ -242,13 +262,11 @@ describe('review scenario merging', () => {
     const gitstub = makeGitstub();
     await seedScenario(gitstub, scenario);
     const fetchFn = gitstubFetch(gitstub);
-
     const found = await findSuggestionPull(OWNER, REPO, pull?.head ?? '', fetchFn);
     expect(found?.headSha).toBeTruthy();
-
-    await expect(
-      mergePull(OWNER, REPO, pull?.number ?? 0, found?.headSha ?? '', fetchFn),
-    ).resolves.toEqual({ kind: 'head-moved' });
+    await expect(mergePull(OWNER, REPO, pull?.number ?? 0, found?.headSha ?? '', fetchFn)).resolves.toEqual({
+      kind: 'head-moved',
+    });
   });
 });
 
@@ -261,17 +279,14 @@ describe('update-conflict seeding', () => {
 
     await seedScenario(gitstub, scenario);
 
-    const branchNames = (await gitstub.repos.listBranches(OWNER, REPO)).map(
-      (branch) => branch.name,
-    );
+    const branchNames = (await gitstub.repos.listBranches(OWNER, REPO)).map((b) => b.name);
     expect(branchNames).toContain(spec.defaultBranch);
     expect(branchNames).toContain('suggestion');
 
     const base = await readRefFiles(gitstub, repository, 'base');
     const remote = await readRefFiles(gitstub, repository, spec.defaultBranch);
     const local = await readRefFiles(gitstub, repository, 'suggestion');
-    const merged = await mergeTree({ base, remote, local });
-    const conflicts = collectConflicts(merged);
+    const conflicts = collectConflicts(await mergeTree({ base, remote, local }));
 
     expect(conflicts.length).toBeGreaterThan(0);
     expect(conflicts[0]).toMatchObject({

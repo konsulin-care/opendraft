@@ -11,6 +11,30 @@
 import type { RepoSpec } from '@opendraft/git';
 import type { GitstubPull, GitstubScenarioFlags } from '../../gitstub/state';
 
+/** Family of scenarios a scenario belongs to. */
+export type DemoGroup = 'read' | 'suggest' | 'review';
+
+/** Friction a scenario demonstrates, used for the badge on the index and bar. */
+export type DemoFriction = 'happy' | 'conflict' | 'stale' | 'read-only';
+
+/** One step of a scenario's spotlight tour. */
+export interface DemoTourStep {
+  /** `data-testid` of the element to highlight. */
+  target: string;
+  /** What the visitor should notice or do on this step. */
+  note: string;
+  /** Outcome to expect after acting, when the scenario is about a refusal. */
+  expect?: string;
+}
+
+/** Human-readable label of each friction value. */
+export const FRICTION_LABELS: Record<DemoFriction, string> = {
+  happy: 'happy path',
+  conflict: 'conflict',
+  stale: 'stale head',
+  'read-only': 'read only',
+};
+
 /** One demo scenario. */
 export interface Scenario {
   /** URL-safe identifier, also the `/@demo/<id>` segment. */
@@ -19,6 +43,14 @@ export interface Scenario {
   title: string;
   /** One-paragraph explanation of what the scenario demonstrates. */
   description: string;
+  /** Family the scenario belongs to. */
+  group: DemoGroup;
+  /** One imperative line stating what the scenario is for. */
+  goal: string;
+  /** Friction the scenario demonstrates. */
+  friction: DemoFriction;
+  /** Spotlight tour steps, in reading order. */
+  steps: DemoTourStep[];
   /** Login of the persona the scenario starts as. */
   persona: string;
   /**
