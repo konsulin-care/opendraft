@@ -291,7 +291,7 @@ describe('update-conflict seeding', () => {
     expect(conflicts.length).toBeGreaterThan(0);
     expect(conflicts[0]).toMatchObject({
       kind: 'conflict',
-      hunk: { path: 'manuscripts/paper/blocks/001-introduction.qmd' },
+      hunk: { path: 'manuscripts/paper/blocks/_001-introduction.qmd' },
     });
   });
 });

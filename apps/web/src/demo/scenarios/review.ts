@@ -18,7 +18,7 @@ const BASE_TIMESTAMP = 1_700_000_000;
 const EDIT_TIMESTAMP = 1_700_001_000;
 const PULL_CREATED_AT = '2023-11-14T22:20:00Z';
 const SUGGESTION_BRANCH = 'od-contributor/20231114-222000';
-const BLOCK_PATH = 'manuscripts/paper/blocks/001-introduction.qmd';
+const BLOCK_PATH = 'manuscripts/paper/blocks/_001-introduction.qmd';
 
 const CONFIG = `protocol:
   name: opendraft
@@ -35,6 +35,8 @@ metadata-files:
 - _frontmatter.yml
 bibliography: ../references.bib
 ---
+
+{{< include blocks/_001-introduction.qmd >}}
 
 ::: {#refs}
 :::
