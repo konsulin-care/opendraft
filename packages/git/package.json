@@ -19,7 +19,7 @@
     "@opendraft/schema": "workspace:*",
     "@opendraft/validate": "workspace:*",
     "@opendraft/workspace": "workspace:*",
-    "ignore": "^5.3.2",
+    "ignore": "^7.0.0",
     "isomorphic-git": "^1.44.6"
   },
   "devDependencies": {
