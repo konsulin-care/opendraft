@@ -28,10 +28,28 @@
   color: var(--color-muted);
 }
 
+.demo-group {
+  margin-top: 36px;
+}
+
+.demo-group-title {
+  margin: 0 0 4px;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--color-black);
+}
+
+.demo-group-framing {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
 .demo-index-list {
   display: grid;
   gap: 16px;
-  margin: 32px 0 0;
+  margin: 16px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -46,7 +64,7 @@
   border-radius: 10px;
 }
 
-.demo-index-entry h2 {
+.demo-entry-title {
   margin: 0;
   font-size: 1.0625rem;
   font-weight: 600;
@@ -60,12 +78,54 @@
   color: var(--color-muted);
 }
 
+.demo-index-entry .demo-goal {
+  font-weight: 500;
+  color: var(--color-black);
+}
+
+.demo-index-entry .demo-index-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.demo-friction {
+  padding: 1px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-black);
+  border: 1px solid var(--color-outline);
+  border-radius: 999px;
+}
+
+.demo-friction-conflict,
+.demo-friction-stale {
+  border-style: dashed;
+}
+
+.demo-details {
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+.demo-details summary {
+  cursor: pointer;
+}
+
+.demo-details p {
+  margin-top: 6px;
+  font-size: 0.8125rem;
+}
+
 .demo-index-persona {
   font-size: 0.8125rem;
   font-family: ui-monospace, "SFMono-Regular", "Menlo", monospace;
   color: var(--color-outline);
 }
-
 .demo-action {
   display: inline-block;
   margin-top: 8px;

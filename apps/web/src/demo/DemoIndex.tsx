@@ -1,18 +1,27 @@
 /**
  * `/@demo` index page.
  *
- * Lists every pre-arranged demo scenario and links into it. When a scenario's
- * storage namespace already holds data (`indexedDB.databases()` reports a name
- * starting with `od-demo-<id>-`), the entry offers Resume and Restart instead
- * of Start, so reloads continue where the user left off.
+ * Lists every pre-arranged demo scenario grouped by family (Read, Suggest,
+ * Review), each entry stating its goal, friction badge and persona. When a
+ * scenario's storage namespace already holds data (`indexedDB.databases()`
+ * reports a name starting with `od-demo-<id>-`), the entry offers Resume and
+ * Restart instead of Start, so reloads continue where the user left off.
  */
 
 import { useEffect, useState } from 'react';
-import { SCENARIOS } from './scenarios';
+import { DEMO_GROUPS, SCENARIOS } from './scenarios';
+import { FRICTION_LABELS } from './scenarios/types';
 import type { Scenario } from './scenarios/types';
 
 /** Prefix every demo namespace starts with. */
 const PREFIX = 'od-demo-';
+
+/** Display labels of the demo persona logins. */
+const PERSONA_LABELS: Record<string, string> = {
+  'demo-maintainer': 'Maintainer',
+  'demo-contributor': 'Contributor',
+  'demo-outsider': 'Outsider',
+};
 
 /** Database names the index inspects. */
 export interface DatabaseNames {
@@ -60,6 +69,15 @@ export function storedScenarioIds(
   );
 }
 
+/**
+ * Turn a scenario persona login into its display label.
+ * @param persona - Login such as `demo-outsider`.
+ * @returns The label, falling back to the login itself.
+ */
+export function personaLabel(persona: string): string {
+  return PERSONA_LABELS[persona] ?? persona;
+}
+
 /** Links offered by one scenario entry. */
 interface ScenarioActionsProps {
   /** Scenario the links point at. */
@@ -94,6 +112,39 @@ function ScenarioActions({ scenario, stored }: ScenarioActionsProps) {
   );
 }
 
+/** Props of one scenario card. */
+interface ScenarioEntryProps {
+  /** Scenario the card describes. */
+  scenario: Scenario;
+  /** Whether the scenario namespace already holds data. */
+  stored: boolean;
+}
+
+/**
+ * Render one scenario card with its goal, badges, actions and details toggle.
+ * @param props - Scenario and whether its namespace holds data.
+ * @returns The list item.
+ */
+function ScenarioEntry({ scenario, stored }: ScenarioEntryProps) {
+  return (
+    <li className="demo-index-entry">
+      <h3 className="demo-entry-title">{scenario.title}</h3>
+      <p className="demo-goal">{scenario.goal}</p>
+      <p className="demo-index-meta">
+        <span className={`demo-friction demo-friction-${scenario.friction}`}>
+          {FRICTION_LABELS[scenario.friction]}
+        </span>
+        <span className="demo-index-persona">{personaLabel(scenario.persona)}</span>
+      </p>
+      <ScenarioActions scenario={scenario} stored={stored} />
+      <details className="demo-details">
+        <summary>What this scenario sets up</summary>
+        <p>{scenario.description}</p>
+      </details>
+    </li>
+  );
+}
+
 /**
  * Render the `/@demo` scenario index.
  * @param props - Optional scenario list and database lister overrides.
@@ -122,16 +173,29 @@ export function DemoIndex({
         Every scenario runs entirely in your browser against a fake GitHub. Nothing is
         saved to GitHub, and your real drafts are never touched.
       </p>
-      <ul className="demo-index-list">
-        {scenarios.map((scenario) => (
-          <li key={scenario.id} className="demo-index-entry">
-            <h2>{scenario.title}</h2>
-            <p>{scenario.description}</p>
-            <p className="demo-index-persona">Persona: @{scenario.persona}</p>
-            <ScenarioActions scenario={scenario} stored={stored.has(scenario.id)} />
-          </li>
-        ))}
-      </ul>
+      {DEMO_GROUPS.map((group) => (
+        <section
+          key={group.id}
+          className="demo-group"
+          aria-labelledby={`demo-group-${group.id}`}
+        >
+          <h2 id={`demo-group-${group.id}`} className="demo-group-title">
+            {group.label}
+          </h2>
+          <p className="demo-group-framing">{group.framing}</p>
+          <ul className="demo-index-list">
+            {scenarios
+              .filter((scenario) => scenario.group === group.id)
+              .map((scenario) => (
+                <ScenarioEntry
+                  key={scenario.id}
+                  scenario={scenario}
+                  stored={stored.has(scenario.id)}
+                />
+              ))}
+          </ul>
+        </section>
+      ))}
     </main>
   );
 }
