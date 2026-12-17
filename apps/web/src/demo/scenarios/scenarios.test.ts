@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { mergeTree } from '@opendraft/manuscript';
 import { checkSession, parseSession } from '@opendraft/review';
 import { mergePull } from '../../github/bff-review';
-import { findSuggestionPull } from '../../github/bff-suggest';
+import { findSuggestionPull, listSuggestionBranches } from '../../github/bff-suggest';
+import { draftPrefix } from '../../suggest/branches';
 import { getScenario, SCENARIOS } from './index';
 import { READER_SCENARIOS } from './reader';
 import { REVIEW_SCENARIOS } from './review';
@@ -243,7 +244,7 @@ describe('review scenario merging', () => {
 });
 
 describe('update-conflict seeding', () => {
-  it('creates a default and suggestion branch that conflict on the same block', async () => {
+  it('creates a default and contribution branch that conflict on the same block', async () => {
     const scenario = getScenario('update-conflict') as Scenario;
     const repository = Object.keys(scenario.repos)[0];
     const spec = scenario.repos[repository];
@@ -251,13 +252,32 @@ describe('update-conflict seeding', () => {
 
     await seedScenario(gitstub, scenario);
 
+    expect(scenario.startPath).toBe('/');
+    expect(scenario.flags?.resumeDraft).toBe(true);
+
     const branchNames = (await gitstub.repos.listBranches(OWNER, REPO)).map((b) => b.name);
     expect(branchNames).toContain(spec.defaultBranch);
-    expect(branchNames).toContain('suggestion');
+    expect(branchNames).toContain('od-demo-contributor/20231114-222000');
+
+    const fetchFn = gitstubFetch(gitstub);
+    const branches = await listSuggestionBranches(
+      OWNER,
+      REPO,
+      draftPrefix('demo-contributor'),
+      fetchFn,
+    );
+    expect(branches.map((branch) => branch.name)).toContain('od-demo-contributor/20231114-222000');
+    const found = await findSuggestionPull(
+      OWNER,
+      REPO,
+      `${OWNER}:od-demo-contributor/20231114-222000`,
+      fetchFn,
+    );
+    expect(found?.number).toBe(3);
 
     const base = await readRefFiles(gitstub, repository, 'base');
     const remote = await readRefFiles(gitstub, repository, spec.defaultBranch);
-    const local = await readRefFiles(gitstub, repository, 'suggestion');
+    const local = await readRefFiles(gitstub, repository, 'od-demo-contributor/20231114-222000');
     const conflicts = collectConflicts(await mergeTree({ base, remote, local }));
 
     expect(conflicts.length).toBeGreaterThan(0);

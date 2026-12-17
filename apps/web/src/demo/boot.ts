@@ -120,5 +120,9 @@ export async function bootDemo(
   }
 
   const uninstall = installFetchInterceptor(win, gitstub);
+  if (scenario.flags?.resumeDraft) {
+    const { resumeScenarioDraft } = await import('./resume-draft');
+    await resumeScenarioDraft(scenario, { storage: win.localStorage });
+  }
   return { gitstub, uninstall };
 }

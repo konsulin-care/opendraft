@@ -22,7 +22,7 @@ import {
 import { buildMaintainerReviewSession } from './review-session';
 import type { Scenario } from './types';
 
-const SUGGESTION_BRANCH = 'suggestion';
+const SUGGESTION_BRANCH = 'od-demo-contributor/20231114-222000';
 
 /** Options of a pre-arranged suggestion pull request. */
 interface SuggestionPullOptions {
@@ -194,7 +194,8 @@ export const updateConflict: Scenario = {
     },
   ],
   persona: 'demo-contributor',
-  startPath: `/${OWNER}/${REPO}`,
+  startPath: '/',
+  flags: { resumeDraft: true },
   repos: {
     [REPO_KEY]: {
       defaultBranch: 'main',
