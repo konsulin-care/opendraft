@@ -4,13 +4,16 @@
  * with Next/Back, finishes on the last step, positions the spotlight over the
  * step's target without blocking clicks on it, skips a step whose target is
  * missing, polls for a late target while waitFor is set, times out a target
- * that never appears, runs an action click before advancing and closes on Skip.
+ * that never appears, runs an action click before advancing, closes on Skip,
+ * resumes at a stored step, persists step changes and clears progress on
+ * finish, skip or close.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { DemoTour } from './DemoTour';
 import type { DemoTourStep } from './scenarios/types';
+import { readTourStep, writeTourStep } from './tour-state';
 
 /** Rectangles the stubbed `getBoundingClientRect` returns per testid. */
 const RECTS: Record<string, DOMRect> = {
@@ -129,6 +132,49 @@ describe('DemoTour steps', () => {
 
     expect(onTargetClick).toHaveBeenCalledTimes(1);
     expect(card()).toHaveTextContent('After action note.');
+  });
+});
+
+describe('DemoTour progress persistence', () => {
+  it('resumes at the stored step index and persists each step change', () => {
+    writeTourStep(1);
+    renderPage();
+
+    expect(card()).toHaveTextContent('Step two note.');
+    expect(card()).toHaveTextContent('2 of 3');
+    expect(readTourStep()).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(card()).toHaveTextContent('Step three note.');
+    expect(readTourStep()).toBe(2);
+  });
+
+  it('clears progress on finish, skip and close so the next mount starts at the first step', () => {
+    writeTourStep(1);
+    const first = renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(readTourStep()).toBe(0);
+    expect(first.onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    writeTourStep(1);
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+    expect(readTourStep()).toBe(0);
+    cleanup();
+
+    renderPage();
+    expect(card()).toHaveTextContent('Step one note.');
+    expect(card()).toHaveTextContent('1 of 3');
+  });
+
+  it('opens at the first step when the stored index is beyond the step list', () => {
+    writeTourStep(9);
+    renderPage();
+
+    expect(card()).toHaveTextContent('Step one note.');
+    expect(card()).toHaveTextContent('1 of 3');
   });
 });
 

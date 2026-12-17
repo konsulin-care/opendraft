@@ -9,12 +9,17 @@
  * the card stays visible. A step whose target is missing from the document is
  * skipped automatically, or polled for up to `waitFor` milliseconds when set.
  * Pressing Next or Finish runs the step's declared `action.click` first.
+ *
+ * Progress is persisted across navigation: the tour resumes at the stored step
+ * (or the first step when the stored index is out of range) and clears the
+ * stored index on finish, skip or close.
  */
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { DemoTourStep } from './scenarios/types';
 import { useSpotlightRect } from './tour-spotlight';
 import type { SpotlightRect } from './tour-spotlight';
+import { clearTourStep, readTourStep, writeTourStep } from './tour-state';
 
 /** Props accepted by {@link DemoTour}. */
 export interface DemoTourProps {
@@ -40,6 +45,16 @@ interface TourCardProps {
   onNext: () => void;
   /** Finish or skip the tour. */
   onClose: () => void;
+}
+
+/**
+ * Resolve the valid starting step index from persisted progress.
+ * @param total - Number of available steps.
+ * @returns The stored index when in range, otherwise 0.
+ */
+function initialIndex(total: number): number {
+  const stored = readTourStep();
+  return Number.isInteger(stored) && stored >= 0 && stored < total ? stored : 0;
 }
 
 /**
@@ -108,17 +123,30 @@ function Spotlight({ rect }: { rect: SpotlightRect | null }) {
  * @returns The tour overlay, or null when there are no steps.
  */
 export function DemoTour({ steps, onClose }: DemoTourProps) {
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => initialIndex(steps.length));
+
+  useEffect(() => {
+    if (index < steps.length) writeTourStep(index);
+  }, [index, steps.length]);
+
+  const close = useCallback((): void => {
+    clearTourStep();
+    onClose();
+  }, [onClose]);
+
   const step: DemoTourStep | undefined = steps[index];
-  const rect = useSpotlightRect({ step, index, total: steps.length, setIndex, onClose });
+  const rect = useSpotlightRect({ step, index, total: steps.length, setIndex, onClose: close });
   if (!step) return null;
 
   const advance = (): void => {
+    const last = index === steps.length - 1;
     if (step.action) {
       const element = document.querySelector(`[data-testid="${step.action.click}"]`);
+      if (last) clearTourStep();
+      else writeTourStep(index + 1);
       if (element instanceof HTMLElement) element.click();
     }
-    if (index === steps.length - 1) onClose();
+    if (last) close();
     else setIndex(index + 1);
   };
 
@@ -137,7 +165,7 @@ export function DemoTour({ steps, onClose }: DemoTourProps) {
         last={index === steps.length - 1}
         onBack={() => setIndex(index - 1)}
         onNext={advance}
-        onClose={onClose}
+        onClose={close}
       />
     </div>
   );
