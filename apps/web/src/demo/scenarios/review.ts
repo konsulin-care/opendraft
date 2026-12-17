@@ -19,7 +19,9 @@ import {
   REPO_KEY,
   SUGGESTION_INTRODUCTION,
   baseCommit,
+  manuscriptFiles,
 } from './fixtures';
+import { buildMaintainerReviewSession } from './review-session';
 import type { Scenario } from './types';
 
 const SUGGESTION_BRANCH = 'od-contributor/20231114-222000';
@@ -80,6 +82,9 @@ function cleanRepo(): RepoSpec {
   return { defaultBranch: 'main', commits: [baseCommit(), suggestionCommit()] };
 }
 
+/** Seeded maintainer session file added to maintainer-round's default branch. */
+const maintainerSession = buildMaintainerReviewSession();
+
 /** Maintainer scenario: an approved round waits for the merge decision. */
 export const maintainerRound: Scenario = {
   id: 'maintainer-round',
@@ -95,7 +100,15 @@ export const maintainerRound: Scenario = {
   ],
   persona: 'demo-maintainer',
   startPath: `/${OWNER}/${REPO}/pull/4`,
-  repos: { [REPO_KEY]: cleanRepo() },
+  repos: {
+    [REPO_KEY]: {
+      defaultBranch: 'main',
+      commits: [
+        baseCommit(manuscriptFiles({ [maintainerSession.path]: maintainerSession.content })),
+        suggestionCommit(),
+      ],
+    },
+  },
   pulls: [reviewPull(4, 'Clarify the adaptation evidence', { reviewState: 'approved' })],
 };
 

@@ -17,6 +17,7 @@ import type { Gitstub } from '../../gitstub';
 import { installBlockBodyHarness, uninstallBlockBodyHarness } from '../../block-editor/block-body-harness';
 import { ManuscriptView } from '../../components/ManuscriptView';
 import { getScenario } from './index';
+import { MAINTAINER_REVIEW_COMMENT } from './review-session';
 import { seedScenario } from './seed-scenario';
 
 /** Owner of the seeded scenario repositories. */
@@ -119,6 +120,17 @@ describe('seeded suggest and review manuscripts', () => {
       },
       { timeout: 10000 },
     );
+  }, 30000);
+
+  it('renders the revision-needed maintainer review thread and count of one', async () => {
+    await renderSeeded('revision-needed');
+
+    expect(await screen.findByTestId('comments-chip')).toHaveTextContent('Comments (1)');
+    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+    expect(await screen.findByTestId('review-open-count')).toHaveTextContent('1 open');
+    const row = await screen.findByTestId('thread-row');
+    expect(row).toHaveTextContent('demo-maintainer');
+    expect(row).toHaveTextContent(MAINTAINER_REVIEW_COMMENT);
   }, 30000);
 
   it('renders the seeded approve-merge review manuscript read-only', async () => {

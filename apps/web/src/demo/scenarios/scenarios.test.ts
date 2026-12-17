@@ -6,6 +6,7 @@
 import { webcrypto } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { mergeTree } from '@opendraft/manuscript';
+import { checkSession, parseSession } from '@opendraft/review';
 import { mergePull } from '../../github/bff-review';
 import { findSuggestionPull } from '../../github/bff-suggest';
 import { getScenario, SCENARIOS } from './index';
@@ -139,6 +140,43 @@ describe('seedScenario pull requests', () => {
     expect((pull as { reviewState?: string } | undefined)?.reviewState).toBe('changes_requested');
     expect((await gitstub.state.load()).pulls).toHaveLength(1);
   });
+});
+
+describe('seedScenario review sessions', () => {
+  it.each(['revision-needed', 'maintainer-round'])(
+    'seeds a valid maintainer review session on %s default branch',
+    async (scenarioId) => {
+      const scenario = getScenario(scenarioId) as Scenario;
+      const gitstub = makeGitstub();
+      await seedScenario(gitstub, scenario);
+      const repository = Object.keys(scenario.repos)[0];
+      const files = await readRefFiles(gitstub, repository, scenario.repos[repository].defaultBranch);
+      const entries = [...files.keys()].filter((path) =>
+        /^manuscripts\/paper\/_review\/\d{8}-\d{6}-demo-maintainer\.yml$/.test(path),
+      );
+      expect(entries).toHaveLength(1);
+      const path = entries[0];
+      const content = files.get(path) ?? '';
+      const parsed = parseSession(content);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(checkSession(path, parsed.session)).toEqual([]);
+      expect(parsed.session.base).toMatch(/^[0-9a-f]{40}$/);
+      expect(parsed.session.items).toHaveLength(1);
+      const item = parsed.session.items[0];
+      expect(item).toMatchObject({
+        id: expect.stringMatching(/^demo-maintainer-/),
+        file: 'blocks/_001-introduction.qmd',
+      });
+      if (!('exact' in item) || item.exact === undefined) return;
+      expect(item.start).toBeTypeOf('number');
+      expect(item.end).toBeTypeOf('number');
+      const block = files.get('manuscripts/paper/blocks/_001-introduction.qmd') ?? '';
+      const points = Array.from(block);
+      expect(points.slice(item.start ?? 0, item.end ?? 0).join('')).toBe(item.exact);
+      expect(item.exact).toContain('Coastal communities face rising seas');
+    },
+  );
 });
 
 describe('seedScenario pull numbering', () => {

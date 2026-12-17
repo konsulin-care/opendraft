@@ -17,7 +17,9 @@ import {
   REPO_KEY,
   SUGGESTION_INTRODUCTION,
   baseCommit,
+  manuscriptFiles,
 } from './fixtures';
+import { buildMaintainerReviewSession } from './review-session';
 import type { Scenario } from './types';
 
 const SUGGESTION_BRANCH = 'suggestion';
@@ -124,6 +126,9 @@ export const outsiderFork: Scenario = {
   repos: { [REPO_KEY]: { defaultBranch: 'main', commits: [baseCommit()] } },
 };
 
+/** Seeded maintainer session file added to revision-needed's default branch. */
+const maintainerSession = buildMaintainerReviewSession();
+
 /** Revision scenario: the open pull request requests changes. */
 export const revisionNeeded: Scenario = {
   id: 'revision-needed',
@@ -147,7 +152,7 @@ export const revisionNeeded: Scenario = {
     [REPO_KEY]: {
       defaultBranch: 'main',
       commits: [
-        baseCommit(),
+        baseCommit(manuscriptFiles({ [maintainerSession.path]: maintainerSession.content })),
         {
           id: 'suggestion',
           branch: 'opendraft/demo-contributor/20231114-222000',
