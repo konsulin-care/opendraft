@@ -79,6 +79,7 @@ describe('FreshnessBanner behind notice', () => {
       />,
     );
     expect(screen.getByText('main has 3 new changes')).toBeInTheDocument();
+    expect(screen.getByTestId('freshness-update')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument();
   });
 
@@ -102,7 +103,9 @@ describe('FreshnessBanner update action', () => {
       <FreshnessBanner freshness={BEHIND_THREE} defaultBranch="main" onUpdate={onUpdate} />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    const updateButton = screen.getByTestId('freshness-update');
+    expect(updateButton).toHaveTextContent('Update');
+    fireEvent.click(updateButton);
     expect(onUpdate).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Update' })).toBeDisabled();
 
@@ -127,12 +130,14 @@ describe('FreshnessBanner update action', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    fireEvent.click(screen.getByTestId('freshness-update'));
     expect(
       await screen.findByText('main changed the same blocks — resolve 2 conflicts to continue'),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve' }));
+    const resolveButton = screen.getByTestId('freshness-resolve');
+    expect(resolveButton).toHaveTextContent('Resolve');
+    fireEvent.click(resolveButton);
     expect(onOpenConflicts).toHaveBeenCalledTimes(1);
   });
 });
