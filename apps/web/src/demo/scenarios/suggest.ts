@@ -4,97 +4,23 @@
  * All four run against `demo-lab/paper` and are pre-arranged.
  */
 
-import type { CommitSpec, RepoSpec } from '@opendraft/git';
+import type { RepoSpec } from '@opendraft/git';
 import type { GitstubPull } from '../../gitstub/state';
+import {
+  AUTHOR,
+  BLOCK_PATH,
+  DEFAULT_INTRODUCTION,
+  EDIT_TIMESTAMP,
+  OWNER,
+  PULL_CREATED_AT,
+  REPO,
+  REPO_KEY,
+  SUGGESTION_INTRODUCTION,
+  baseCommit,
+} from './fixtures';
 import type { Scenario } from './types';
 
-const OWNER = 'demo-lab';
-const REPO = 'paper';
-const REPO_KEY = `${OWNER}/${REPO}`;
-const AUTHOR = { name: 'Demo Author', email: 'demo@example.com' };
-const BASE_TIMESTAMP = 1_700_000_000;
-const EDIT_TIMESTAMP = 1_700_001_000;
-const PULL_CREATED_AT = '2023-11-14T22:20:00Z';
 const SUGGESTION_BRANCH = 'suggestion';
-const BLOCK_PATH = 'manuscripts/paper/blocks/_001-introduction.qmd';
-
-const CONFIG = `protocol:
-  name: opendraft
-  version: 1.0.0
-manuscripts:
-  - id: paper
-    path: manuscripts/paper
-`;
-
-const ARTICLE = `---
-metadata-files:
-- _author.yml
-- _abstract.yml
-- _frontmatter.yml
-bibliography: ../references.bib
----
-
-{{< include blocks/_001-introduction.qmd >}}
-
-::: {#refs}
-:::
-`;
-
-const FRONTMATTER = `title: "Coastal Resilience Under Rising Seas"
-date: 2024-01-15
-license: "CC BY 4.0"
-`;
-
-const AUTHORS = `authors:
-  - name:
-      given: Ada
-      family: Lovelace
-`;
-
-const ABSTRACT =
-  'abstract: "A demonstration manuscript about coastal resilience and sea-level rise."\n';
-
-const REFERENCES = `@article{doe2024,
-  title = {Example Article},
-  author = {Doe, Jane},
-  journal = {Journal of Examples},
-  year = {2024},
-}
-`;
-
-const BASE_INTRODUCTION =
-  '# Introduction\n\nCoastal communities face rising seas and need evidence-based adaptation.\n';
-
-const DEFAULT_INTRODUCTION =
-  '# Introduction\n\nDefault branch: adaptation planning must start with regional risk assessments.\n';
-
-const SUGGESTION_INTRODUCTION =
-  '# Introduction\n\nSuggestion: adaptation planning must centre affected households first.\n';
-
-const BASE_FILES: Record<string, string> = {
-  'opendraft.yml': CONFIG,
-  'manuscripts/references.bib': REFERENCES,
-  'manuscripts/paper/article.qmd': ARTICLE,
-  'manuscripts/paper/_frontmatter.yml': FRONTMATTER,
-  'manuscripts/paper/_author.yml': AUTHORS,
-  'manuscripts/paper/_abstract.yml': ABSTRACT,
-  [BLOCK_PATH]: BASE_INTRODUCTION,
-};
-
-function manuscriptFiles(overrides: Record<string, string> = {}): Record<string, string> {
-  return { ...BASE_FILES, ...overrides };
-}
-
-function baseCommit(files: Record<string, string> = manuscriptFiles()): CommitSpec {
-  return {
-    id: 'base',
-    branch: 'main',
-    message: 'Publish demonstration manuscript',
-    author: AUTHOR,
-    timestamp: BASE_TIMESTAMP,
-    files,
-  };
-}
 
 /** Options of a pre-arranged suggestion pull request. */
 interface SuggestionPullOptions {
