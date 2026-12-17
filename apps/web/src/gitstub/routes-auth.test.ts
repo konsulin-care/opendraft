@@ -13,6 +13,7 @@ import {
   listOwners,
   logout,
 } from '../github/bff-client';
+import { planEditIntent } from '../suggest/edit-intent';
 import { authRoutes } from './routes-auth';
 import { createGitstubFetch, type GitstubFetch } from './router';
 import { createDefaultState, GitstubStateStore, type GitstubFs, type GitstubState } from './state';
@@ -87,11 +88,28 @@ describe('gitstub repository permissions', () => {
 
       expect(permissions).toMatchObject({
         push,
-        installed: login === 'demo-maintainer',
+        installed: true,
+        viewerInstalledAll: true,
         defaultBranch: 'main',
         private: false,
         allowForking: true,
       });
+    }
+  });
+
+  it('plans a branch for writers and a fork for read-only viewers', async () => {
+    const cases: Array<[string, 'branch' | 'fork']> = [
+      ['demo-maintainer', 'branch'],
+      ['demo-contributor', 'branch'],
+      ['demo-outsider', 'fork'],
+    ];
+
+    for (const [login, kind] of cases) {
+      const { fetchFn } = await setup(login);
+      const session = await getSession(fetchFn);
+      const access = await getRepoPermissions('demo-lab', 'paper', fetchFn);
+
+      expect(planEditIntent({ loginEnabled: true, session, access }), login).toEqual({ kind });
     }
   });
 

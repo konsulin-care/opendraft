@@ -115,6 +115,9 @@ export function ownersFor(persona: GitstubPersona): OwnerJson[] {
 
 /**
  * Build the permissions answer for a persona on a repository.
+ *
+ * Installation is a repository-level fact: the demo-lab repositories have the
+ * app installed, so every persona sees it installed. Push stays role-derived.
  * @param persona - Signed-in persona.
  * @returns The permissions JSON body.
  */
@@ -122,10 +125,10 @@ export function permissionsFor(persona: GitstubPersona): PermissionsJson {
   return {
     defaultBranch: DEFAULT_BRANCH,
     push: canPush(persona.role),
-    installed: persona.role === 'admin',
+    installed: true,
     private: false,
     allowForking: true,
-    viewerInstalledAll: persona.role === 'admin',
+    viewerInstalledAll: true,
   };
 }
 
