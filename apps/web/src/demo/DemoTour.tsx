@@ -7,12 +7,14 @@
  * Back/Next/Finish/Skip controls. The backdrop and spotlight keep
  * `pointer-events: none` so the visitor can click the highlighted control while
  * the card stays visible. A step whose target is missing from the document is
- * skipped automatically instead of throwing.
+ * skipped automatically, or polled for up to `waitFor` milliseconds when set.
+ * Pressing Next or Finish runs the step's declared `action.click` first.
  */
 
-import { useEffect, useState } from 'react';
-import type { Dispatch, SetStateAction } from 'react';
+import { useState } from 'react';
 import type { DemoTourStep } from './scenarios/types';
+import { useSpotlightRect } from './tour-spotlight';
+import type { SpotlightRect } from './tour-spotlight';
 
 /** Props accepted by {@link DemoTour}. */
 export interface DemoTourProps {
@@ -20,30 +22,6 @@ export interface DemoTourProps {
   steps: DemoTourStep[];
   /** Called when the tour finishes or is skipped. */
   onClose: () => void;
-}
-
-/** Box of the highlighted element in viewport pixels. */
-interface SpotlightRect {
-  /** Top edge in px. */
-  top: number;
-  /** Left edge in px. */
-  left: number;
-  /** Width in px. */
-  width: number;
-  /** Height in px. */
-  height: number;
-}
-
-/**
- * Measure the element a step points at.
- * @param target - `data-testid` value of the element to highlight.
- * @returns The element's box, or null when no such element exists yet.
- */
-function measure(target: string): SpotlightRect | null {
-  const element = document.querySelector(`[data-testid="${target}"]`);
-  if (!element) return null;
-  const box = element.getBoundingClientRect();
-  return { top: box.top, left: box.left, width: box.width, height: box.height };
 }
 
 /** Props of the tour's step card. */
@@ -103,55 +81,6 @@ function TourCard({ step, index, total, last, onBack, onNext, onClose }: TourCar
   );
 }
 
-/** Inputs of the spotlight measuring hook. */
-interface SpotlightInput {
-  /** Current step, or undefined when spent. */
-  step: DemoTourStep | undefined;
-  /** Zero-based index of the current step. */
-  index: number;
-  /** Total number of steps. */
-  total: number;
-  /** Setter that advances past a step with a missing target. */
-  setIndex: Dispatch<SetStateAction<number>>;
-  /** Called when the tour ends or a step cannot be found. */
-  onClose: () => void;
-}
-
-/**
- * Track the highlighted element's box for the current step, skipping steps
- * whose target is missing and closing once none remain.
- * @param input - Step, position, index setter and close handler.
- * @returns The current box, or null before the target is measured.
- */
-function useSpotlightRect({ step, index, total, setIndex, onClose }: SpotlightInput): SpotlightRect | null {
-  const [rect, setRect] = useState<SpotlightRect | null>(null);
-
-  useEffect(() => {
-    if (!step) {
-      onClose();
-      return;
-    }
-    const update = (): void => {
-      const next = measure(step.target);
-      if (next) {
-        setRect(next);
-        return;
-      }
-      if (index + 1 < total) setIndex(index + 1);
-      else onClose();
-    };
-    update();
-    window.addEventListener('resize', update);
-    window.addEventListener('scroll', update, true);
-    return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('scroll', update, true);
-    };
-  }, [index, setIndex, step, total, onClose]);
-
-  return rect;
-}
-
 /**
  * Render the spotlight rectangle over the current target.
  * @param props - Box of the highlighted element.
@@ -184,6 +113,15 @@ export function DemoTour({ steps, onClose }: DemoTourProps) {
   const rect = useSpotlightRect({ step, index, total: steps.length, setIndex, onClose });
   if (!step) return null;
 
+  const advance = (): void => {
+    if (step.action) {
+      const element = document.querySelector(`[data-testid="${step.action.click}"]`);
+      if (element instanceof HTMLElement) element.click();
+    }
+    if (index === steps.length - 1) onClose();
+    else setIndex(index + 1);
+  };
+
   return (
     <div
       className="demo-tour"
@@ -198,7 +136,7 @@ export function DemoTour({ steps, onClose }: DemoTourProps) {
         total={steps.length}
         last={index === steps.length - 1}
         onBack={() => setIndex(index - 1)}
-        onNext={() => (index === steps.length - 1 ? onClose() : setIndex(index + 1))}
+        onNext={advance}
         onClose={onClose}
       />
     </div>

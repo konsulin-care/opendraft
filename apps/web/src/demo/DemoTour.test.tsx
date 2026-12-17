@@ -3,10 +3,11 @@
  * DemoTour tests: the spotlight tour shows one step's note at a time, moves
  * with Next/Back, finishes on the last step, positions the spotlight over the
  * step's target without blocking clicks on it, skips a step whose target is
- * missing and closes on Skip.
+ * missing, polls for a late target while waitFor is set, times out a target
+ * that never appears, runs an action click before advancing and closes on Skip.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { DemoTour } from './DemoTour';
 import type { DemoTourStep } from './scenarios/types';
@@ -15,6 +16,7 @@ import type { DemoTourStep } from './scenarios/types';
 const RECTS: Record<string, DOMRect> = {
   first: rect(20, 10, 100, 30),
   second: rect(40, 80, 120, 40),
+  late: rect(50, 60, 80, 20),
 };
 
 /**
@@ -75,6 +77,7 @@ function card(): HTMLElement {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
     function (this: HTMLElement) {
       return RECTS[this.dataset.testid ?? ''] ?? rect(0, 0, 0, 0);
@@ -83,6 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.localStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -109,6 +113,22 @@ describe('DemoTour steps', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('clicks a declared action target when Next is pressed before moving on', () => {
+    const onTargetClick = vi.fn();
+    renderPage({
+      steps: [
+        { target: 'first', note: 'Action note.', action: { click: 'first' } },
+        { target: 'second', note: 'After action note.' },
+      ],
+      onTargetClick,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(onTargetClick).toHaveBeenCalledTimes(1);
+    expect(card()).toHaveTextContent('After action note.');
   });
 });
 
@@ -146,5 +166,48 @@ describe('DemoTour spotlight', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DemoTour waitFor', () => {
+  it('shows its note and spotlight once a late target appears while waitFor is set', async () => {
+    renderPage({
+      steps: [{ target: 'late', note: 'Late target note.', waitFor: 500 }],
+    });
+
+    const late = document.createElement('div');
+    late.dataset.testid = 'late';
+    document.body.appendChild(late);
+
+    try {
+      await waitFor(() => {
+        expect(screen.getByTestId('demo-tour-spotlight')).toHaveStyle({
+          left: '50px',
+          top: '60px',
+          width: '80px',
+          height: '20px',
+        });
+      });
+      expect(card()).toHaveTextContent('Late target note.');
+    } finally {
+      late.remove();
+    }
+  });
+
+  it('skips a step after its waitFor timeout when the target never appears', async () => {
+    renderPage({
+      steps: [
+        { target: 'never-appears', note: 'Never note.', waitFor: 60 },
+        { target: 'second', note: 'Reachable note.' },
+      ],
+    });
+
+    await waitFor(
+      () => {
+        expect(card()).toHaveTextContent('Reachable note.');
+      },
+      { timeout: 1000 },
+    );
+    expect(card()).not.toHaveTextContent('Never note.');
   });
 });

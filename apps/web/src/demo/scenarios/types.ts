@@ -25,6 +25,16 @@ export interface DemoTourStep {
   note: string;
   /** Outcome to expect after acting, when the scenario is about a refusal. */
   expect?: string;
+  /** Action to run before advancing past this step. */
+  action?: {
+    /** `data-testid` of the element to click when the visitor presses Next or Finish. */
+    click: string;
+  };
+  /**
+   * Milliseconds to poll for the target before skipping it. Absent or 0 keeps
+   * the immediate skip when the target is missing.
+   */
+  waitFor?: number;
 }
 
 /** Human-readable label of each friction value. */
