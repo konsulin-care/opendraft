@@ -15,7 +15,7 @@ import type { GitstubPull, GitstubScenarioFlags } from '../../gitstub/state';
 export type DemoGroup = 'read' | 'suggest' | 'review';
 
 /** Friction a scenario demonstrates, used for the badge on the index and bar. */
-export type DemoFriction = 'happy' | 'conflict' | 'stale' | 'read-only';
+export type DemoFriction = 'happy' | 'changes-requested' | 'conflict' | 'stale' | 'read-only';
 
 /** One step of a scenario's spotlight tour. */
 export interface DemoTourStep {
@@ -40,6 +40,7 @@ export interface DemoTourStep {
 /** Human-readable label of each friction value. */
 export const FRICTION_LABELS: Record<DemoFriction, string> = {
   happy: 'happy path',
+  'changes-requested': 'changes requested',
   conflict: 'conflict',
   stale: 'stale head',
   'read-only': 'read only',

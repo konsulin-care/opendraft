@@ -125,6 +125,11 @@ export const approveMerge: Scenario = {
     { target: 'proposal-review', note: 'Pull request 5 is open with an approved round and main tagged v1.0.0.' },
     { target: 'review-save-bar', note: 'Submit the approve decision from the save bar.' },
     {
+      target: 'approve-merge-open',
+      note: 'Open the approve dialog to merge the round and tag the next version.',
+      action: { click: 'approve-merge-open' },
+    },
+    {
       target: 'approve-merge-submit',
       note: 'The approve dialog merges at the head sha you reviewed and tags the merge.',
       expect: 'The merge lands and the new tag continues the released version.',
@@ -147,6 +152,11 @@ export const mergeHeadMoved: Scenario = {
   friction: 'stale',
   steps: [
     { target: 'proposal-review', note: 'Pull request 6 looks approved and ready to merge.' },
+    {
+      target: 'approve-merge-open',
+      note: 'Open the approve dialog to confirm the merge.',
+      action: { click: 'approve-merge-open' },
+    },
     {
       target: 'approve-merge-submit',
       note: 'Confirm the merge from the approve dialog.',
@@ -172,8 +182,14 @@ export const mergeNotMergeable: Scenario = {
   steps: [
     { target: 'proposal-review', note: 'Pull request 7 rewrites the same introduction block as main.' },
     {
-      target: 'merge-bar',
-      note: 'Open the merge dialog for the pull request.',
+      target: 'approve-merge-open',
+      note: 'Press Next to open the merge dialog for the pull request.',
+      action: { click: 'approve-merge-open' },
+    },
+    {
+      target: 'approve-merge-submit',
+      note: 'Press Next to confirm the merge and see the conflict report.',
+      action: { click: 'approve-merge-submit' },
       expect: 'Merging reports a conflict instead of creating a merge commit.',
     },
   ],
@@ -220,6 +236,11 @@ export const versionTag: Scenario = {
     {
       target: 'proposal-review',
       note: 'Pull request 8 is approved and the repository already carries v1.0.0 and v1.1.0.',
+    },
+    {
+      target: 'approve-merge-open',
+      note: 'Open the approve dialog to tag the merge as the next version.',
+      action: { click: 'approve-merge-open' },
     },
     {
       target: 'approve-merge-submit',

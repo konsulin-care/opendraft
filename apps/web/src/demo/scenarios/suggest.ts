@@ -137,13 +137,19 @@ export const revisionNeeded: Scenario = {
     'The contributor reopens their open pull request after a maintainer requested changes.',
   group: 'suggest',
   goal: 'Reopen your pull request after a maintainer requested changes.',
-  friction: 'conflict',
+  friction: 'changes-requested',
   steps: [
     { target: 'review-sidebar', note: 'The open pull request carries a changes-requested review.' },
+    {
+      target: 'reader-action-icon',
+      note: 'Press Next to click Edit and open the editor for your open pull request.',
+      action: { click: 'reader-action-icon' },
+    },
     {
       target: 'manuscript-view',
       note: 'Revise the block the maintainer commented on, then update the suggestion.',
       expect: 'Updating replaces the open pull request instead of opening a second one.',
+      waitFor: 10000,
     },
   ],
   persona: 'demo-contributor',
@@ -186,11 +192,21 @@ export const updateConflict: Scenario = {
   goal: 'Update your suggestion when main rewrote the same block.',
   friction: 'conflict',
   steps: [
-    { target: 'freshness-banner', note: 'The default branch moved while your suggestion was open.' },
+    {
+      target: 'freshness-banner',
+      note: 'The default branch moved while your suggestion was open.',
+      waitFor: 10000,
+    },
+    {
+      target: 'freshness-update',
+      note: 'Press Next to click Update and bring the suggestion up to date.',
+      action: { click: 'freshness-update' },
+    },
     {
       target: 'conflict-file-view',
-      note: 'Update the suggestion to bring it up to date.',
-      expect: 'The introduction reports a conflict and keeps both sides for resolving.',
+      note: 'The introduction reports a conflict and keeps both sides for resolving.',
+      expect: 'The conflict keeps both sides available for resolving.',
+      waitFor: 10000,
     },
   ],
   persona: 'demo-contributor',

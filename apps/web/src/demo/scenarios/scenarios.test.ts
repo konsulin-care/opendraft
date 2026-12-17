@@ -23,7 +23,7 @@ import {
 } from './scenario-test-kit';
 import { seedScenario } from './seed-scenario';
 import { SUGGEST_SCENARIOS } from './suggest';
-import type { Scenario } from './types';
+import { FRICTION_LABELS, type Scenario } from './types';
 
 if (!globalThis.crypto?.subtle) {
   Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
@@ -43,7 +43,7 @@ const SUGGEST_PERSONAS: Record<string, string> = {
 const REVIEW_IDS = ['maintainer-round', 'approve-merge', 'merge-head-moved', 'merge-not-mergeable', 'version-tag'];
 
 /** Friction values a scenario may declare. */
-const FRICTIONS = ['happy', 'conflict', 'stale', 'read-only'];
+const FRICTIONS = ['happy', 'changes-requested', 'conflict', 'stale', 'read-only'];
 
 const OWNER = 'demo-lab';
 const REPO = 'paper';
@@ -93,10 +93,20 @@ describe('scenario metadata', () => {
     }
   });
 
-  it('points every tour step at a data-testid that exists in the app sources', () => {
+  it('labels changes-requested and tags revision-needed with it', () => {
+    expect(FRICTION_LABELS['changes-requested']).toBe('changes requested');
+    expect(getScenario('revision-needed')?.friction).toBe('changes-requested');
+  });
+
+  it('points every step target and action click at a data-testid in app sources', () => {
     const ids = sourceTestIds();
     for (const { id, steps } of SCENARIOS) {
-      for (const step of steps) expect(ids.has(step.target), `${id}: ${step.target}`).toBe(true);
+      for (const step of steps) {
+        expect(ids.has(step.target), `${id}: ${step.target}`).toBe(true);
+        if (step.action) {
+          expect(ids.has(step.action.click), `${id}: click ${step.action.click}`).toBe(true);
+        }
+      }
     }
   });
 
@@ -104,6 +114,33 @@ describe('scenario metadata', () => {
     for (const scenario of READER_SCENARIOS) expect(scenario.group).toBe('read');
     for (const scenario of SUGGEST_SCENARIOS) expect(scenario.group).toBe('suggest');
     for (const scenario of REVIEW_SCENARIOS) expect(scenario.group).toBe('review');
+  });
+});
+
+describe('tour step scripts', () => {
+  const script = (id: string) =>
+    (getScenario(id) as Scenario).steps.map(({ target, action, waitFor }) => ({
+      target,
+      click: action?.click,
+      waitFor: waitFor ?? 0,
+    }));
+
+  it.each<[string, [string, string | undefined][], number[]]>([
+    ['revision-needed', [['review-sidebar', undefined], ['reader-action-icon', 'reader-action-icon'], ['manuscript-view', undefined]], [2]],
+    ['update-conflict', [['freshness-banner', undefined], ['freshness-update', 'freshness-update'], ['conflict-file-view', undefined]], [0, 2]],
+    ['merge-not-mergeable', [['proposal-review', undefined], ['approve-merge-open', 'approve-merge-open'], ['approve-merge-submit', 'approve-merge-submit']], []],
+  ])('runs the %s step script', (id, pairs, waitIndices) => {
+    const steps = script(id);
+    expect(steps.map((step) => [step.target, step.click])).toEqual(pairs);
+    for (const index of waitIndices) expect(steps[index].waitFor).toBeGreaterThan(0);
+  });
+
+  it('opens the approve dialog before approve-merge-submit in the merge scenarios', () => {
+    for (const id of ['approve-merge', 'merge-head-moved', 'merge-not-mergeable', 'version-tag']) {
+      const targets = script(id).map((step) => step.target);
+      expect(targets.indexOf('approve-merge-open'), id).toBeGreaterThanOrEqual(0);
+      expect(targets.indexOf('approve-merge-open'), id).toBeLessThan(targets.indexOf('approve-merge-submit'));
+    }
   });
 });
 
@@ -203,9 +240,7 @@ describe('seedScenario pull numbering', () => {
       flags: { mergeable: false },
     };
     const gitstub = makeGitstub();
-
     await seedScenario(gitstub, scenario);
-
     const state = await gitstub.state.load();
     expect(state.pulls).toHaveLength(1);
     expect(state.nextPull).toBe(5);
@@ -214,8 +249,11 @@ describe('seedScenario pull numbering', () => {
 });
 
 describe('review scenario merging', () => {
-  it('seeds the merge-not-mergeable pull so merging reports not-mergeable', async () => {
-    const scenario = getScenario('merge-not-mergeable') as Scenario;
+  it.each([
+    ['merge-not-mergeable', 'not-mergeable'],
+    ['merge-head-moved', 'head-moved'],
+  ])('seeds %s so merging reports %s', async (id, kind) => {
+    const scenario = getScenario(id) as Scenario;
     const pull = scenario.pulls?.[0];
     expect(pull).toBeDefined();
     const gitstub = makeGitstub();
@@ -223,23 +261,7 @@ describe('review scenario merging', () => {
     const fetchFn = gitstubFetch(gitstub);
     const found = await findSuggestionPull(OWNER, REPO, pull?.head ?? '', fetchFn);
     expect(found?.headSha).toBeTruthy();
-    await expect(mergePull(OWNER, REPO, pull?.number ?? 0, found?.headSha ?? '', fetchFn)).resolves.toEqual({
-      kind: 'not-mergeable',
-    });
-  });
-
-  it('seeds the merge-head-moved pull so merging the shown head reports head-moved', async () => {
-    const scenario = getScenario('merge-head-moved') as Scenario;
-    const pull = scenario.pulls?.[0];
-    expect(pull).toBeDefined();
-    const gitstub = makeGitstub();
-    await seedScenario(gitstub, scenario);
-    const fetchFn = gitstubFetch(gitstub);
-    const found = await findSuggestionPull(OWNER, REPO, pull?.head ?? '', fetchFn);
-    expect(found?.headSha).toBeTruthy();
-    await expect(mergePull(OWNER, REPO, pull?.number ?? 0, found?.headSha ?? '', fetchFn)).resolves.toEqual({
-      kind: 'head-moved',
-    });
+    await expect(mergePull(OWNER, REPO, pull?.number ?? 0, found?.headSha ?? '', fetchFn)).resolves.toEqual({ kind });
   });
 });
 
@@ -249,37 +271,21 @@ describe('update-conflict seeding', () => {
     const repository = Object.keys(scenario.repos)[0];
     const spec = scenario.repos[repository];
     const gitstub = makeGitstub();
-
     await seedScenario(gitstub, scenario);
-
     expect(scenario.startPath).toBe('/');
     expect(scenario.flags?.resumeDraft).toBe(true);
-
     const branchNames = (await gitstub.repos.listBranches(OWNER, REPO)).map((b) => b.name);
     expect(branchNames).toContain(spec.defaultBranch);
     expect(branchNames).toContain('od-demo-contributor/20231114-222000');
-
     const fetchFn = gitstubFetch(gitstub);
-    const branches = await listSuggestionBranches(
-      OWNER,
-      REPO,
-      draftPrefix('demo-contributor'),
-      fetchFn,
-    );
+    const branches = await listSuggestionBranches(OWNER, REPO, draftPrefix('demo-contributor'), fetchFn);
     expect(branches.map((branch) => branch.name)).toContain('od-demo-contributor/20231114-222000');
-    const found = await findSuggestionPull(
-      OWNER,
-      REPO,
-      `${OWNER}:od-demo-contributor/20231114-222000`,
-      fetchFn,
-    );
+    const found = await findSuggestionPull(OWNER, REPO, `${OWNER}:od-demo-contributor/20231114-222000`, fetchFn);
     expect(found?.number).toBe(3);
-
     const base = await readRefFiles(gitstub, repository, 'base');
     const remote = await readRefFiles(gitstub, repository, spec.defaultBranch);
     const local = await readRefFiles(gitstub, repository, 'od-demo-contributor/20231114-222000');
     const conflicts = collectConflicts(await mergeTree({ base, remote, local }));
-
     expect(conflicts.length).toBeGreaterThan(0);
     expect(conflicts[0]).toMatchObject({
       kind: 'conflict',
