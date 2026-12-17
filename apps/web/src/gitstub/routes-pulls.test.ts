@@ -12,7 +12,7 @@ import { createPullRequest, createRepo, forkRepo } from '../github/bff-client';
 import { findSuggestionPull } from '../github/bff-suggest';
 import { pullRoutes } from './routes-pulls';
 import { createGitstubFetch } from './router';
-import type { GitstubFs } from './state';
+import type { GitstubFs, GitstubPull } from './state';
 import { createDefaultState, GitstubStateStore } from './state';
 
 /** Author identity used by the seeded fixtures. */
@@ -42,6 +42,27 @@ const SPEC: RepoSpec = {
   ],
 };
 
+/** Seeded pull request with an optional review state. */
+type SeededPull = GitstubPull & { reviewState?: 'changes_requested' | 'approved' | 'none' };
+
+/** Build a seeded pull request fixture for the suggestion branch. */
+function seededPull(reviewState?: 'changes_requested' | 'approved' | 'none'): SeededPull {
+  return {
+    number: 1,
+    owner: 'demo-lab',
+    repo: 'paper',
+    title: 'Suggestion',
+    body: 'Please review',
+    head: 'od-contributor/suggestion',
+    base: 'main',
+    url: 'https://github.com/demo-lab/paper/pull/1',
+    state: 'open',
+    author: 'demo-contributor',
+    createdAt: '2023-11-14T22:20:00.000Z',
+    ...(reviewState ? { reviewState } : {}),
+  };
+}
+
 /** Gitstub fixture with a seeded repository and an active persona. */
 interface Fixture {
   /** Fetch function serving the gitstub routes. */
@@ -57,7 +78,10 @@ interface Fixture {
  * @param activePersona - Login of the signed-in persona, or null.
  * @returns The fetch function and repository store.
  */
-async function setup(activePersona: string | null = 'demo-contributor'): Promise<Fixture> {
+async function setup(
+  activePersona: string | null = 'demo-contributor',
+  pulls: SeededPull[] = [],
+): Promise<Fixture> {
   const fs = new MemoryFS();
   const repos = new GitstubStore(fs, '/repos');
   await repos.create('demo-lab', 'paper', SPEC);
@@ -67,7 +91,7 @@ async function setup(activePersona: string | null = 'demo-contributor'): Promise
     writeFile: (path, data) => fs.promises.writeFile(path, data),
   };
   const stateStore = new GitstubStateStore(stateFs);
-  await stateStore.save({ ...createDefaultState(), activePersona });
+  await stateStore.save({ ...createDefaultState(), activePersona, pulls });
 
   const fetchFn = createGitstubFetch(pullRoutes(repos), stateStore) as unknown as typeof fetch;
   return { fetchFn, repos, fs };
@@ -110,6 +134,40 @@ describe('gitstub pull requests', () => {
     await expect(
       findSuggestionPull('demo-lab', 'paper', 'od-contributor/missing', fetchFn),
     ).resolves.toBeNull();
+  });
+});
+
+describe('gitstub seeded pull review state', () => {
+  it('returns the seeded changes_requested review state', async () => {
+    const { fetchFn } = await setup('demo-contributor', [seededPull('changes_requested')]);
+
+    const pull = await findSuggestionPull('demo-lab', 'paper', 'od-contributor/suggestion', fetchFn);
+
+    expect(pull).toMatchObject({ reviewState: 'changes_requested' });
+  });
+
+  it('matches an owner:branch query against an unqualified stored head', async () => {
+    const { fetchFn, repos } = await setup('demo-contributor', [seededPull()]);
+
+    const pull = await findSuggestionPull(
+      'demo-lab',
+      'paper',
+      'demo-lab:od-contributor/suggestion',
+      fetchFn,
+    );
+
+    expect(pull).toMatchObject({
+      number: 1,
+      headSha: await repos.branchSha('demo-lab', 'paper', 'od-contributor/suggestion'),
+    });
+  });
+
+  it('returns reviewState none for a pull without a recorded review state', async () => {
+    const { fetchFn } = await setup('demo-contributor', [seededPull()]);
+
+    const pull = await findSuggestionPull('demo-lab', 'paper', 'od-contributor/suggestion', fetchFn);
+
+    expect(pull).toMatchObject({ reviewState: 'none' });
   });
 });
 
