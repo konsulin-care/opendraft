@@ -192,10 +192,13 @@ export class LocalRepo {
 
   /**
    * Rename a branch, moving HEAD with it when the branch is currently checked out.
+   * Renaming a branch to its own name is a no-op: isomorphic-git would create
+   * the target ref and reject the existing name.
    * @param oldName - Existing branch name.
    * @param newName - New branch name.
    */
   async renameBranch(oldName: string, newName: string): Promise<void> {
+    if (oldName === newName) return;
     const current = await git.currentBranch({ fs: this.fs, dir: this.dir });
     await git.renameBranch({
       fs: this.fs,
