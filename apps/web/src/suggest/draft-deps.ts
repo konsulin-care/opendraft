@@ -14,7 +14,7 @@ import { createConflictSessionStore, createMemoryConflictStorage } from '../conf
 import { createWorkspaceConflictStorage } from '../conflicts/workspace-conflict-storage';
 import { createRepo } from '../github/bff-client';
 import type { BffSession } from '../github/bff-client';
-import type { DraftActionContext, DraftSnapshot } from '../hooks/use-draft';
+import type { DraftActionContext, DraftSnapshot, UseDraftDeps } from '../hooks/use-draft';
 import type { DraftSectionDeps } from '../hooks/use-draft-section';
 import { readRevisionStat } from './diff-stat';
 import type { DiffStat, RevisionStatOptions } from './diff-stat';
@@ -29,6 +29,7 @@ export interface DraftSectionDepsOptions extends RevisionStatOptions {
   sweep?: SweepProject;
   checkDeps?: CheckSuggestionDeps;
   conflictDeps?: ConflictActions;
+  onSourceChanged?: UseDraftDeps['onSourceChanged'];
 }
 
 /** Browser actions that finish or abort a project's pending session. */
@@ -231,10 +232,8 @@ function draftLifecycle(need: RequireSession) {
         import('./restart'),
         import('./browser-deps'),
       ]);
-      return restartSuggestion(
-        context.project.id,
-        await createRestartDeps(need(), context.project.id),
-      );
+      const deps = await createRestartDeps(need(), context.project.id);
+      return restartSuggestion(context.project.id, deps);
     },
   };
 }
@@ -296,5 +295,6 @@ export function createDraftSectionDeps(
     revisionStat: (project) => readRevisionStat(project, options),
     finishMerge: async (context) => (await actions()).finishMerge(context.project.id),
     abortMerge: async (context) => (await actions()).abortMerge(context.project.id),
+    onSourceChanged: options.onSourceChanged,
   };
 }

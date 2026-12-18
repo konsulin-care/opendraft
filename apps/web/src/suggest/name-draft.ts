@@ -123,6 +123,8 @@ async function loadSource(
  *
  * Renaming is only allowed while the draft has never been pushed: once the
  * branch exists remotely the name is fixed so the pull request keeps working.
+ * Naming the draft to the branch it already carries is a no-op, so a retried
+ * submit never renames onto itself.
  *
  * @param projectId - Project id of the draft.
  * @param name - Human readable draft name.
@@ -141,6 +143,7 @@ export async function applyDraftName(
   }
 
   const branch = draftBranch(deps.login, name);
+  if (branch === source.branch) return branch;
   await deps.repo.renameBranch(source.branch, branch);
   await deps.registry.setSource(projectId, { ...source, branch });
   return branch;

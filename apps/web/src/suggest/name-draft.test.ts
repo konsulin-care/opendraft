@@ -151,3 +151,17 @@ describe('applyDraftName', () => {
     ).rejects.toThrow(/not a GitHub project/);
   });
 });
+
+describe('applyDraftName idempotent naming', () => {
+  it('returns the current branch without renaming when the name maps to it', async () => {
+    const { deps, renameBranch, setSource } = applyDeps(
+      githubSource({ branch: 'od-octocat/fix-typos' }),
+    );
+
+    const branch = await applyDraftName('project-1', 'Fix typos', deps);
+
+    expect(branch).toBe('od-octocat/fix-typos');
+    expect(renameBranch).not.toHaveBeenCalled();
+    expect(setSource).not.toHaveBeenCalled();
+  });
+});

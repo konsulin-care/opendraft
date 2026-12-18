@@ -223,8 +223,23 @@ function DrawerSection({
   );
 }
 
+/**
+ * Reload the active project source after a draft action changed it.
+ *
+ * @param reload - useProjects reload that refreshes the visible project state.
+ * @param projectId - Active project id, or null when no project is open.
+ * @returns The freshly stored project record, or null.
+ */
+async function reloadDraftSource(
+  reload: () => Promise<void>,
+  projectId: string | null,
+): Promise<ProjectRecord | null> {
+  await reload();
+  return projectId === null ? null : (await projectRegistry.get(projectId)) ?? null;
+}
+
 export function App() {
-  const { workspace, projects, active, loading, error, switchTo, create, rename, remove } = useProjects();
+  const { workspace, projects, active, loading, error, switchTo, create, rename, remove, reload } = useProjects();
   const { activePath, openFile } = useActiveFile(workspace, active?.id ?? null);
   const paths = useWorkspacePaths(workspace, active);
   const { session, loginEnabled, logout } = useSession(); const owners = useOwners(session);
@@ -236,7 +251,8 @@ export function App() {
   const draft = useDraftSection({
     project: active, workspace, session, owners, pendingReview, reviewRoundCount,
     upstreamAhead: freshnessState.freshness?.state === 'behind', onUpdateFromMain: freshnessState.update,
-    manuscriptDir: dirName, deps: createDraftSectionDeps(session),
+    manuscriptDir: dirName,
+    deps: createDraftSectionDeps(session, { onSourceChanged: () => reloadDraftSource(reload, active?.id ?? null) }),
   });
   if (loading) return <div>Loading workspace...</div>;
   if (error) return <div>Error: {error.message}</div>;

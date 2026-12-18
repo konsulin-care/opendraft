@@ -12,9 +12,13 @@ export function errorMessage(error: unknown): string {
 }
 
 interface RunnerReport {
-  refresh: () => Promise<void>;
+  refresh: (override?: ProjectRecord | null) => Promise<void>;
   setError: (error: string | null) => void;
   setNotice: (notice: string | null) => void;
+  /** Re-read the project record so the snapshot and view use the fresh source. */
+  onSourceChanged?: () => Promise<ProjectRecord | null | undefined>;
+  /** Adopt the record returned by {@link onSourceChanged} for the header view. */
+  setSourceProject?: (project: ProjectRecord | null) => void;
 }
 
 interface RunOptions {
@@ -144,8 +148,8 @@ export function useSnapshot(project: ProjectRecord | null, deps: UseDraftDeps) {
   const latestProject = useRef(project);
   latestDeps.current = deps;
   latestProject.current = project;
-  const refresh = useCallback(async (): Promise<void> => {
-    const active = latestProject.current;
+  const refresh = useCallback(async (override?: ProjectRecord | null): Promise<void> => {
+    const active = override ?? latestProject.current;
     if (active === null) {
       setStatus(null);
       setPendingSaves(0);
@@ -173,6 +177,33 @@ export function useSnapshot(project: ProjectRecord | null, deps: UseDraftDeps) {
 }
 
 /**
+ * Reload the project source and refresh the snapshot after one action.
+ *
+ * @param report - Runner callbacks for reloading, refreshing and errors.
+ * @param failed - True when the action threw, so the reload is skipped.
+ */
+async function finishRun(
+  report: Pick<RunnerReport, 'refresh' | 'setError' | 'onSourceChanged' | 'setSourceProject'>,
+  failed: boolean,
+): Promise<void> {
+  const { refresh, setError, onSourceChanged, setSourceProject } = report;
+  let fresh: ProjectRecord | null | undefined;
+  if (!failed && onSourceChanged !== undefined) {
+    try {
+      fresh = await onSourceChanged();
+    } catch (thrown) {
+      setError(errorMessage(thrown));
+    }
+  }
+  if (fresh) setSourceProject?.(fresh);
+  try {
+    await refresh(fresh ?? undefined);
+  } catch (thrown) {
+    setError(errorMessage(thrown));
+  }
+}
+
+/**
  * Build the action runner for the draft workflow.
  *
  * @param project - Active project, or null when nothing is open.
@@ -187,7 +218,7 @@ export function useRunner(
   const busyRef = useRef(false);
   const latestProject = useRef(project);
   latestProject.current = project;
-  const { refresh, setError, setNotice } = report;
+  const { refresh, setError, setNotice, onSourceChanged, setSourceProject } = report;
   const run = useCallback(
     async <T,>(
       work: () => Promise<T>,
@@ -208,18 +239,14 @@ export function useRunner(
         failure = thrown;
         setError(errorMessage(thrown));
       } finally {
-        try {
-          await refresh();
-        } catch (thrown) {
-          setError(errorMessage(thrown));
-        }
+        await finishRun({ refresh, setError, onSourceChanged, setSourceProject }, failed);
         busyRef.current = false;
         setBusy(false);
       }
       if (failed && options.rethrow) throw failure;
       return result;
     },
-    [refresh, setError, setNotice],
+    [onSourceChanged, refresh, setError, setSourceProject, setNotice],
   );
   const context = useCallback((): DraftActionContext | null => {
     const active = latestProject.current;

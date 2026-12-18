@@ -124,6 +124,8 @@ export interface UseProjectsResult {
   error: Error | null;
   /** Switch the active project: touches it and persists the choice. */
   switchTo: (id: string) => Promise<void>;
+  /** Re-read the active record and project list from the registry without touching it. */
+  reload: () => Promise<void>;
   /** Register a new project, scaffold its workspace, and switch to it. */
   create: (name: string, manuscriptId: string) => Promise<ProjectRecord>;
   /** Rename a project (the id never changes). */
@@ -283,15 +285,14 @@ export function useProjects(): UseProjectsResult {
   useBootEffect(activate, setError, setLoading);
   const workspace = useActiveWorkspace(activeId, setError);
   const mutations = useProjectMutations(activeId, activate, setActive, setProjects);
+  const reload = useCallback(async () => {
+    const record = activeId === null ? undefined : await projectRegistry.get(activeId);
+    setActive(record ?? null);
+    setProjects(await projectRegistry.list());
+  }, [activeId]);
 
   return {
-    projects,
-    active,
-    workspace,
-    repository: projectRepository(active),
-    loading,
-    error,
-    switchTo: activate,
-    ...mutations,
+    projects, active, workspace, repository: projectRepository(active),
+    loading, error, switchTo: activate, reload, ...mutations,
   };
 }

@@ -168,4 +168,15 @@ describe('LocalRepo.renameBranch', () => {
       git.resolveRef({ fs, dir: DIR, ref: 'main' }),
     ).rejects.toThrow();
   });
+
+  it('resolves without renaming when old and new names are identical', async () => {
+    const { fs, repo } = await initRepo();
+    const head = await git.resolveRef({ fs, dir: DIR, ref: 'HEAD' });
+
+    await repo.renameBranch('main', 'main');
+
+    expect(await git.currentBranch({ fs, dir: DIR })).toBe('main');
+    expect(await git.resolveRef({ fs, dir: DIR, ref: 'HEAD' })).toBe(head);
+    expect(await git.resolveRef({ fs, dir: DIR, ref: 'main' })).toBe(head);
+  });
 });

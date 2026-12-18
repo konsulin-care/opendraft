@@ -191,6 +191,9 @@ async function fastForwardTo(
 /**
  * Integrate a moved remote draft branch into the local branch.
  *
+ * A never-pushed draft has no remote branch to integrate, so it reports
+ * current without fetching anything.
+ *
  * @param projectId Project id of the draft.
  * @param deps Injected git, registry, workspace and conflict dependencies.
  * @returns Up-to-date, fast-forwarded, merged with authors, or conflicted.
@@ -203,6 +206,7 @@ export async function integrateRemote(
   const project = await deps.registry.get(projectId);
   if (!project) throw new Error(`Project not found: ${projectId}`);
   const source = await loadSource(projectId, deps);
+  if (!source.pushed) return { kind: 'current' };
   const repo = await deps.openRepo(project);
   const url = deps.relayUrl(source.owner, source.repo);
 
