@@ -36,6 +36,11 @@ function forkProject(): ProjectRecord {
   if (source.kind !== 'github') throw new Error('expected a GitHub source');
   return { ...PROJECT, source: { ...source, forkBase: 'fork-sha' } };
 }
+/** Build a GitHub project record with a branch and push flag. */
+function recordWith(branch: string, pushed: boolean): ProjectRecord {
+  const source = PROJECT.source as Extract<ProjectRecord['source'], { kind: 'github' }>;
+  return { ...PROJECT, source: { ...source, branch, pushed } };
+}
 /** Render the hook and wait until the initial load has finished. */
 async function renderReady(deps: UseDraftDeps) {
   const rendered = renderHook(() => useDraft(PROJECT, deps));
@@ -248,5 +253,47 @@ describe('useDraft errors', () => {
     await act(async () => { await expect(result.current.save()).resolves.toBeUndefined(); });
     expect(result.current.error).toBe('save failed');
     expect(result.current.busy).toBe(false);
+  });
+});
+
+describe('useDraft source reload', () => {
+  it('calls onSourceChanged after a successful action and reloads from its record', async () => {
+    const reloaded = recordWith('od-octocat/untitled-draft', false);
+    const onSourceChanged = vi.fn(async () => reloaded);
+    const deps = makeDeps({ onSourceChanged });
+    const { result } = await renderReady(deps);
+    await act(async () => { await result.current.save(); });
+    expect(onSourceChanged).toHaveBeenCalledTimes(1);
+    expect(deps.load).toHaveBeenLastCalledWith(reloaded);
+    expect(result.current.error).toBeNull();
+  });
+});
+
+describe('useDraft restart header', () => {
+  it('shows Submit after a restart merge clears the deleted branch', async () => {
+    const reloaded = recordWith('od-octocat/untitled-draft', false);
+    const load = vi.fn(async (project: ProjectRecord) => {
+      const s = project.source;
+      const fresh = s.kind === 'github' && !s.pushed && s.branch === 'od-octocat/untitled-draft';
+      return { status: { state: fresh ? 'local-only' as const : 'branch-deleted' as const }, pendingSaves: 0 };
+    });
+    const deps = makeDeps({ load, onSourceChanged: vi.fn(async () => reloaded) });
+    const project = recordWith('od-octocat/paper', true);
+    const { result } = renderHook(() => useDraft(project, deps));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.view.primary).toBe('Start a new draft');
+    await act(async () => { await result.current.startNew(); });
+    expect(result.current.view.primary).toBe('Submit');
+    expect(result.current.view.chip).toBe('Draft');
+  });
+});
+
+describe('useDraft skipped reload', () => {
+  it('does not call onSourceChanged when an action throws', async () => {
+    const onSourceChanged = vi.fn(async () => PROJECT);
+    const send = vi.fn(async (): Promise<SendSuggestionResult> => { throw new Error('send failed'); });
+    const { result } = await renderReady(makeDeps({ onSourceChanged, send }));
+    await act(async () => { await expect(result.current.send()).rejects.toThrow('send failed'); });
+    expect(onSourceChanged).not.toHaveBeenCalled();
   });
 });

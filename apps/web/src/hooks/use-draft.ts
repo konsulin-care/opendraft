@@ -41,6 +41,12 @@ export interface ConflictDeps {
 }
 export interface UseDraftDeps extends ConflictDeps {
   load: (project: ProjectRecord) => Promise<DraftSnapshot>;
+  /**
+   * Re-read the project record after an action changed the stored source.
+   * Called after a successful action; its record then drives the snapshot
+   * refresh and the header view instead of the project prop.
+   */
+  onSourceChanged?: () => Promise<ProjectRecord | null | undefined>;
   /** Read manuscript block files at a commit sha for the change preview. */
   readForkBase?: (project: ProjectRecord, sha: string) => Promise<Map<string, string>>;
   save: (context: DraftActionContext) => Promise<SaveGitHubResult>;
@@ -237,10 +243,14 @@ export function useDraft(
 ): UseDraftResult {
   const snapshot = useSnapshot(project, deps);
   const ui = useUi();
+  const [sourceProject, setSourceProject] = useState<ProjectRecord | null>(project);
+  useEffect(() => { setSourceProject(project); }, [project]);
   const runner = useRunner(project, {
     refresh: snapshot.refresh,
     setError: snapshot.setError,
     setNotice: ui.setNotice,
+    onSourceChanged: deps.onSourceChanged,
+    setSourceProject,
   });
   const actions = createActions(deps, runner, {
     showNotice: ui.showNotice,
@@ -250,7 +260,7 @@ export function useDraft(
   const merge = useMergeActions(deps, snapshot, ui, runner);
   const { showChanges, showingChanges } = useShowChanges(project, deps);
   const view = draftView({
-    source: project?.source ?? { kind: 'local' },
+    source: sourceProject?.source ?? { kind: 'local' },
     state: snapshot.status?.state ?? 'local-only',
     pendingSaves: snapshot.pendingSaves,
     pendingReview,
