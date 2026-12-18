@@ -267,3 +267,31 @@ describe('useProjects mutations', () => {
     expect(await projectRegistry.list()).toHaveLength(1);
   });
 });
+
+describe('useProjects reload', () => {
+  it('re-reads the active record after an external setSource without touching lastOpenedAt', async () => {
+    const { result } = await bootProjects();
+    const active = result.current.active!;
+    const updated: ProjectSourceGitHub = {
+      kind: 'github',
+      owner: 'octocat',
+      repo: 'draft',
+      branch: 'od-octocat/paper',
+      upstream: { owner: 'konsulin-care', repo: 'draft', defaultBranch: 'main' },
+      private: false,
+      pushed: true,
+      syncedSha: 'sha-1',
+      digest: {},
+      pullNumber: null,
+    };
+    await projectRegistry.setSource(active.id, updated);
+
+    await act(async () => {
+      await result.current.reload();
+    });
+
+    expect(result.current.active?.source).toEqual(updated);
+    expect(result.current.projects[0].source).toEqual(updated);
+    expect(result.current.active?.lastOpenedAt).toBe(active.lastOpenedAt);
+  });
+});
