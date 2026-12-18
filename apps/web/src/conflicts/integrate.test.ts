@@ -254,3 +254,19 @@ describe('integrateRemote already current', () => {
     expect(deps.push).not.toHaveBeenCalled();
   });
 });
+
+describe('integrateRemote unpushed draft', () => {
+  it('reports current and never fetches a draft branch that was never pushed', async () => {
+    const { deps } = makeDeps(REMOTE_CLEAN, LOCAL_CLEAN);
+    vi.mocked(deps.registry.get).mockResolvedValue({
+      ...record(),
+      source: { ...source(), pushed: false },
+    });
+
+    const result = await integrateRemote('project-1', deps);
+
+    expect(result).toEqual({ kind: 'current' });
+    expect(deps.fetch).not.toHaveBeenCalled();
+    expect(deps.commitTree).not.toHaveBeenCalled();
+  });
+});
