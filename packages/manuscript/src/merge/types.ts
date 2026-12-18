@@ -26,9 +26,12 @@ export type Resolution =
   | { kind: 'remote' }
   | { kind: 'combined'; text: string };
 
+/** Where a clean merged segment came from. */
+export type MergeOrigin = 'base' | 'local' | 'remote' | 'both';
+
 /** One piece of a merged file. */
 export type MergedSegment =
-  | { kind: 'clean'; text: string }
+  | { kind: 'clean'; text: string; origin?: MergeOrigin }
   | { kind: 'conflict'; hunk: ConflictHunk };
 
 /** A file after the three-way merge. */

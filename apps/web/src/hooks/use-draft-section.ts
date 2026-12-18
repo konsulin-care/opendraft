@@ -1,5 +1,5 @@
 /** Header draft section: split action and workflow dialogs. */
-import { Fragment, Suspense, createElement, lazy, useCallback, useEffect, useState } from 'react';
+import { createElement, useCallback, useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import type { ProjectRecord, WorkspaceAdapter } from '@opendraft/workspace';
 import type { BffSession, Owner } from '../github/bff-client';
@@ -21,14 +21,11 @@ import { DRAFT_NOTICE_TIMEOUT_MS, useDraft, type UseDraftDeps, type UseDraftResu
 import { headerStatus, type HeaderStatus } from './draft-header-status';
 import { useChangeTracker } from './use-change-tracker';
 import { runAction } from './draft-section-actions';
+import { NOOP_CONFLICTS, conflictsOf, type DraftSectionConflicts } from './draft-section-conflicts';
 
 type DialogMode = 'send' | 'update' | 'publish';
 type Gate = 'sign-in' | 'install';
 const h = createElement;
-/** Conflict list chunk: mounts only while a merge is pending, so it stays off the editor route. */
-const ConflictList = lazy(() =>
-  import('../components/conflicts/ConflictList').then((m) => ({ default: m.ConflictList })),
-);
 export interface DraftSectionDeps extends UseDraftDeps {
   openFile?: (path: string) => void;
   runPreflight?: (workspace: WorkspaceAdapter | null) => Promise<PreflightResult>;
@@ -43,7 +40,10 @@ export interface UseDraftSectionInput {
   manuscriptDir?: string | null; reviewRoundCount?: number; upstreamAhead?: boolean;
   onUpdateFromMain?: () => unknown;
 }
-export interface DraftSection { action: ReactNode; status: HeaderStatus | null; dialogs: ReactNode; panel: ReactNode }
+export interface DraftSection {
+  action: ReactNode; status: HeaderStatus | null; dialogs: ReactNode; panel: ReactNode;
+  conflicts: DraftSectionConflicts;
+}
 interface RoundState { result: PublishRoundResult | null; busy: boolean; pendingSaves: number }
 interface SectionContext {
   project: ProjectRecord; workspace: WorkspaceAdapter | null; session: BffSession | null;
@@ -106,8 +106,7 @@ async function browserPublishRound(session: BffSession, input: PublishRoundInput
 }
 /** Wrap a node in the conflict context of the active draft. */
 function withConflicts(context: SectionContext, node: ReactNode): ReactNode {
-  const { session, decisions, resolveHunk } = context.draft;
-  return h(ConflictProvider, { session, decisions, resolveHunk, children: node });
+  return h(ConflictProvider, { ...conflictsOf(context.draft), children: node });
 }
 
 function actionNode(context: SectionContext | null): ReactNode {
@@ -189,7 +188,7 @@ function dialogNodes(props: DialogNodesProps): ReactNode {
   const link = reviewLinkDialog(context);
   if (link !== null) children.push(link);
   if (gate !== null) children.push(gatePopover(gate, context, closeGate));
-  return children.length === 0 ? null : h(Fragment, null, ...children);
+  return children.length === 0 ? null : children;
 }
 function panelNode(context: SectionContext | null, panel: SubmitPanelState): ReactNode {
   const mode = panel.mode;
@@ -289,10 +288,12 @@ export function useDraftSection({
       source: context.project.source, draftLabel: context.draft.view.chip, status: context.draft.status,
       error: context.draft.error, notice: notice ?? context.draft.notice,
     }),
-    dialogs: context === null ? null : withConflicts(context, h(Fragment, null, h(Suspense, { fallback: null }, h(ConflictList)),
+    dialogs: context === null ? null : withConflicts(
+      context,
       dialogNodes({ context, mode, gate, running: local.running, result: local.result, closeDialog, closeGate }),
-    )),
+    ),
     panel: context === null ? null : withConflicts(context, panelNode(context, panel)),
+    conflicts: context === null ? NOOP_CONFLICTS : conflictsOf(context.draft),
   };
 }
 export default useDraftSection;

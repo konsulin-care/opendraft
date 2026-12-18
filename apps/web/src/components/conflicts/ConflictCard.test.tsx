@@ -54,13 +54,28 @@ function renderCard() {
 }
 
 describe('ConflictCard panes', () => {
-  it('renders your version and the remote version labelled with the author and relative time', () => {
-    renderCard();
+  it('renders Yours and Theirs panes tagged with their side', () => {
+    const { container } = render(
+      <ConflictCard hunk={HUNK} author={AUTHOR} decision={null} onResolve={vi.fn()} />,
+    );
 
-    expect(screen.getByText('Your version')).toBeInTheDocument();
+    const localPane = screen.getByText('Yours').closest('[data-side]');
+    expect(localPane).toHaveAttribute('data-side', 'local');
+    expect(localPane).toHaveClass('border-blue-600', 'bg-blue-50');
     expect(screen.getByText(LOCAL)).toBeInTheDocument();
-    expect(screen.getByText('@alice · 2 hours ago')).toBeInTheDocument();
+
+    const remotePane = screen.getByText('Theirs · @alice').closest('[data-side]');
+    expect(remotePane).toHaveAttribute('data-side', 'remote');
+    expect(remotePane).toHaveClass('border-slate-800', 'bg-gray-100');
     expect(screen.getByText(REMOTE)).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-side="local"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-side="remote"]')).toHaveLength(1);
+  });
+
+  it('renders Theirs without an author when the author is unknown', () => {
+    render(<ConflictCard hunk={HUNK} author={null} decision={null} onResolve={vi.fn()} />);
+
+    expect(screen.getByText('Theirs')).toBeInTheDocument();
   });
 
   it('renders a null side as Deleted', () => {
@@ -86,17 +101,17 @@ describe('ConflictCard panes', () => {
 });
 
 describe('ConflictCard resolutions', () => {
-  it('reports a local resolution for Use yours', () => {
+  it('reports a local resolution for Keep yours', () => {
     const { onResolve } = renderCard();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use yours' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep yours' }));
     expect(onResolve).toHaveBeenCalledWith({ kind: 'local' });
   });
 
-  it('reports a remote resolution for Use theirs', () => {
+  it('reports a remote resolution for Keep theirs', () => {
     const { onResolve } = renderCard();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use theirs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep theirs' }));
     expect(onResolve).toHaveBeenCalledWith({ kind: 'remote' });
   });
 });
@@ -123,7 +138,7 @@ describe('ConflictCard combine', () => {
     const onResolve = vi.fn();
     render(<ChangingCard onResolve={onResolve} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Combine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep both' }));
     const editor = screen.getByLabelText('Combined text');
     expect(editor).toHaveValue(`${REMOTE}\n\n${LOCAL}`);
 
@@ -132,6 +147,29 @@ describe('ConflictCard combine', () => {
 
     expect(onResolve).toHaveBeenCalledWith({ kind: 'combined', text: 'Merged by hand.' });
     expect(screen.getByText('Merged by hand.')).toBeInTheDocument();
+    const resolved = screen.getByLabelText('Resolved conflict');
+    expect(resolved).toHaveAttribute('data-side', 'combined');
+    expect(resolved).toHaveClass('bg-gray-50');
     expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument();
+  });
+});
+
+describe('ConflictCard resolved', () => {
+  it.each([
+    ['local', 'border-blue-600'],
+    ['remote', 'border-slate-800'],
+    ['combined', 'border-gray-300'],
+  ] as const)('exposes data-side=%s and calls onChange from Change', (kind, borderClass) => {
+    const onChange = vi.fn();
+    const decision: Resolution = kind === 'combined' ? { kind, text: 'Combined.' } : { kind };
+    render(
+      <ConflictCard hunk={HUNK} author={AUTHOR} decision={decision} onResolve={vi.fn()} onChange={onChange} />,
+    );
+
+    const resolved = screen.getByLabelText('Resolved conflict');
+    expect(resolved).toHaveAttribute('data-side', kind);
+    expect(resolved).toHaveClass(borderClass);
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });

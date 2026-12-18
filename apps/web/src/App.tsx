@@ -6,6 +6,7 @@ import { listOwners } from './github/bff-client';
 import { AppHeader } from './components/AppHeader';
 import type { SaveStatus } from './components/AppHeader';
 import { EditorArea } from './components/EditorArea';
+import { ConflictProvider } from './conflicts/conflict-context';
 import { useDraftSection } from './hooks/use-draft-section';
 import type { HeaderStatus } from './hooks/draft-header-status';
 import { createDraftSectionDeps } from './suggest/draft-deps';
@@ -251,13 +252,15 @@ export function App() {
         returnTo={`${window.location.pathname}${window.location.search}`} action={draft.action} drawer={drawer}
       />
       <DraftFreshness project={active} state={freshnessState} />
-      <EditorArea
-        workspace={workspace} activePath={activePath} isDir={isDir}
-        file={file !== null && file.path === contentPath ? file : null}
-        projectId={active?.id ?? ''} onSaveStatusChange={setSaveStatus}
-        formattingToolbar openFile={openFile} source={active?.source} session={session}
-        onReviewUnsavedChange={setPendingReview} onReviewRoundCountChange={setReviewRoundCount}
-      />
+      <ConflictProvider {...draft.conflicts}>
+        <EditorArea
+          workspace={workspace} activePath={activePath} isDir={isDir}
+          file={file !== null && file.path === contentPath ? file : null}
+          projectId={active?.id ?? ''} onSaveStatusChange={setSaveStatus}
+          formattingToolbar openFile={openFile} source={active?.source} session={session}
+          onReviewUnsavedChange={setPendingReview} onReviewRoundCountChange={setReviewRoundCount}
+        />
+      </ConflictProvider>
       <DrawerSection
         projects={projects} active={active} switchTo={switchTo}
         create={create} rename={rename} remove={remove} drawer={drawer}

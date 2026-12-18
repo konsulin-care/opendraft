@@ -2,7 +2,8 @@
  * Storybook catalog entries for {@link ConflictFileView}.
  *
  * Each story provides a pending merge session so the view can render the
- * merged segments of the requested path.
+ * merged segments of the requested path, including tagged clean segments
+ * that show where auto-merged text came from.
  */
 
 import type { Meta, StoryObj } from '@storybook/react';
@@ -28,14 +29,34 @@ const MERGE: TreeMerge = {
     {
       path: PATH,
       segments: [
-        { kind: 'clean', text: '# Introduction\n\nWelcome to the demo manuscript.\n' },
+        {
+          kind: 'clean',
+          text: '# Introduction\n\nWelcome to the demo manuscript.\n',
+          origin: 'base',
+        },
+        {
+          kind: 'clean',
+          text: '\nAdded locally before the conflict.\n',
+          origin: 'local',
+        },
         { kind: 'conflict', hunk: HUNK },
+        {
+          kind: 'clean',
+          text: '\nEdited on GitHub after the conflict.\n',
+          origin: 'remote',
+        },
         { kind: 'clean', text: '\nThe rest of the section is unchanged.\n' },
       ],
     },
     {
       path: CLEAN_PATH,
-      segments: [{ kind: 'clean', text: '# Conclusion\n\nThanks for reading.\n' }],
+      segments: [
+        {
+          kind: 'clean',
+          text: '# Conclusion\n\nThanks for reading.\n',
+          origin: 'both',
+        },
+      ],
     },
   ],
 };
@@ -71,7 +92,7 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** A merged file with clean segments around one conflict hunk. */
+/** A merged file with tagged clean segments around one conflict hunk. */
 export const PendingMerge: Story = {};
 
 /** A merged file with no conflict hunks renders as read-only source. */

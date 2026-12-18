@@ -2,8 +2,9 @@
 /**
  * ConflictFileView tests: a merged file renders its clean segments as
  * read-only markdown source and its hunks as conflict cards in document
- * order, decisions from the context collapse a card until Change reopens
- * it, and a path without a pending merge renders nothing.
+ * order, auto-merged clean text is tagged by origin as information only,
+ * decisions from the context collapse a card until Change reopens it, and a
+ * path without a pending merge renders nothing.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -33,6 +34,7 @@ afterEach(cleanup);
 
 const PATH = 'manuscripts/demo/blocks/_intro.qmd';
 const CLEAN_PATH = 'manuscripts/demo/blocks/_outro.qmd';
+const ORIGIN_PATH = 'manuscripts/demo/blocks/_origins.qmd';
 
 const HUNK: ConflictHunk = {
   id: 'hunk-1',
@@ -48,7 +50,7 @@ const MERGE: TreeMerge = {
     {
       path: PATH,
       segments: [
-        { kind: 'clean', text: '# Intro\n\nIntro body.\n' },
+        { kind: 'clean', text: '# Intro\n\nIntro body.\n', origin: 'base' },
         { kind: 'conflict', hunk: HUNK },
         { kind: 'clean', text: 'Closing body.\n' },
       ],
@@ -56,6 +58,16 @@ const MERGE: TreeMerge = {
     {
       path: CLEAN_PATH,
       segments: [{ kind: 'clean', text: 'Clean merged file.\n' }],
+    },
+    {
+      path: ORIGIN_PATH,
+      segments: [
+        { kind: 'clean', text: 'Local paragraph.\n', origin: 'local' },
+        { kind: 'clean', text: 'Remote paragraph.\n', origin: 'remote' },
+        { kind: 'clean', text: 'Base paragraph.\n', origin: 'base' },
+        { kind: 'clean', text: 'Both paragraph.\n', origin: 'both' },
+        { kind: 'clean', text: 'Untagged paragraph.\n' },
+      ],
     },
   ],
 };
@@ -87,17 +99,19 @@ function session(authors: ConflictSession['authors'] = { [PATH]: [AUTHOR] }): Co
  * @param path - Path to render.
  * @param decisions - Decisions handed to the provider.
  * @param resolveHunk - Resolver spy handed to the provider.
+ * @param authors - Remote authors keyed by path.
  * @returns The render result.
  */
 function renderView(
   path: string = PATH,
   decisions: Record<string, Resolution> = {},
   resolveHunk = vi.fn(),
+  authors: ConflictSession['authors'] = { [PATH]: [AUTHOR] },
 ) {
   return {
     resolveHunk,
     ...render(
-      <ConflictProvider session={session()} decisions={decisions} resolveHunk={resolveHunk}>
+      <ConflictProvider session={session(authors)} decisions={decisions} resolveHunk={resolveHunk}>
         <ConflictFileView path={path} />
       </ConflictProvider>,
     ),
@@ -123,9 +137,9 @@ describe('ConflictFileView content', () => {
   it('labels the remote pane with the author recorded for the path', () => {
     renderView();
 
-    expect(screen.getByText('Your version')).toBeInTheDocument();
+    expect(screen.getByText('Yours')).toBeInTheDocument();
     expect(screen.getByText('Remote paragraph.')).toBeInTheDocument();
-    expect(screen.getByText('@alice · just now')).toBeInTheDocument();
+    expect(screen.getByText('Theirs · @alice')).toBeInTheDocument();
   });
 
   it('renders a file whose merge is clean as read-only source', () => {
@@ -152,23 +166,86 @@ describe('ConflictFileView content', () => {
   });
 });
 
+describe('ConflictFileView hunks', () => {
+  it('wraps each conflict hunk in an element tagged with its hunk id', () => {
+    const { container } = renderView();
+
+    const wrapper = container.querySelector(`[data-conflict-hunk="${HUNK.id}"]`);
+    expect(wrapper).not.toBeNull();
+    expect(wrapper).toContainElement(
+      screen.getByRole('group', { name: `Conflict in ${PATH}` }),
+    );
+  });
+});
+
+describe('ConflictFileView clean origins', () => {
+  it('tags a local clean segment with data-origin and the Yours label', () => {
+    const { container } = renderView(ORIGIN_PATH, {}, vi.fn(), {
+      [ORIGIN_PATH]: [AUTHOR],
+    });
+
+    const local = container.querySelector('[data-origin="local"]');
+    expect(local).not.toBeNull();
+    expect(local).toHaveClass('border-blue-600', 'bg-blue-50');
+    expect(local).toHaveTextContent('Local paragraph.');
+    expect(local).toHaveTextContent('Yours');
+  });
+
+  it('tags a remote clean segment with data-origin and the author label', () => {
+    const { container } = renderView(ORIGIN_PATH, {}, vi.fn(), {
+      [ORIGIN_PATH]: [AUTHOR],
+    });
+
+    const remote = container.querySelector('[data-origin="remote"]');
+    expect(remote).not.toBeNull();
+    expect(remote).toHaveClass('border-slate-800', 'bg-gray-100');
+    expect(remote).toHaveTextContent('Remote paragraph.');
+    expect(remote).toHaveTextContent('Theirs · @alice');
+  });
+
+  it('labels a remote segment Theirs when the author is unknown', () => {
+    const { container } = renderView(ORIGIN_PATH, {}, vi.fn(), {});
+
+    const remote = container.querySelector('[data-origin="remote"]');
+    expect(remote).toHaveTextContent('Theirs');
+    expect(remote).not.toHaveTextContent('@');
+  });
+
+  it('renders base, both and untagged segments plain with no label', () => {
+    const { container } = renderView(ORIGIN_PATH, {}, vi.fn(), {
+      [ORIGIN_PATH]: [AUTHOR],
+    });
+
+    for (const text of ['Base paragraph.', 'Both paragraph.', 'Untagged paragraph.']) {
+      const pre = screen.getByText(text);
+      const wrapper = pre.parentElement as HTMLElement;
+      expect(wrapper).not.toHaveAttribute('data-origin');
+      expect(wrapper).not.toHaveClass('border-blue-600', 'bg-blue-50');
+      expect(wrapper).not.toHaveClass('border-slate-800', 'bg-gray-100');
+      expect(wrapper).not.toHaveTextContent('Yours');
+      expect(wrapper).not.toHaveTextContent('Theirs');
+    }
+    expect(container.querySelectorAll('[data-origin]')).toHaveLength(2);
+  });
+});
+
 describe('ConflictFileView decisions', () => {
   it('collapses a decided hunk to its result and reopens it on Change', () => {
     renderView(PATH, { [HUNK.id]: { kind: 'local' } });
 
     expect(screen.getByText('Your paragraph.')).toBeInTheDocument();
-    expect(screen.queryByText('Use yours')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Keep yours' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
 
-    expect(screen.getByRole('button', { name: 'Use yours' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Keep yours' })).toBeInTheDocument();
     expect(screen.getByText('Remote paragraph.')).toBeInTheDocument();
   });
 
   it('reports a local resolution for the hunk through the provider resolver', () => {
     const { resolveHunk } = renderView();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use yours' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep yours' }));
 
     expect(resolveHunk).toHaveBeenCalledWith(HUNK.id, { kind: 'local' });
   });

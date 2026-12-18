@@ -95,6 +95,16 @@ describe('ReviewFooter approve and merge visibility', () => {
     expect(screen.getByRole('dialog', { name: 'Approve and merge round' })).toBeInTheDocument();
   });
 
+  it('exposes the approve-merge-open testid and opens the dialog from it', () => {
+    renderFooter('/octocat/draft/pull/12', round({ verdicts: { budi: 'approve' } }));
+
+    const button = screen.getByTestId('approve-merge-open');
+
+    expect(button).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(screen.getByRole('dialog', { name: 'Approve and merge round' })).toBeInTheDocument();
+  });
+
   it('resolves the pull route from the inner path under /@demo/<id>/', () => {
     renderFooter(
       '/@demo/approve-merge/octocat/draft/pull/12',

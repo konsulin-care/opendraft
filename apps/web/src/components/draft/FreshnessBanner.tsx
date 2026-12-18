@@ -67,6 +67,33 @@ function conflictNotice(defaultBranch: string, count: number): string {
 }
 
 /**
+ * Track the running update request and any conflict count it reports.
+ *
+ * @param onUpdate - Applies upstream commits to the draft.
+ * @returns Busy flag, conflict count and click handler.
+ */
+function useUpdateState(onUpdate: () => Promise<UpdateDraftResult>): {
+  busy: boolean;
+  conflicts: number | null;
+  handleUpdate: () => void;
+} {
+  const [busy, setBusy] = useState(false);
+  const [conflicts, setConflicts] = useState<number | null>(null);
+
+  const handleUpdate = useCallback((): void => {
+    setBusy(true);
+    void onUpdate()
+      .then((result) => {
+        if (result.kind === 'conflicted') setConflicts(result.count);
+      })
+      .catch(() => undefined)
+      .finally(() => setBusy(false));
+  }, [onUpdate]);
+
+  return { busy, conflicts, handleUpdate };
+}
+
+/**
  * Render the upstream freshness notice of a draft.
  *
  * Nothing renders for fresh, unknown, rate-limited or not-yet-checked drafts.
@@ -82,18 +109,7 @@ export function FreshnessBanner({
   onUpdate,
   onOpenConflicts,
 }: FreshnessBannerProps) {
-  const [busy, setBusy] = useState(false);
-  const [conflicts, setConflicts] = useState<number | null>(null);
-
-  const handleUpdate = useCallback((): void => {
-    setBusy(true);
-    void onUpdate()
-      .then((result) => {
-        if (result.kind === 'conflicted') setConflicts(result.count);
-      })
-      .catch(() => undefined)
-      .finally(() => setBusy(false));
-  }, [onUpdate]);
+  const { busy, conflicts, handleUpdate } = useUpdateState(onUpdate);
 
   if (freshness?.state !== 'behind') return null;
 
@@ -102,7 +118,12 @@ export function FreshnessBanner({
       <div data-testid="freshness-banner" role="status" className={BANNER}>
         <div className={LABEL}>{conflictNotice(defaultBranch, conflicts)}</div>
         <div className={ACTIONS}>
-          <button type="button" onClick={onOpenConflicts} className={buttonClass('resolve')}>
+          <button
+            type="button"
+            data-testid="freshness-resolve"
+            onClick={onOpenConflicts}
+            className={buttonClass('resolve')}
+          >
             Resolve
           </button>
         </div>
@@ -116,6 +137,7 @@ export function FreshnessBanner({
       <div className={ACTIONS}>
         <button
           type="button"
+          data-testid="freshness-update"
           onClick={handleUpdate}
           disabled={busy}
           className={buttonClass('update')}

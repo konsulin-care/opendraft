@@ -1,0 +1,99 @@
+/**
+ * Styles for the demo spotlight tour (`DemoTour`).
+ *
+ * Monochrome only: every color comes from the `--color-*` tokens declared in
+ * `index.css`. The backdrop and spotlight never take pointer events; only the
+ * card is interactive, so the highlighted control stays clickable.
+ */
+
+.demo-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.demo-tour-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--color-black);
+  opacity: 0.45;
+}
+
+.demo-tour-spotlight {
+  position: fixed;
+  border: 2px solid var(--color-white);
+  border-radius: 8px;
+  outline: 2px solid var(--color-black);
+  outline-offset: 0;
+  transition: top 120ms ease-out, left 120ms ease-out, width 120ms ease-out,
+    height 120ms ease-out;
+}
+
+.demo-tour-card {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  max-width: 340px;
+  padding: 14px 16px;
+  background: var(--color-white);
+  color: var(--color-black);
+  border: 1px solid var(--color-black);
+  border-radius: 8px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.demo-tour-note {
+  margin: 0 0 6px;
+  font-weight: 500;
+}
+
+.demo-tour-expect {
+  margin: 0 0 6px;
+  color: var(--color-muted);
+}
+
+.demo-tour-progress {
+  margin: 0 0 10px;
+  font-size: 0.75rem;
+  font-family: ui-monospace, "SFMono-Regular", "Menlo", monospace;
+  color: var(--color-outline);
+}
+
+.demo-tour-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.demo-tour-button,
+.demo-tour-skip {
+  padding: 4px 12px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.demo-tour-button {
+  background: var(--color-black);
+  color: var(--color-white);
+  border: 1px solid var(--color-black);
+}
+
+.demo-tour-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.demo-tour-skip {
+  background: var(--color-white);
+  color: var(--color-black);
+  border: 1px solid var(--color-secondary);
+}
+
+.demo-tour-button:focus-visible,
+.demo-tour-skip:focus-visible {
+  outline: 2px solid var(--color-outline);
+  outline-offset: 2px;
+}

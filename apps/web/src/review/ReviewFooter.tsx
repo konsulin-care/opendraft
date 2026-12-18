@@ -58,7 +58,7 @@ function ApproveAction({ owner, repo, pull, round }: ApproveActionProps): ReactN
 
   return (
     <>
-      <button type="button" className={PRIMARY_BUTTON} onClick={openDialog}>
+      <button type="button" data-testid="approve-merge-open" className={PRIMARY_BUTTON} onClick={openDialog}>
         Approve &amp; merge
       </button>
       {open && (

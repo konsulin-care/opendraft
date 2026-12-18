@@ -3,11 +3,18 @@
  * Demo boot guards: one scenario owns one storage namespace, seeds once,
  * keeps its state across reloads and only clears its own data on restart.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import type { BootedDemo } from './boot';
 import { bootDemo, storagePrefixFor } from './boot';
+import { resumeScenarioDraft } from './resume-draft';
 import { getScenario } from './scenarios';
+
+vi.mock('./resume-draft', () => ({
+  resumeScenarioDraft: vi.fn(async () => null),
+}));
+
+const resumeMock = vi.mocked(resumeScenarioDraft);
 
 const SCENARIO_ID = 'reader-public';
 const OTHER_PREFIX = 'od-demo-reader-tag-';
@@ -37,6 +44,8 @@ async function rawDatabaseNames(): Promise<string[]> {
 beforeEach(() => {
   backing = window.localStorage;
   resetWindow();
+  resumeMock.mockReset();
+  resumeMock.mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -99,6 +108,22 @@ describe('bootDemo restart isolation', () => {
     expect(await rawDatabaseNames()).toEqual(
       expect.arrayContaining([`${prefix}od-git-gitstub`]),
     );
+  });
+});
+
+describe('bootDemo resume draft flag', () => {
+  it('skips resuming when the scenario has no resumeDraft flag', async () => {
+    const booted = await bootDemo(SCENARIO_ID, window);
+    booted.uninstall();
+    expect(resumeMock).not.toHaveBeenCalled();
+  });
+
+  it('resumes the scenario draft when flags.resumeDraft is true', async () => {
+    const scenario = getScenario('update-conflict');
+    const booted = await bootDemo('update-conflict', window);
+    booted.uninstall();
+    expect(resumeMock).toHaveBeenCalledTimes(1);
+    expect(resumeMock).toHaveBeenCalledWith(scenario, { storage: window.localStorage });
   });
 });
 

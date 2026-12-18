@@ -47,6 +47,7 @@ const GATED_ACTIONS: Record<string, (context: ActionContext) => void> = {
   'Send update': (c) => c.startPreview('update'),
   'Copy review link': (c) => c.startRound(),
   'Save to GitHub': (c) => void c.draft.save(),
+  'Finish merge': (c) => void c.draft.finishMerge(),
   'Start a new draft': (c) => void c.draft.startNew(),
   'Publish to GitHub': (c) => c.openDialog('publish'),
   'Rename draft': (c) => c.openDialog('send'),

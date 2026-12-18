@@ -9,6 +9,11 @@ import { errorResponse, jsonResponse } from './router';
 import type { GitstubPersona, GitstubPull } from './state';
 import { activePersona } from './state';
 
+/** Pull request with an optional seeded review state. */
+interface PullWithReview extends GitstubPull {
+  reviewState?: 'changes_requested' | 'approved' | 'none';
+}
+
 /** Path of the repository collection. */
 const REPOS_PATH = '/@api/repos';
 
@@ -66,7 +71,6 @@ function invalidRequest(field: string): Response {
   return jsonResponse({ error: 'invalid_request', field }, 400);
 }
 
-/** Read a JSON request body, returning null when it cannot be decoded. */
 async function readBody<T>(request: Request): Promise<T | null> {
   try {
     return (await request.json()) as T;
@@ -75,14 +79,17 @@ async function readBody<T>(request: Request): Promise<T | null> {
   }
 }
 
-/** Split a head ref into owner and branch, using the fallback without a prefix. */
 function splitHead(head: string, fallbackOwner: string): { owner: string; branch: string } {
   const index = head.indexOf(':');
   if (index === -1) return { owner: fallbackOwner, branch: head };
   return { owner: head.slice(0, index), branch: head.slice(index + 1) };
 }
 
-/** Resolve the head commit sha of a pull request ref, or undefined. */
+function stripOwnerPrefix(head: string, owner: string): string {
+  const prefix = `${owner}:`;
+  return head.startsWith(prefix) ? head.slice(prefix.length) : head;
+}
+
 async function headShaFor(
   repos: GitstubStore,
   owner: string,
@@ -94,22 +101,10 @@ async function headShaFor(
   return sha ?? undefined;
 }
 
-/**
- * Build the HTML URL of a pull request.
- * @param owner - Repository owner.
- * @param repo - Repository name.
- * @param number - Pull request number.
- * @returns Browser URL of the pull request.
- */
 function pullUrl(owner: string, repo: string, number: number): string {
   return `https://github.com/${owner}/${repo}/pull/${number}`;
 }
 
-/**
- * Read and validate a pull request creation body.
- * @param request - Incoming request.
- * @returns The validated body, or a 400 response naming the invalid field.
- */
 async function readCreatePullBody(request: Request): Promise<CreatePullBody | Response> {
   const body = await readBody<Record<string, unknown>>(request);
   if (!body) return invalidRequest('title');
@@ -187,8 +182,16 @@ async function handleFindPull(
   if (!head || !HEAD_BASE_PATTERN.test(head)) return invalidRequest('head');
 
   const state = await context.store.load();
-  const matches = state.pulls
-    .filter((pull) => pull.owner === owner && pull.repo === repo && pull.head === head)
+  const unqualifiedHead = stripOwnerPrefix(head, owner);
+  const matches = (state.pulls as PullWithReview[])
+    .filter(
+      (pull) =>
+        pull.owner === owner &&
+        pull.repo === repo &&
+        (pull.head === head ||
+          pull.head === unqualifiedHead ||
+          stripOwnerPrefix(pull.head, owner) === unqualifiedHead),
+    )
     .sort((left, right) => right.number - left.number);
   const pull = matches[0];
   if (!pull) return errorResponse(404, 'not_found');
@@ -198,7 +201,7 @@ async function handleFindPull(
     number: pull.number,
     url: pull.url,
     state: pull.state,
-    reviewState: 'none',
+    reviewState: pull.reviewState ?? 'none',
     ...(headSha ? { headSha } : {}),
   });
 }

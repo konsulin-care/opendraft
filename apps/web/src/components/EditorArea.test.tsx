@@ -3,6 +3,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryWorkspace } from '@opendraft/workspace';
 import type { ProjectSourceGitHub } from '@opendraft/workspace';
 import type { BffSession } from '../github/bff-client';
+import { ConflictProvider } from '../conflicts/conflict-context';
+import type { ConflictSession } from '../conflicts/session-store';
 import { EditorArea } from './EditorArea';
 import type { EditorAreaProps } from './EditorArea';
 import type { ManuscriptViewProps } from './ManuscriptView';
@@ -10,23 +12,13 @@ import type { ManuscriptViewProps } from './ManuscriptView';
 // @vitest-environment jsdom
 
 const GITHUB: ProjectSourceGitHub = {
-  kind: 'github',
-  owner: 'octocat',
-  repo: 'draft',
-  branch: 'main',
+  kind: 'github', owner: 'octocat', repo: 'draft', branch: 'main',
   upstream: { owner: 'acme', repo: 'paper', defaultBranch: 'main' },
-  private: false,
-  pushed: true,
-  syncedSha: 'abc123',
-  digest: {},
-  pullNumber: null,
+  private: false, pushed: true, syncedSha: 'abc123', digest: {}, pullNumber: null,
 };
 
 const SESSION: BffSession = {
-  login: 'octocat',
-  id: 1,
-  name: 'The Octocat',
-  expiresAt: '2030-01-01T00:00:00Z',
+  login: 'octocat', id: 1, name: 'The Octocat', expiresAt: '2030-01-01T00:00:00Z',
 };
 
 const captured = vi.hoisted(() => ({ view: null as ManuscriptViewProps | null, boom: false }));
@@ -45,25 +37,15 @@ vi.mock('./conflicts/ConflictFileView', () => {
 });
 
 vi.mock('./conflicts/preload-conflict-view', async (importOriginal) => {
-  const actual = await importOriginal<
-    typeof import('./conflicts/preload-conflict-view')
-  >();
-  return {
-    ...actual,
-    preloadConflictFileView: vi.fn(actual.preloadConflictFileView),
-  };
+  const actual = await importOriginal<typeof import('./conflicts/preload-conflict-view')>();
+  return { ...actual, preloadConflictFileView: vi.fn(actual.preloadConflictFileView) };
 });
 
 vi.mock('../conflicts/conflict-context', async (importOriginal) => {
-  const actual = await importOriginal<
-    typeof import('../conflicts/conflict-context')
-  >();
+  const actual = await importOriginal<typeof import('../conflicts/conflict-context')>();
   return {
     ...actual,
-    useFileConflict: (path: string) => ({
-      ...actual.useFileConflict(path),
-      file: conflict.file,
-    }),
+    useFileConflict: (path: string) => ({ ...actual.useFileConflict(path), file: conflict.file }),
   };
 });
 
@@ -194,6 +176,42 @@ describe('EditorArea pending merge', () => {
     } finally {
       conflict.file = null;
     }
+  });
+});
+
+/** Build a pending conflict session with no hunks. */
+function pendingSession(): ConflictSession {
+  return {
+    kind: 'update',
+    baseSha: 'base',
+    localSha: 'local',
+    remoteSha: 'remote',
+    branch: 'draft',
+    merge: { files: [], deleted: [] },
+    authors: {},
+    createdAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+describe('EditorArea merge bar', () => {
+  it('renders the merge bar inside a ConflictProvider with a pending session', () => {
+    render(
+      <ConflictProvider session={pendingSession()}>
+        <EditorArea {...props({ activePath: 'notes.yml' })} />
+      </ConflictProvider>,
+    );
+
+    expect(screen.getByText('Merging changes from GitHub')).toBeTruthy();
+  });
+
+  it('renders no merge bar without a pending session', () => {
+    render(
+      <ConflictProvider session={null}>
+        <EditorArea {...props({ activePath: 'notes.yml' })} />
+      </ConflictProvider>,
+    );
+
+    expect(screen.queryByText('Merging changes from GitHub')).toBeNull();
   });
 });
 

@@ -99,7 +99,11 @@ export async function mergeText(
     tokenizeMarkdown(local),
   )) {
     if (segment.kind === 'clean') {
-      segments.push({ kind: 'clean', text: segment.tokens.join('') });
+      segments.push({
+        kind: 'clean',
+        text: segment.tokens.join(''),
+        ...(segment.origin === undefined ? {} : { origin: segment.origin }),
+      });
       continue;
     }
     const baseText = segment.base.join('');

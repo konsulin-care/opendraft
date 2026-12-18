@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { FormattingToolbar } from './FormattingToolbar';
 import { KeyboardBar } from './KeyboardBar';
 import type { EditorCommands } from '../editor-commands/types';
+import { useConflictContext } from '../conflicts/conflict-context';
 
 /** Props for {@link EditorToolbars}. */
 export interface EditorToolbarsProps {
@@ -36,6 +37,7 @@ export function EditorToolbars({
   open = false,
   bottomOffset = 0,
 }: EditorToolbarsProps) {
+  const { session } = useConflictContext();
   // Effective visibility: the formatting toolbar is gated on wysiwyg mode.
   const effectiveToolbar = mode === 'wysiwyg';
   const [mountedToolbar, setMountedToolbar] = useState(effectiveToolbar);
@@ -49,6 +51,7 @@ export function EditorToolbars({
     return () => clearTimeout(timer);
   }, [effectiveToolbar]);
 
+  if (session !== null) return null;
   if (open && mode === 'wysiwyg') {
     return (
       <KeyboardBar

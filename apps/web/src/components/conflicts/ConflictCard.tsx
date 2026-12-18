@@ -1,15 +1,16 @@
 /**
  * Inline conflict card for one three-way merge hunk.
  *
- * Shows the local and remote sides, exposes a "Show original" toggle for the
- * common ancestor, and reports one of the three resolutions. Once a decision
- * exists the card collapses to its result with a Change button to reopen it.
+ * Undecided hunks show Yours and Theirs side by side and offer three
+ * resolutions. Once a decision exists the card collapses to its result with a
+ * Change button to reopen it.
  */
 
 import { useState } from 'react';
 import type { ConflictHunk, Resolution } from '@opendraft/manuscript';
 import type { RemoteAuthor } from '../../conflicts/session-store';
 import { SourceEditor } from '../SourceEditor';
+import { ConflictPane, OriginalToggle, theirsLabel } from './conflict-panes';
 
 /** Props for {@link ConflictCard}. */
 export interface ConflictCardProps {
@@ -61,48 +62,6 @@ export function formatRelativeTime(timestamp: string, now: number = Date.now()):
   }
   const years = Math.floor(elapsed / YEAR_MS);
   return `${years} year${years === 1 ? '' : 's'} ago`;
-}
-
-/**
- * Prefix a remote author name with `@` unless it already carries one.
- *
- * @param name - Author name recorded on the remote commit.
- * @returns The display handle.
- */
-function authorHandle(name: string): string {
-  return name.startsWith('@') ? name : `@${name}`;
-}
-
-/**
- * Label of the remote pane, including the relative commit time when present.
- *
- * @param author - Remote author metadata, or null when unknown.
- * @param now - Clock used for the relative time.
- * @returns The pane label.
- */
-function remoteLabel(author: RemoteAuthor | null | undefined, now: number): string {
-  if (!author) return 'Their version';
-  const relative = formatRelativeTime(author.timestamp, now);
-  const handle = authorHandle(author.name);
-  return relative ? `${handle} · ${relative}` : handle;
-}
-
-/**
- * Render one side of the conflict, showing "Deleted" for a null side.
- *
- * @param props - Side text and pane label.
- */
-function ConflictPane({ label, text }: { label: string; text: string | null }) {
-  return (
-    <section aria-label={label} className="min-w-0 flex-1 rounded-md border border-gray-200 bg-gray-50 p-2">
-      <h4 className="mb-1 text-xs font-medium text-gray-600">{label}</h4>
-      {text === null ? (
-        <p className="text-sm italic text-gray-500">Deleted</p>
-      ) : (
-        <pre className="whitespace-pre-wrap break-words text-sm text-gray-900">{text}</pre>
-      )}
-    </section>
-  );
 }
 
 /**
@@ -160,6 +119,12 @@ function CombinePanel({
   );
 }
 
+const RESOLVED_CLASSES: Record<Resolution['kind'], string> = {
+  local: 'border-blue-600 bg-blue-50',
+  remote: 'border-slate-800 bg-gray-100',
+  combined: 'border-gray-300 bg-gray-50',
+};
+
 /**
  * Collapsed card for a decided hunk, showing the resolved text and a Change
  * button that reopens the hunk.
@@ -177,7 +142,11 @@ function ResolvedCard({
 }) {
   const result = resolutionText(hunk, decision);
   return (
-    <div aria-label="Resolved conflict" className="my-2 rounded-md border border-gray-200 bg-white p-2">
+    <div
+      aria-label="Resolved conflict"
+      data-side={decision.kind}
+      className={`my-2 rounded-md border p-2 ${RESOLVED_CLASSES[decision.kind]}`}
+    >
       {result === null ? (
         <p className="text-sm italic text-gray-500">Deleted</p>
       ) : (
@@ -197,32 +166,6 @@ function ResolvedCard({
 }
 
 /**
- * Toggle that reveals the common ancestor text of a hunk.
- *
- * @param props - Base text, current state and the toggle handler.
- */
-function OriginalToggle({ base, show, onToggle }: { base: string | null; show: boolean; onToggle: () => void }) {
-  return (
-    <div className="mt-2">
-      <button
-        type="button"
-        aria-pressed={show}
-        aria-expanded={show}
-        onClick={onToggle}
-        className="min-h-11 rounded-md px-2 py-1 text-xs text-gray-600 hover:bg-gray-100"
-      >
-        {show ? 'Hide original' : 'Show original'}
-      </button>
-      {show ? (
-        <div className="mt-1">
-          <ConflictPane label="Original" text={base} />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/**
  * Row of resolution buttons for an undecided hunk.
  *
  * @param props - Handlers for the three resolution choices.
@@ -237,17 +180,17 @@ function ResolutionActions({
   onCombine: () => void;
 }) {
   const className =
-    'min-h-11 rounded-md border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-100';
+    'min-h-11 w-full rounded-md border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-100 sm:w-auto';
   return (
-    <div className="mt-2 flex flex-wrap justify-end gap-2">
+    <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
       <button type="button" onClick={onLocal} className={className}>
-        Use yours
+        Keep yours
       </button>
       <button type="button" onClick={onRemote} className={className}>
-        Use theirs
+        Keep theirs
       </button>
       <button type="button" onClick={onCombine} className={className}>
-        Combine
+        Keep both
       </button>
     </div>
   );
@@ -270,8 +213,8 @@ export function ConflictCard({ hunk, author, decision = null, onResolve, onChang
   return (
     <div role="group" aria-label={`Conflict in ${hunk.path}`} className="my-2 rounded-md border border-amber-500 bg-amber-100 p-2">
       <div className="flex flex-col gap-2 sm:flex-row">
-        <ConflictPane label="Your version" text={hunk.local} />
-        <ConflictPane label={remoteLabel(author, Date.now())} text={hunk.remote} />
+        <ConflictPane label="Yours" side="local" text={hunk.local} />
+        <ConflictPane label={theirsLabel(author)} side="remote" text={hunk.remote} />
       </div>
       <OriginalToggle
         base={hunk.base}

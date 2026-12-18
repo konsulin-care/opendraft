@@ -41,9 +41,37 @@ metadata-files:
 bibliography: ../references.bib
 ---
 
+{{< include blocks/_001-introduction.qmd >}}
+
 ::: {#refs}
 :::
 `;
+
+/** Container file for the compare feature branch, including its discussion block. */
+const FEATURE_ARTICLE = `---
+metadata-files:
+- _author.yml
+- _abstract.yml
+- _frontmatter.yml
+bibliography: ../references.bib
+---
+
+{{< include blocks/_001-introduction.qmd >}}
+{{< include blocks/_002-discussion.qmd >}}
+
+::: {#refs}
+:::
+`;
+
+/** Base introduction block seeded on the initial commit. */
+const BASE_INTRODUCTION = '# Introduction\n\nCoastal communities face rising seas.\n';
+
+/** Expanded introduction block committed to main after the v1.0 release. */
+const EXPANDED_INTRODUCTION =
+  '# Introduction\n\nCoastal communities face rising seas and need evidence-based adaptation.\n';
+
+/** Discussion block added by the compare feature branch. */
+const DISCUSSION = '# Discussion\n\nAdaptation measures buy time.\n';
 
 /** Frontmatter of the demo manuscript. */
 const FRONTMATTER = `title: "Coastal Resilience Under Rising Seas"
@@ -87,6 +115,7 @@ const BASE_FILES: Record<string, string> = {
   'manuscripts/paper/_frontmatter.yml': FRONTMATTER,
   'manuscripts/paper/_author.yml': AUTHORS,
   'manuscripts/paper/_abstract.yml': ABSTRACT,
+  'manuscripts/paper/blocks/_001-introduction.qmd': BASE_INTRODUCTION,
 };
 
 /**
@@ -104,6 +133,23 @@ export const readerPublic: Scenario = {
   title: 'Reader: published manuscript',
   description:
     'Reads the published demonstration manuscript in demo-lab/paper as an anonymous visitor.',
+  group: 'read',
+  goal: 'Read the published manuscript without signing in.',
+  friction: 'read-only',
+  steps: [
+    {
+      target: 'reader-shell',
+      note: 'The reader opens the manuscript from a public repository, with no session involved.',
+    },
+    {
+      target: 'manuscript-card-title',
+      note: 'Title, authors and abstract all come from the manuscript metadata files.',
+    },
+    {
+      target: 'reader-main',
+      note: 'The body renders the manuscript blocks as published; nothing here edits anything.',
+    },
+  ],
   persona: 'demo-outsider',
   startPath: `/${OWNER}/${REPO}`,
   repos: {
@@ -125,8 +171,7 @@ export const readerPublic: Scenario = {
           author: AUTHOR,
           timestamp: SECOND_TIMESTAMP,
           files: {
-            'manuscripts/paper/blocks/001-introduction.qmd':
-              '# Introduction\n\nCoastal communities face rising seas.\n',
+            'manuscripts/paper/blocks/_001-introduction.qmd': EXPANDED_INTRODUCTION,
           },
         },
       ],
@@ -142,6 +187,19 @@ export const readerCompare: Scenario = {
   title: 'Reader: compare two refs',
   description:
     'Compares the released v1.0 tag with a feature branch that adds a discussion chapter.',
+  group: 'read',
+  goal: 'Compare the released v1.0 tag with the feature branch.',
+  friction: 'read-only',
+  steps: [
+    {
+      target: 'reader-shell',
+      note: 'This route diffs two refs instead of opening one manuscript.',
+    },
+    {
+      target: 'reader-main',
+      note: 'The compare summary lists what the feature branch adds over v1.0.',
+    },
+  ],
   persona: 'demo-outsider',
   startPath: `/${OWNER}/${REPO}/compare/v1.0...feature`,
   repos: {
@@ -164,8 +222,8 @@ export const readerCompare: Scenario = {
           author: AUTHOR,
           timestamp: SECOND_TIMESTAMP,
           files: {
-            'manuscripts/paper/blocks/002-discussion.qmd':
-              '# Discussion\n\nAdaptation measures buy time.\n',
+            'manuscripts/paper/blocks/_002-discussion.qmd': DISCUSSION,
+            'manuscripts/paper/article.qmd': FEATURE_ARTICLE,
           },
         },
       ],
@@ -179,6 +237,19 @@ export const readerTag: Scenario = {
   id: 'reader-tag',
   title: 'Reader: released tag',
   description: 'Opens the manuscript at the immutable v1.0 tag while main has moved on.',
+  group: 'read',
+  goal: 'Read the manuscript pinned at the immutable v1.0 tag.',
+  friction: 'read-only',
+  steps: [
+    {
+      target: 'reader-shell',
+      note: 'The tree route is pinned at the v1.0 tag rather than the default branch.',
+    },
+    {
+      target: 'manuscript-card-title',
+      note: 'Content matches the tag, so main can keep moving while this stays fixed.',
+    },
+  ],
   persona: 'demo-outsider',
   startPath: `/${OWNER}/${REPO}/tree/v1.0`,
   repos: {
@@ -200,8 +271,7 @@ export const readerTag: Scenario = {
           author: AUTHOR,
           timestamp: SECOND_TIMESTAMP,
           files: {
-            'manuscripts/paper/blocks/001-introduction.qmd':
-              '# Introduction\n\nCoastal communities face rising seas.\n',
+            'manuscripts/paper/blocks/_001-introduction.qmd': EXPANDED_INTRODUCTION,
           },
         },
       ],

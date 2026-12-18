@@ -41,6 +41,20 @@ export interface AppLocationWindow {
 }
 
 /**
+ * Check whether a path already belongs to the demo namespace.
+ *
+ * The demo index (`/@demo`, `/@demo/`) counts as the namespace, as does any
+ * path below it. Paths already in the namespace must never be prefixed with a
+ * scenario base again.
+ *
+ * @param path - Pathname to test.
+ * @returns True when the path is the demo index or below it.
+ */
+export function isDemoPath(path: string): boolean {
+  return path === DEMO_PREFIX || path.startsWith(`${DEMO_PREFIX}/`);
+}
+
+/**
  * Parse a pathname into the demo index, a scenario, or nothing.
  *
  * `/@demo` and `/@demo/` are the index. `/@demo/<scenarioId>` and
@@ -55,7 +69,7 @@ export function parseDemoPath(pathname: string): DemoPath | null {
   if (pathname === DEMO_PREFIX || pathname === `${DEMO_PREFIX}/`) {
     return { kind: 'index' };
   }
-  if (!pathname.startsWith(`${DEMO_PREFIX}/`)) return null;
+  if (!isDemoPath(pathname)) return null;
 
   const rest = pathname.slice(DEMO_PREFIX.length + 1);
   const slash = rest.indexOf('/');
@@ -92,6 +106,7 @@ export function appPathname(win: AppLocationWindow): string {
  * @returns The path to navigate to.
  */
 export function withAppBase(path: string, win: AppLocationWindow): string {
+  if (isDemoPath(path)) return path;
   const parsed = parseDemoPath(win.location.pathname);
   if (parsed?.kind !== 'scenario') return path;
   if (path === parsed.base || path.startsWith(`${parsed.base}/`)) return path;

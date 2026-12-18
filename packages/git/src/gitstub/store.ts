@@ -87,10 +87,7 @@ export interface GitstubForkResult extends GitstubRepoRef {
   defaultBranch: string;
 }
 
-/**
- * Map `owner/repo` identifiers onto bare git directories under a root such as
- * `/repos/<owner>/<repo>.git`.
- */
+/** Map `owner/repo` identifiers onto bare git directories under a root. */
 export class GitstubStore {
   private readonly fs: FsClient;
   private readonly storeFs: StoreFs;
@@ -269,6 +266,8 @@ export class GitstubStore {
     if (!(await this.has(sourceOwner, sourceRepo))) return null;
     const gitdir = this.gitdirFor(targetOwner, targetRepo);
     if (!(await this.has(targetOwner, targetRepo))) {
+      const ownerDir = `${this.root}/${targetOwner}`;
+      try { await this.storeFs.stat(ownerDir); } catch { await this.storeFs.mkdir(ownerDir); }
       await this.copyDirectory(this.gitdirFor(sourceOwner, sourceRepo), gitdir);
     }
 

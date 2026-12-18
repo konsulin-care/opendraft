@@ -7,9 +7,12 @@
  * segments carrying the base, remote and local tokens.
  */
 
+/** Origin of a clean three-way merge segment. */
+export type Diff3Origin = 'base' | 'local' | 'remote' | 'both';
+
 /** One three-way merge segment. */
 export type Diff3Segment<T> =
-  | { kind: 'clean'; tokens: T[] }
+  | { kind: 'clean'; tokens: T[]; origin?: Diff3Origin }
   | { kind: 'conflict'; base: T[]; remote: T[]; local: T[] };
 
 /** A single-side change: base range replaced by a side range. */
@@ -213,18 +216,23 @@ function groupSegment<T>(
 ): Diff3Segment<T> {
   const { base, remote, local, eq } = sides;
   if (!group.hasRemote) {
-    return { kind: 'clean', tokens: local.slice(group.localStart, group.localEnd) };
+    return {
+      kind: 'clean',
+      tokens: local.slice(group.localStart, group.localEnd),
+      origin: 'local',
+    };
   }
   if (!group.hasLocal) {
     return {
       kind: 'clean',
       tokens: remote.slice(group.remoteStart, group.remoteEnd),
+      origin: 'remote',
     };
   }
   const remoteTokens = remote.slice(group.remoteStart, group.remoteEnd);
   const localTokens = local.slice(group.localStart, group.localEnd);
   if (slicesEqual(remoteTokens, localTokens, eq)) {
-    return { kind: 'clean', tokens: remoteTokens };
+    return { kind: 'clean', tokens: remoteTokens, origin: 'both' };
   }
   return {
     kind: 'conflict',
@@ -260,13 +268,17 @@ export function diff3<T>(
   let bPos = 0;
   for (const group of groupChanges(all)) {
     if (group.baseStart > bPos) {
-      segments.push({ kind: 'clean', tokens: base.slice(bPos, group.baseStart) });
+      segments.push({
+        kind: 'clean',
+        tokens: base.slice(bPos, group.baseStart),
+        origin: 'base',
+      });
     }
     segments.push(groupSegment(group, sides));
     bPos = group.baseEnd;
   }
   if (bPos < base.length) {
-    segments.push({ kind: 'clean', tokens: base.slice(bPos) });
+    segments.push({ kind: 'clean', tokens: base.slice(bPos), origin: 'base' });
   }
   return segments;
 }
