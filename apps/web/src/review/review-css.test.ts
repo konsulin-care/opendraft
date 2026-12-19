@@ -31,9 +31,33 @@ describe('review.css — read-only diff', () => {
 
 describe('review.css — suggesting deletion ghost', () => {
   it('strikes the ghost through and allows pointer interaction', () => {
-    const rule = css.match(/\.od-suggest-ghost\s*\{[^}]*\}/s);
-    expect(rule, '.od-suggest-ghost rule must exist').not.toBeNull();
-    expect(rule![0]).toMatch(/text-decoration:\s*line-through/);
-    expect(rule![0]).not.toMatch(/pointer-events:\s*none/);
+    const rules = css.match(/\.od-suggest-ghost[^{}]*\{[^}]*\}/gs) ?? [];
+    expect(rules.length, '.od-suggest-ghost rule must exist').toBeGreaterThan(0);
+    const combined = rules.join('\n');
+    expect(combined).toMatch(/text-decoration:\s*line-through/);
+    expect(combined).not.toMatch(/pointer-events:\s*none/);
+  });
+
+  it('shares ghost and deletion styling in one rule', () => {
+    const shared = css.match(
+      /([^{}]*\.od-suggest-ghost[^{}]*\.od-suggest-del[^{}]*|[^{}]*\.od-suggest-del[^{}]*\.od-suggest-ghost[^{}]*)\{([^}]*)\}/s,
+    );
+    expect(shared, 'shared ghost/del rule must exist').not.toBeNull();
+    const selector = shared![1];
+    expect(selector).toMatch(/\.od-suggest-ghost/);
+    expect(selector).toMatch(/\.od-suggest-del/);
+    const body = shared![2];
+    expect(body).toMatch(/text-decoration:\s*line-through/);
+    expect(body).toMatch(/text-decoration-color:\s*var\(--od-suggest-del\)/);
+    expect(body).toMatch(/background-color:\s*var\(--od-suggest-del-tint\)/);
+    expect(body).toMatch(/color:\s*var\(--od-suggest-del\)/);
+  });
+
+  it('declares no opacity or help cursor on the ghost', () => {
+    const ghostRules = css.match(/\.od-suggest-ghost[^{}]*\{[^}]*\}/gs) ?? [];
+    expect(ghostRules.length).toBeGreaterThan(0);
+    const body = ghostRules.join('\n');
+    expect(body).not.toMatch(/opacity\s*:/);
+    expect(body).not.toMatch(/cursor\s*:\s*help/);
   });
 });
