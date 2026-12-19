@@ -13,6 +13,7 @@ import { joinHeading, retitleHeading, splitHeading } from './heading.js';
 import type { BlockHeading } from './heading.js';
 import { normalizeShortName, uniqueShortName } from './slug.js';
 import { renameIdentity, rewriteOtherRefs } from './block-rename.js';
+import { collapseIncludeSpacing } from './include-spacing.js';
 
 /** Draft selecting a new block's own identity instead of deriving it. */
 export interface CreateBlockDraft {
@@ -92,6 +93,33 @@ function insertInclude(article: string, short: string, position: number): string
 }
 
 /**
+ * Remove a block's include line(s) and one adjacent blank line.
+ *
+ * The blank line after the include is dropped; when the next line is not
+ * blank (for example the `::: {#refs}` fence), the preceding blank line is
+ * dropped instead. Runs of blank lines are collapsed afterwards.
+ *
+ * @param article - Full `article.qmd` text.
+ * @param short - Short name of the block to remove.
+ * @returns The assembly text with the include removed.
+ */
+function dropInclude(article: string, short: string): string {
+  const lines = article.split('\n');
+  const indices: number[] = [];
+  lines.forEach((line, index) => {
+    const match = INCLUDE_PATTERN.exec(line.trim());
+    if (match !== null && match[1] === short) indices.push(index);
+  });
+  if (indices.length === 0) return article;
+  for (const index of [...indices].reverse()) {
+    lines.splice(index, 1);
+    if (lines[index] === '') lines.splice(index, 1);
+    else if (lines[index - 1] === '') lines.splice(index - 1, 1);
+  }
+  return collapseIncludeSpacing(lines.join('\n'));
+}
+
+/**
  * Load the block list in assembly include order, titles from block headings.
  *
  * @param ws - Workspace holding the manuscript.
@@ -155,7 +183,7 @@ export async function addBlock(
   const role = typeof draft === 'string' ? GENERIC_BLOCK_TYPE : (draft.role ?? GENERIC_BLOCK_TYPE);
   const heading: BlockHeading = { title, anchor: `sec-${short}`, type: role };
   await ws.writeFile(`${dir}/blocks/${blockFileName(short)}`, joinHeading(heading, ''));
-  await ws.writeFile(articlePath, insertInclude(article, short, position));
+  await ws.writeFile(articlePath, collapseIncludeSpacing(insertInclude(article, short, position)));
 }
 
 /**
@@ -174,12 +202,7 @@ export async function deleteBlock(
   const articlePath = `${dir}/article.qmd`;
   const article = await ws.readFile(articlePath);
   if (article !== null) {
-    // The pattern accepts both include forms, so either is dropped.
-    const kept = article.split('\n').filter((line) => {
-      const match = INCLUDE_PATTERN.exec(line.trim());
-      return match === null || match[1] !== short;
-    });
-    await ws.writeFile(articlePath, kept.join('\n'));
+    await ws.writeFile(articlePath, dropInclude(article, short));
   }
   const file = await resolveBlockFile(ws, dir, short);
   await ws.deleteFile(`${dir}/blocks/${file}`);
