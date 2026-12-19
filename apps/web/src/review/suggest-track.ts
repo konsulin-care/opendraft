@@ -170,6 +170,35 @@ export function committedDoc(state: EditorState): PmNode {
 }
 
 /**
+ * Map a live-document position back to its base-document position.
+ *
+ * Changes map `fromB`/`toB` to `fromA`/`toA`. A position inside an inserted
+ * span clamps into that change's base range. Without the tracking plugin the
+ * position is returned unchanged.
+ *
+ * @param state - Editor state that may carry the suggest tracking plugin.
+ * @param pos - Position in the live document.
+ * @returns The corresponding position in the tracked base document.
+ */
+export function toBasePos(state: EditorState, pos: number): number {
+  const track = suggestTrackKey.getState(state);
+  if (!track) return pos;
+  const changes = track.set.changes;
+  for (const change of changes) {
+    if (pos < change.fromB) {
+      return pos + (change.fromA - change.fromB);
+    }
+    if (pos <= change.toB) {
+      if (change.fromA === change.toA) return change.fromA;
+      const offset = pos - change.fromB;
+      return Math.max(change.fromA, Math.min(change.toA, change.fromA + offset));
+    }
+  }
+  const last = changes[changes.length - 1];
+  return last ? pos + (last.toA - last.toB) : pos;
+}
+
+/**
  * Read the suggestion decorations from an editor state.
  *
  * @param state - Editor state that carries the suggest tracking plugin.
