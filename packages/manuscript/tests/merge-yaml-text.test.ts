@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { mergeYaml } from '../src/merge/yaml-merge';
-import type { MergedText } from '../src/merge/types';
+import { mergeText } from '../src/merge/text-merge';
+import type { ConflictHunk, MergedText } from '../src/merge/types';
+
+function hunks(merged: MergedText): ConflictHunk[] {
+  return merged.segments.flatMap((segment) =>
+    (segment.kind === 'conflict' ? [segment.hunk] : []));
+}
 
 function cleanText(merged: MergedText): string {
   return merged.segments
@@ -45,5 +51,42 @@ describe('mergeYaml original text', () => {
 
     expect(merged.segments.some((segment) => segment.kind === 'conflict')).toBe(false);
     expect(cleanText(merged)).toBe(remote);
+  });
+});
+
+describe('mergeYaml conflicts and fallbacks', () => {
+  it('uses original source slices as conflict hunk sides', async () => {
+    const base = '# title comment\ntitle: "Draft"\nversion: 1\n';
+    const remote = '# title comment\ntitle: "Remote"\nversion: 1\n';
+    const local = '# title comment\ntitle: "Local"\nversion: 1\n';
+
+    const merged = await mergeYaml('opendraft.yml', base, remote, local);
+    const [hunk] = hunks(merged);
+
+    expect(hunk).toMatchObject({
+      base: '# title comment\ntitle: "Draft"\n',
+      local: '# title comment\ntitle: "Local"\n',
+      remote: '# title comment\ntitle: "Remote"\n',
+    });
+  });
+
+  it('keeps header comments before the first key in the merged output', async () => {
+    const base = '# Project header\n\ntitle: Draft\nversion: 1\n';
+    const local = '# Project header\n\ntitle: Draft\nversion: 2\n';
+
+    const merged = await mergeYaml('opendraft.yml', base, base, local);
+
+    expect(cleanText(merged)).toBe(local);
+  });
+
+  it('falls back to the text merge for a flow-style top-level mapping', async () => {
+    const base = 'a: 1\nb: 2\n';
+    const remote = '{a: 1, b: 2}\n';
+    const local = 'a: 1\nb: 3\n';
+
+    const merged = await mergeYaml('opendraft.yml', base, remote, local);
+    const expected = await mergeText('opendraft.yml', base, remote, local);
+
+    expect(merged).toEqual(expected);
   });
 });
