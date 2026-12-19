@@ -282,7 +282,7 @@ export function BlockBody(props: BlockBodyProps) {
     readOnly: editorReadOnly, diff: diffText !== null,
   });
   const joinedSaver = useBodySaver({
-    ws, path, file: fileName, readOnly: readOnly || diffText !== null || isSuggestionMode(mode),
+    ws, path, file: fileName, readOnly: readOnly || diffText !== null,
     headingRef, onWordCountRef, crossrefsRef, onSaveStatus,
   });
   useBodyFlush(short, joinedSaver);

@@ -5,8 +5,9 @@ import { Crepe } from '@milkdown/crepe';
 import { MessageSquarePlus } from 'lucide-react';
 import { triggerComment } from '../review/comment-command';
 import { codeBlockConfig } from '@milkdown/kit/component/code-block';
-import { editorViewCtx, remarkPluginsCtx, remarkStringifyOptionsCtx, type Editor } from '@milkdown/kit/core';
+import { editorViewCtx, remarkPluginsCtx, remarkStringifyOptionsCtx, serializerCtx, type Editor } from '@milkdown/kit/core';
 import { listenerCtx } from '@milkdown/kit/plugin/listener';
+import { Plugin } from '@milkdown/kit/prose/state';
 import { headingIdGenerator } from '@milkdown/kit/preset/commonmark';
 import { $prose, getMarkdown } from '@milkdown/kit/utils';
 import { headingAttributeDecoration, headingId } from '../block-editor/heading-attributes';
@@ -28,7 +29,8 @@ import { focusBlockEditor, registerBlockEditor, type EditorTestApi } from '../ca
 import { createTestApi, fulfillPendingFocus } from '../block-editor/editor-inspection';
 import type { DebouncedSaver } from './editor/autosave';
 import { previewClickToEdit } from './preview-click-to-edit';
-import { trackEditorView } from '../block-editor/editor-liveness';
+import { isEditorViewLive, trackEditorView } from '../block-editor/editor-liveness';
+import { committedDoc } from '../review/suggest-track';
 
 /** Code blocks: translucent active line (selection shows through) and a
  *  distinct selection background, via @theme tokens in index.css. */
@@ -208,13 +210,34 @@ export function wireEditor(
   // carries no user change, so it must not schedule a save — writing
   // it back would rewrite the just-loaded file.
   const loadedMarkdown = editor.action(getMarkdown());
+  let lastScheduled: string | null = null;
+  const emit = (markdown: string): void => {
+    if (markdown === loadedMarkdown || markdown === lastScheduled) return;
+    lastScheduled = markdown;
+    saver.schedule(markdown);
+  };
   editor.action((ctx) => {
-    const listener = ctx.get(listenerCtx);
-    listener.markdownUpdated((_ctx, markdown) => {
-      if (markdown === loadedMarkdown) return;
-      saver.schedule(markdown);
+    ctx.get(listenerCtx).markdownUpdated((currentCtx) => {
+      const state = currentCtx.get(editorViewCtx).state;
+      emit(currentCtx.get(serializerCtx)(committedDoc(state)));
     });
   });
+  const view = editor.action((ctx) => ctx.get(editorViewCtx));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = (): void => {
+    timer = undefined;
+    if (!isEditorViewLive(view)) return;
+    emit(editor.action((ctx) => ctx.get(serializerCtx)(committedDoc(view.state))));
+  };
+  const savePlugin = new Plugin({
+    state: { init: () => null, apply(tr) {
+      if (!tr.docChanged || tr.getMeta('addToHistory') === false) return null;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(flush, 200);
+      return null;
+    } },
+  });
+  view.updateState(view.state.reconfigure({ plugins: [...view.state.plugins, savePlugin] }));
   onEditorReady?.(createTestApi(editor, syncContent));
 }
 

@@ -155,6 +155,21 @@ export function getTrackedChanges(state: EditorState): TrackedChange[] {
 }
 
 /**
+ * Read the document that should be committed to the block file.
+ *
+ * While Suggesting tracks changes, the tracked base document is the committed
+ * content (suggestions never reach the file). Outside Suggesting, the current
+ * document is committed.
+ *
+ * @param state - Editor state that may carry the suggest tracking plugin.
+ * @returns The base document when tracking is active, otherwise the live doc.
+ */
+export function committedDoc(state: EditorState): PmNode {
+  const track = suggestTrackKey.getState(state);
+  return track ? track.set.startDoc : state.doc;
+}
+
+/**
  * Read the suggestion decorations from an editor state.
  *
  * @param state - Editor state that carries the suggest tracking plugin.
