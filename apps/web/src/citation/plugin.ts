@@ -17,7 +17,7 @@ import { CitationDropdown } from "./dropdown";
 import { appendReference } from "./file-write";
 import { buildCitekeyDecorations } from "./citekey-decoration";
 import { handleClickEvent, handleMouseOver, handleMouseOut, handlePointerDown, hideTooltip } from "./citekey-interactions";
-import { dispatchToView } from "../block-editor/editor-liveness";
+import { dispatchToView, isEditorViewLive } from "../block-editor/editor-liveness";
 
 /** PluginKey for the citation plugin. */
 export const citationPluginKey = new PluginKey("citation");
@@ -119,14 +119,14 @@ function rebuildDecorations(
   references: Reference[],
   getCrossrefs: () => CrossrefLabel[],
 ) {
-  if (view.isDestroyed) return;
+  if (!isEditorViewLive(view)) return;
   citekeyMap.clear();
   const decoSet = buildCitekeyDecorations(view.state.doc, references, citekeyMap, getCrossrefs());
   const tr = view.state.tr.setMeta(citationPluginKey, {
     type: "SET_DECORATIONS",
     decorations: decoSet,
   });
-  view.dispatch(tr);
+  dispatchToView(view, tr);
 }
 
 /** Set up DOM event delegation on editor container (click + tooltips). */
@@ -286,9 +286,11 @@ async function loadReferences(
 ): Promise<void> {
   try {
     const { items, error } = await readReferences(workspace, bibPath);
-    if (view.isDestroyed) return;
-    view.dispatch(view.state.tr.setMeta(citationPluginKey, { type: "SET_ITEMS", items, error }));
+    if (!isEditorViewLive(view)) return;
+    const tr = view.state.tr.setMeta(citationPluginKey, { type: "SET_ITEMS", items, error });
+    dispatchToView(view, tr);
     if (error) return;
+    if (!isEditorViewLive(view)) return;
     setTimeout(() => rebuildDecorations(view, items, getCrossrefs), 0);
   } catch (err) {
     if (err instanceof DOMException && err.name === "InvalidStateError") return;
