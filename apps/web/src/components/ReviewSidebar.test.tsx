@@ -10,11 +10,7 @@ import type { DraftStorage } from '../review/draft-store';
 import { ReviewPanel } from '../review/ReviewPanel';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
 import {
-  closeReviewSidebar,
-  openReviewSidebar,
-  pendingComment,
-  requestComment,
-  resetReviewSidebar,
+  closeReviewSidebar, openReviewSidebar, pendingComment, requestComment, resetReviewSidebar,
 } from '../review/review-sidebar-store';
 import type { PendingComment } from '../review/review-sidebar-store';
 import type { ViewThread } from '../review/thread-view';
@@ -157,7 +153,6 @@ describe('ReviewSidebar thread grouping', () => {
           me="budi" canPush={false} blockOrder={[]} />
       </ReviewSidebar>,
     );
-
     await waitFor(() => expect(groupLabels()).toEqual(['zeta', 'alpha']));
   });
 });
@@ -193,9 +188,8 @@ describe('ReviewSidebar overlay', () => {
     act(() => closeReviewSidebar());
   });
 });
-
-describe('ReviewSidebar narrow overlay', () => {
-  it('keeps the chip bottom-right on narrow screens and opens a full-width sidebar', async () => {
+describe('ReviewSidebar narrow bottom sheet', () => {
+  it('keeps the chip bottom-right on narrow screens and opens a bottom sheet', async () => {
     stubWidth(375);
     await renderView();
     const chip = await screen.findByTestId('comments-chip');
@@ -203,11 +197,13 @@ describe('ReviewSidebar narrow overlay', () => {
     expect(chip).toBeInTheDocument();
     fireEvent.click(chip);
     const sidebar = await screen.findByTestId('review-sidebar');
-    expect(sidebar).toHaveStyle({ position: 'absolute', width: '100%' });
-    expect(screen.queryByTestId('bottom-sheet')).toBeNull();
+    expect(sidebar).toHaveStyle({
+      position: 'absolute', left: '0px', right: '0px', bottom: '0px',
+      width: '100%', height: '45dvh',
+    });
+    expect(sidebar).toHaveAttribute('data-layout', 'sheet');
   });
 });
-
 describe('ReviewSidebar layout', () => {
   it('leaves scrolling to the review list instead of the sidebar aside', async () => {
     await renderView(); act(() => openReviewSidebar());
@@ -215,7 +211,6 @@ describe('ReviewSidebar layout', () => {
     expect(sidebar.style.overflowY).toBe('');
   });
 });
-
 describe('ReviewSidebar pending comment', () => {  it('opens the sidebar with a focused composer above the thread list', async () => {
     await renderSidebar(createMemoryDraftStorage());
     act(() => requestComment(PENDING));
@@ -230,13 +225,9 @@ describe('ReviewSidebar pending comment', () => {  it('opens the sidebar with a 
     fireEvent.change(screen.getByTestId('composer-comment'), { target: { value: 'Needs work' } });
     fireEvent.click(screen.getByTestId('composer-add'));
     expect(pendingComment()).toBeNull();
-    await waitFor(async () =>
-      expect(await storedItems(storage)).toEqual([
-        expect.objectContaining({
-          file: PENDING.file, start: 4, end: 8, exact: 'Body', comment: 'Needs work',
-        }),
-      ]),
-    );
+    await waitFor(async () => expect(await storedItems(storage)).toEqual([
+      expect.objectContaining({ file: PENDING.file, start: 4, end: 8, exact: 'Body', comment: 'Needs work' }),
+    ]));
   });
   it('clears the pending comment on Cancel without adding', async () => {
     const storage = createMemoryDraftStorage(); await renderSidebar(storage);
@@ -247,22 +238,18 @@ describe('ReviewSidebar pending comment', () => {  it('opens the sidebar with a 
   it('renders no pending-comment composer inside a read-only review context', async () => {
     await renderSidebar(createMemoryDraftStorage(), true);
     act(() => requestComment(PENDING));
-
     expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
     expect(pendingComment()).toEqual(PENDING);
     expect(screen.queryByTestId('review-composer')).not.toBeInTheDocument();
   });
-
   it('notes a fallback pending comment as whole-section', async () => {
     await renderSidebar(createMemoryDraftStorage());
     act(() => requestComment({ file: PENDING.file, anchor: null, fallback: true }));
-
-    expect(
-      await screen.findByText('Could not attach to the selected text; commenting on the whole section.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(
+      'Could not attach to the selected text; commenting on the whole section.',
+    )).toBeInTheDocument();
   });
 });
-
 /** Suggestion thread and editor mark used by the two mark tests. */
 const SUGGESTION: ViewThread = { id: 'sari-s1', author: 'sari', kind: 'suggestion', base: 'a'.repeat(40),
   at: '2026-11-27T10:00:00Z', state: 'open', replies: [], file: 'blocks/_zeta.qmd', start: 0, end: 4, exact: 'Zeta', replace: 'Reworded' };
@@ -271,8 +258,7 @@ async function renderSuggestionMark(): Promise<HTMLElement> {
   const workspace = await orderWorkspace();
   document.querySelectorAll('.od-suggest-strike').forEach((el) => el.remove());
   const mark = document.createElement('span');
-  mark.className = 'od-suggest-strike';
-  mark.dataset.threadId = SUGGESTION.id;
+  mark.className = 'od-suggest-strike'; mark.dataset.threadId = SUGGESTION.id;
   document.body.append(mark);
   act(() => openReviewSidebar());
   const panel = <ReviewSidebar count={1} workspace={workspace} dir={ORDER_DIR} projectKey={PROJECT}><ReviewPanel threads={[SUGGESTION]} me="budi" canPush={false} blockOrder={[]} /></ReviewSidebar>;

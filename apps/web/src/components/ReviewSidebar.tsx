@@ -6,21 +6,23 @@
  * viewport-sized positioned app frame of the shell (a root carrying `relative`
  * and `h-dvh`), which pins it to the viewport's right edge at full height and
  * overlapping the header row, so the reading column never reflows and the bar
- * controls shift clear of it. On narrow viewports below 768px the sidebar takes
- * the full width instead of a {@link REVIEW_SIDEBAR_WIDTH} strip.
+ * controls shift clear of it. Below 768px the sidebar becomes a bottom sheet;
+ * between 768px and 1407px it pushes the content; at 1408px and wider it
+ * overlays as a {@link REVIEW_SIDEBAR_WIDTH} strip.
  */
 
 import { Children, Fragment, cloneElement, isValidElement, useEffect, useRef, useState } from 'react';
-import type { ReactElement, ReactNode } from 'react';
+import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import type { WorkspaceAdapter } from '@opendraft/workspace';
 import { useBlockCollapseByFile } from '../block-editor/use-collapse-state';
-import { NARROW_QUERY, useMediaQuery } from '../hooks/use-media-query';
 import type { ReviewerSession } from '../review/author-avatar';
 import { ReviewComposer } from '../review/ReviewComposer';
 import type { ComposerAnchor } from '../review/ReviewComposer';
 import { ReviewPanel } from '../review/ReviewPanel';
 import { useOptionalReviewContext, useReviewContext } from '../review/review-context';
 import { REVIEW_SIDEBAR_WIDTH, openReviewSidebar, useReviewSidebar } from '../review/review-sidebar-store';
+import { useSidebarLayout } from '../review/sidebar-layout';
+import type { SidebarLayout } from '../review/sidebar-layout';
 import type { PendingComment } from '../review/review-sidebar-store';
 import { useBlockOrder } from '../review/use-block-order';
 import { CommentsChip, ReviewSidebarHeader } from './ReviewSidebarHeader';
@@ -67,16 +69,17 @@ function injectPanelProps(node: ReactNode, props: PanelProps): ReactNode {
 }
 
 /**
- * Scroll the highlight of one thread into the middle of the viewport.
+ * Scroll the highlight of one thread into the viewport.
  *
  * @param threadId - Thread whose anchored mark should be revealed.
+ * @param layout - Current sidebar layout; the sheet scrolls the passage to the top.
  * @returns Nothing.
  */
-function scrollHighlightIntoView(threadId: string): void {
+function scrollHighlightIntoView(threadId: string, layout: SidebarLayout): void {
   const marks = document.querySelectorAll<HTMLElement>('[data-thread-id]:not([data-testid])');
   for (const mark of marks) {
     if (mark.getAttribute('data-thread-id') === threadId) {
-      mark.scrollIntoView({ block: 'center' });
+      mark.scrollIntoView({ block: layout === 'sheet' ? 'start' : 'center' });
       return;
     }
   }
@@ -117,24 +120,38 @@ function useFocusedThread(): {
  *
  * @param collapse - Block collapse store of the project.
  * @param focusThread - Setter marking the thread as current.
- * @param threadId - Thread to select.
- * @param file - File that holds the thread's anchor, when known.
+ * @param target - Thread id, layout and optional anchor file to reveal.
  */
 function selectThread(
   collapse: ReturnType<typeof useBlockCollapseByFile>,
   focusThread: (threadId: string | null) => void,
-  threadId: string,
-  file?: string,
+  target: { threadId: string; layout: SidebarLayout; file: string | undefined },
 ): void {
+  const { threadId, layout, file } = target;
   if (file !== undefined && collapse.isCollapsedFile(file)) collapse.expandFile(file);
   focusThread(threadId);
-  scrollHighlightIntoView(threadId);
+  scrollHighlightIntoView(threadId, layout);
 }
 
 const FALLBACK_NOTE =
   'rounded-md border border-amber-500 bg-amber-100 px-2 py-1 text-xs text-amber-800';
-const SIDEBAR =
-  'flex flex-col gap-3 border-l border-gray-200 bg-white p-4 shadow-xl';
+const SIDEBAR_BASE = 'flex flex-col gap-3 bg-white p-4 shadow-xl';
+const SIDEBAR_STRIP = `${SIDEBAR_BASE} border-l border-gray-200`;
+const SIDEBAR_SHEET = `${SIDEBAR_BASE} rounded-t-xl border-t border-gray-200`;
+
+/** Inline positioning for the sidebar in its current layout mode. */
+function sidebarStyle(layout: SidebarLayout): CSSProperties {
+  if (layout === 'sheet') {
+    return {
+      position: 'absolute', left: 0, right: 0, bottom: 0,
+      width: '100%', height: '45dvh', zIndex: 30,
+    };
+  }
+  return {
+    position: 'absolute', top: 0, right: 0, bottom: 0,
+    width: REVIEW_SIDEBAR_WIDTH, zIndex: 30,
+  };
+}
 
 /** Build the composer anchor of a pending comment from its file and optional anchor. */
 function composerAnchor(pending: PendingComment): ComposerAnchor {
@@ -201,14 +218,14 @@ export function ReviewSidebar({
   projectKey,
   reviewer = null,
 }: ReviewSidebarProps): ReactNode {
-  const narrow = useMediaQuery(NARROW_QUERY);
+  const layout = useSidebarLayout();
   const blockOrder = useBlockOrder(workspace, dir);
   const collapse = useBlockCollapseByFile(projectKey ?? '');
   const { open, pending, setReviewSidebarOpen, closeReviewSidebar } = useReviewSidebar();
   const readOnly = useOptionalReviewContext()?.readOnly === true;
   const { focusedThreadId, focusThread } = useFocusedThread();
   const onSelect = (threadId: string, file?: string): void =>
-    selectThread(collapse, focusThread, threadId, file);
+    selectThread(collapse, focusThread, { threadId, layout, file });
 
   return (
     <>
@@ -217,15 +234,9 @@ export function ReviewSidebar({
         <aside
           data-testid="review-sidebar"
           aria-label="Review comments"
-          className={SIDEBAR}
-          style={{
-            position: 'absolute',
-            top: 0,
-            right: 0,
-            bottom: 0,
-            width: narrow ? '100%' : REVIEW_SIDEBAR_WIDTH,
-            zIndex: 30,
-          }}
+          data-layout={layout}
+          className={layout === 'sheet' ? SIDEBAR_SHEET : SIDEBAR_STRIP}
+          style={sidebarStyle(layout)}
         >
           <ReviewSidebarHeader count={count} onClose={closeReviewSidebar} />
           {pending !== null && !readOnly ? (

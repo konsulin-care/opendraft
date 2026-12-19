@@ -19,20 +19,12 @@ const BASE = 'a'.repeat(40);
 const BLOCK = 'blocks/_intro.qmd';
 const ARTICLE = ['---\nmetadata-files:\n- _author.yml\n---', '{{< include blocks/_intro.qmd >}}', '::: {#refs}\n:::'].join('\n\n') + '\n';
 const INTRO = '# Introduction {#sec-intro .deo-section}\n\nHello world.\n';
-function session(items: ReviewItem[]): string {
-  return serializeSession({ schema: 'opendraft/review@1', base: BASE, items });
-}
+const session = (items: ReviewItem[]): string => serializeSession({ schema: 'opendraft/review@1', base: BASE, items });
 const roundSession = (reviewers: string[], items: ReviewItem[] = []): string =>
   serializeSession({ schema: 'opendraft/review@1', base: BASE, request: { reviewers }, items });
-function comment(id: string, text: string, at: string): ReviewItem {
-  return { id, file: BLOCK, start: 41, end: 46, exact: 'Hello', comment: text, at };
-}
-function suggestion(id: string, replace: string, at: string): ReviewItem {
-  return { id, file: BLOCK, start: 41, end: 46, exact: 'Hello', replace, at };
-}
-function decision(re: string, verdict: ReviewDecision, at: string): ReviewItem {
-  return { re, decision: verdict, at };
-}
+const comment = (id: string, text: string, at: string): ReviewItem => ({ id, file: BLOCK, start: 41, end: 46, exact: 'Hello', comment: text, at });
+const suggestion = (id: string, replace: string, at: string): ReviewItem => ({ id, file: BLOCK, start: 41, end: 46, exact: 'Hello', replace, at });
+const decision = (re: string, verdict: ReviewDecision, at: string): ReviewItem => ({ re, decision: verdict, at });
 const SESSION = session([comment('sari-7k2f', 'Consider tightening this sentence.', '2026-11-27T10:00:00Z')]);
 const MIXED_SESSIONS: Readonly<Record<string, string>> = {
   [`${DIR}/_review/20261127-100000-sari.yml`]: session([
@@ -51,17 +43,13 @@ const DRAFT = JSON.stringify({ version: 1, items: [comment('budi-3x9a', 'Draft n
 function fixtureStorage(entries: readonly (readonly [string, string])[] = []): DraftStorage {
   const store = new Map(entries);
   return {
-    get: async (key) => store.get(key) ?? null,
-    set: async (key, value) => void store.set(key, value),
+    get: async (key) => store.get(key) ?? null, set: async (key, value) => void store.set(key, value),
     delete: async (key) => void store.delete(key),
   };
 }
-function draftStorage(): DraftStorage {
-  return fixtureStorage([[DRAFT_KEY, DRAFT]]);
-}
-function transcribeStorage(): DraftStorage {
-  return fixtureStorage([[DRAFT_KEY, DRAFT], [`${DRAFT_KEY}:meta`, '{"from":"Prof. Siti"}']]);
-}
+const draftStorage = (): DraftStorage => fixtureStorage([[DRAFT_KEY, DRAFT]]);
+const transcribeStorage = (): DraftStorage =>
+  fixtureStorage([[DRAFT_KEY, DRAFT], [`${DRAFT_KEY}:meta`, '{"from":"Prof. Siti"}']]);
 function saveDeps(outcome: PushOutcome = 'ok'): { deps: ReviewSaveDeps; pushes: string[] } {
   const pushes: string[] = [];
   const deps: ReviewSaveDeps = {
@@ -72,11 +60,7 @@ function saveDeps(outcome: PushOutcome = 'ok'): { deps: ReviewSaveDeps; pushes: 
   };
   return { deps, pushes };
 }
-async function renderSessions(
-  sessions: Readonly<Record<string, string>>,
-  reviewLogin = 'budi',
-  overrides: Partial<ManuscriptViewProps> = {},
-) {
+async function renderSessions(sessions: Readonly<Record<string, string>>, reviewLogin = 'budi', overrides: Partial<ManuscriptViewProps> = {}) {
   const workspace = new MemoryWorkspace();
   await workspace.writeFile(`${DIR}/article.qmd`, ARTICLE);
   await workspace.writeFile(`${DIR}/${BLOCK}`, INTRO);
@@ -86,9 +70,8 @@ async function renderSessions(
       reviewLogin={reviewLogin} reviewCanPush={reviewLogin !== ''} {...overrides} />,
   );
 }
-async function renderReviewed(reviewLogin = 'budi', overrides: Partial<ManuscriptViewProps> = {}) {
-  return renderSessions({ [`${DIR}/_review/20261127-100000-sari.yml`]: SESSION }, reviewLogin, overrides);
-}
+const renderReviewed = (reviewLogin = 'budi', overrides: Partial<ManuscriptViewProps> = {}) =>
+  renderSessions({ [`${DIR}/_review/20261127-100000-sari.yml`]: SESSION }, reviewLogin, overrides);
 async function openReviewPanel(): Promise<void> {
   if (screen.queryByTestId('review-sidebar') !== null) return;
   fireEvent.click(await screen.findByTestId('comments-chip'));
@@ -98,32 +81,39 @@ function waitForHighlights(): Promise<void> {
 }
 function appendHighlight(host: HTMLElement, scrollIntoView?: () => void): HTMLElement {
   const mark = document.createElement('span');
-  mark.className = 'od-thread';
-  mark.setAttribute('data-thread-id', 'sari-7k2f');
+  mark.className = 'od-thread'; mark.setAttribute('data-thread-id', 'sari-7k2f');
   if (scrollIntoView) mark.scrollIntoView = scrollIntoView;
-  host.appendChild(mark);
-  return mark;
+  host.appendChild(mark); return mark;
 }
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
-function stubViewport(narrowViewport: boolean): void {
-  const width = narrowViewport ? 375 : 1280;
+function stubWidthPx(width: number): void {
   Object.defineProperty(window, 'matchMedia', {
     configurable: true, writable: true,
     value: (query: string): MediaQueryList => {
       const [rule, bound] = /(max|min)-width:\s*(\d+)px/.exec(query)?.slice(1) ?? [];
       const max = rule === 'max' ? width <= Number(bound) : false;
       const matches = rule === 'min' ? width >= Number(bound) : max;
-      return {
-        matches, media: query, onchange: null, dispatchEvent: () => false,
+      return { matches, media: query, onchange: null, dispatchEvent: () => false,
         addEventListener: () => undefined, removeEventListener: () => undefined,
-        addListener: () => undefined, removeListener: () => undefined,
-      } as unknown as MediaQueryList;
+        addListener: () => undefined, removeListener: () => undefined, } as unknown as MediaQueryList;
     },
   });
+}
+const stubViewport = (narrowViewport: boolean): void => stubWidthPx(narrowViewport ? 375 : 1280);
+function scrollContainerOf(node: Element | null): HTMLElement | null {
+  if (node instanceof HTMLElement && node.style.overflow === 'auto') return node;
+  if (node instanceof HTMLElement) {
+    const inner = [...node.querySelectorAll<HTMLElement>('div')].find((el) => el.style.overflow === 'auto');
+    if (inner) return inner;
+  }
+  let current = node instanceof HTMLElement ? node.parentElement : null;
+  while (current !== null && current.style.overflow !== 'auto') current = current.parentElement;
+  return current;
 }
 afterEach(() => {
   setEditorMode('editing'); setEditorShowComments(true); resetReviewSidebar();
   if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia);
+  else delete (window as unknown as { matchMedia?: unknown }).matchMedia;
 });
 beforeEach(() => resetReviewSidebar());
 describe('ManuscriptView reader sidebar on load', () => {
@@ -226,10 +216,8 @@ describe('ManuscriptView review threads', () => {
 });
 describe('ManuscriptView read-only save controls', () => {
   const cases: ReadonlyArray<[string, string, DraftStorage, boolean]> = [
-    ['signed-in owner', 'budi', fixtureStorage(), true],
-    ['signed-in reader', 'budi', draftStorage(), false],
-    ['anonymous reader with unsaved work', '', draftStorage(), false],
-    ['anonymous reader opening a thread', '', fixtureStorage(), true],
+    ['signed-in owner', 'budi', fixtureStorage(), true], ['signed-in reader', 'budi', draftStorage(), false],
+    ['anonymous reader with unsaved work', '', draftStorage(), false], ['anonymous reader opening a thread', '', fixtureStorage(), true],
   ];
   it.each(cases)('shows a %s no decision or save controls', async (_who, login, storage, card) => {
     await renderReviewed(login, { reviewStorage: storage });
@@ -237,9 +225,7 @@ describe('ManuscriptView read-only save controls', () => {
     if (card) {
       const row = await screen.findByTestId('thread-row');
       fireEvent.click(within(row).getByTestId('thread-compact'));
-      expect(await screen.findByTestId('thread-card')).toHaveTextContent(
-        'Consider tightening this sentence.',
-      );
+      expect(await screen.findByTestId('thread-card')).toHaveTextContent('Consider tightening this sentence.');
     } else {
       expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
     }
@@ -251,6 +237,25 @@ describe('ManuscriptView read-only save controls', () => {
     }
   });
 });
+describe('ManuscriptView sidebar layout', () => {
+  it('reserves right padding on the scroll container while the sidebar pushes content', async () => {
+    stubViewport(false);
+    await renderReviewed();
+    expect(await screen.findByTestId('review-sidebar')).toBeInTheDocument();
+    const scroll = scrollContainerOf(screen.getByTestId('manuscript-view'));
+    expect(scroll).not.toBeNull();
+    expect(scroll?.style.paddingRight).toBe('20rem');
+    act(() => closeReviewSidebar());
+    expect(scroll?.style.paddingRight).toBe('');
+  });
+  it('leaves the scroll container unpadded when the sidebar overlays on wide viewports', async () => {
+    stubWidthPx(1408);
+    await renderReviewed();
+    expect(await screen.findByTestId('review-sidebar')).toHaveAttribute('data-layout', 'overlay');
+    const scroll = scrollContainerOf(screen.getByTestId('manuscript-view'));
+    expect(scroll?.style.paddingRight).toBe('');
+  });
+});
 describe('ManuscriptView review sidebar presence', () => {
   it('marks the sidebar surface present while mounted', async () => {
     const { unmount } = await renderReviewed(); expect(sidebarPresent()).toBe(true);
@@ -260,9 +265,7 @@ describe('ManuscriptView review sidebar presence', () => {
 describe('ManuscriptView transcribing mode', () => {
   it('saves before leaving transcribing and clears the staged source', async () => {
     const { deps, pushes } = saveDeps(); const storage = transcribeStorage();
-    await renderSessions({}, 'budi', {
-      readOnly: false, reviewBase: BASE, reviewStorage: storage, reviewSaveDeps: deps,
-    });
+    await renderSessions({}, 'budi', { readOnly: false, reviewBase: BASE, reviewStorage: storage, reviewSaveDeps: deps });
     const surface = screen.getByTestId('manuscript-view');
     await waitFor(() => expect(surface).toHaveClass('od-suggesting'));
     await act(async () => { await requestMode('editing'); });
@@ -272,9 +275,7 @@ describe('ManuscriptView transcribing mode', () => {
   });
   it('keeps transcribing and reports a failed save', async () => {
     const { deps, pushes } = saveDeps('failed');
-    await renderSessions({}, 'budi', {
-      readOnly: false, reviewBase: BASE, reviewStorage: transcribeStorage(), reviewSaveDeps: deps,
-    });
+    await renderSessions({}, 'budi', { readOnly: false, reviewBase: BASE, reviewStorage: transcribeStorage(), reviewSaveDeps: deps });
     await waitFor(() => expect(screen.getByTestId('manuscript-view')).toHaveClass('od-suggesting'));
     await act(async () => { await requestMode('editing'); });
     expect(pushes).toHaveLength(1);
@@ -283,9 +284,7 @@ describe('ManuscriptView transcribing mode', () => {
   });
   it('switches modes without saving when nothing is unsaved', async () => {
     const { deps, pushes } = saveDeps();
-    await renderSessions({}, 'budi', {
-      readOnly: false, reviewBase: BASE, reviewStorage: fixtureStorage(), reviewSaveDeps: deps,
-    });
+    await renderSessions({}, 'budi', { readOnly: false, reviewBase: BASE, reviewStorage: fixtureStorage(), reviewSaveDeps: deps });
     await act(async () => { await requestMode('suggesting'); });
     expect(pushes).toHaveLength(0);
     expect(screen.getByTestId('manuscript-view')).toHaveClass('od-suggesting');
