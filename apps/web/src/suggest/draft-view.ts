@@ -226,29 +226,45 @@ export function draftView({
     }
     return { primary, menu: changes, chip, kind, primaryDisabled: true };
   }
-  return applyChanges({ primary, menu: changes, chip, kind }, changeState, upstreamAhead, pendingSaves);
+  return applyChanges({ primary, menu: changes, chip, kind }, {
+    changeState,
+    upstreamAhead,
+    pendingSaves,
+    pendingReview,
+  });
+}
+
+/** Change flags and pending counts that adjust a draft view. */
+interface ChangeContext {
+  /** Change flags vs base and sync, or undefined. */
+  changeState: DraftViewInput['changes'];
+  /** True when the upstream default branch is ahead. */
+  upstreamAhead: boolean | undefined;
+  /** Number of saves not uploaded yet. */
+  pendingSaves: number;
+  /** Number of review items not uploaded yet. */
+  pendingReview: number;
 }
 
 /**
  * Adjust a view for the known change state of the draft.
  *
  * @param view - View before change rules.
- * @param changeState - Change flags vs base and sync, or undefined.
- * @param upstreamAhead - True when the upstream default branch is ahead.
- * @param pendingSaves - Number of saves not uploaded yet.
+ * @param context - Change flags and pending save and review counts.
  * @returns The adjusted view.
  */
-function applyChanges(
-  view: DraftView,
-  changeState: DraftViewInput['changes'],
-  upstreamAhead: boolean | undefined,
-  pendingSaves: number,
-): DraftView {
+function applyChanges(view: DraftView, context: ChangeContext): DraftView {
+  const { changeState, upstreamAhead, pendingSaves, pendingReview } = context;
   if (view.primary === 'Submit' && changeState?.sinceBase === false) {
     if (upstreamAhead === true) return { ...view, primary: 'Update from main', kind: 'update' };
     return { ...view, chip: `${view.chip} · no changes`, primaryDisabled: true };
   }
-  if (view.primary === 'Send update' && changeState?.sinceSync === false && pendingSaves === 0) {
+  if (
+    view.primary === 'Send update' &&
+    changeState?.sinceSync === false &&
+    pendingSaves === 0 &&
+    pendingReview === 0
+  ) {
     return { ...view, chip: `${view.chip} · up to date`, primaryDisabled: true };
   }
   return view;

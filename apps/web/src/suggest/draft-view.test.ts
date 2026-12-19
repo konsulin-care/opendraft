@@ -211,6 +211,40 @@ describe('draftView change detection', () => {
     expect(draftView({ source: github(), state: 'open', pendingSaves: 0, changes: { sinceBase: true, sinceSync: false } }))
       .toMatchObject({ primary: 'Send update', primaryDisabled: true, chip: 'Sent for review · up to date' });
   });
+
+  it('enables Send update when only review items are pending', () => {
+    expect(draftView({
+      source: github(),
+      state: 'open',
+      pendingSaves: 0,
+      pendingReview: 1,
+      changes: { sinceBase: true, sinceSync: false },
+    })).toMatchObject({
+      primary: 'Send update',
+      chip: 'Sent for review · 1 review item waiting to upload',
+    });
+    expect(draftView({
+      source: github(),
+      state: 'open',
+      pendingSaves: 0,
+      pendingReview: 1,
+      changes: { sinceBase: true, sinceSync: false },
+    }).primaryDisabled).not.toBe(true);
+  });
+
+  it('disables Send update when no saves and no review items are pending', () => {
+    expect(draftView({
+      source: github(),
+      state: 'open',
+      pendingSaves: 0,
+      pendingReview: 0,
+      changes: { sinceBase: true, sinceSync: false },
+    })).toMatchObject({
+      primary: 'Send update',
+      primaryDisabled: true,
+      chip: 'Sent for review · up to date',
+    });
+  });
 });
 
 describe('draftView chip', () => {
