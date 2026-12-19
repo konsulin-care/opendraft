@@ -1,90 +1,125 @@
 /**
  * Three-way merge for YAML files.
  *
- * YAML documents are merged per top-level key. Changes to different keys stay
- * clean, while a key changed differently on both sides surfaces as one
- * conflict hunk whose sides are that key's YAML text.
+ * YAML documents are merged per top-level key, emitting each side's original
+ * source text. Changes to different keys stay clean, while a key changed
+ * differently on both sides surfaces as one conflict hunk whose sides are that
+ * key's raw YAML text.
  */
 
-import { parse, stringify } from 'yaml';
 import { mergeText } from './text-merge.js';
-import type { MergedSegment, MergedText } from './types.js';
+import type { ConflictHunk, MergedSegment, MergedText } from './types.js';
 import { hunkId } from './types.js';
-
-/** One parsed top-level mapping, in source key order. */
-interface YamlMapping {
-  keys: string[];
-  values: Map<string, unknown>;
-}
+import { deepEqual, sliceMapping } from './yaml-slices.js';
+import type { SliceEntry, SlicedMapping } from './yaml-slices.js';
 
 /**
- * Parse one side of a YAML merge as a top-level mapping.
+ * Look up a top-level key's slice entry.
  *
- * @param text File content, or null when the side has no file.
- * @returns The mapping, or null when the text is missing, unparsable or not a
- *   mapping.
+ * @param mapping - Parsed mapping side.
+ * @param key - Top-level key name.
+ * @returns The entry, or undefined when the key is absent.
  */
-function parseMapping(text: string | null): YamlMapping | null {
-  if (text === null) return null;
-  let value: unknown;
-  try {
-    value = parse(text);
-  } catch {
-    return null;
-  }
-  if (value === null || value === undefined) {
-    return { keys: [], values: new Map() };
-  }
-  if (typeof value !== 'object' || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
-  return { keys: Object.keys(record), values: new Map(Object.entries(record)) };
-}
-
-/**
- * Render one top-level key and its value as standalone YAML text.
- *
- * @param mapping Parsed mapping.
- * @param key Top-level key to render.
- * @returns The single-key YAML text, or null when the key is absent.
- */
-function keyText(mapping: YamlMapping, key: string): string | null {
-  if (!mapping.values.has(key)) return null;
-  return stringify({ [key]: mapping.values.get(key) });
+function entryOf(mapping: SlicedMapping, key: string): SliceEntry | undefined {
+  return mapping.entries.find((entry) => entry.key === key);
 }
 
 /**
  * Collect every top-level key, preferring remote order.
  *
- * @param baseMap Base mapping.
- * @param remoteMap Remote mapping.
- * @param localMap Local mapping.
+ * @param maps - Mapping sides in priority order: remote, local, base.
  * @returns Keys in output order, without duplicates.
  */
-function collectKeys(
-  baseMap: YamlMapping,
-  remoteMap: YamlMapping,
-  localMap: YamlMapping,
-): string[] {
+function collectKeys(...maps: SlicedMapping[]): string[] {
   const order: string[] = [];
   const seen = new Set<string>();
-  for (const key of [...remoteMap.keys, ...localMap.keys, ...baseMap.keys]) {
-    if (seen.has(key)) continue;
-    seen.add(key);
-    order.push(key);
+  for (const mapping of maps) {
+    for (const entry of mapping.entries) {
+      if (seen.has(entry.key)) continue;
+      seen.add(entry.key);
+      order.push(entry.key);
+    }
   }
   return order;
 }
 
 /**
- * Merge YAML files per top-level key, preserving remote key order.
+ * Merge the leading slice before the first key.
  *
- * When any side is missing, unparsable or not a top-level mapping, the merge
- * falls back to the generic text merge.
+ * Taken from remote unless only local changed it.
  *
- * @param path Repository-relative file path.
- * @param base Common ancestor text, or null when absent.
- * @param remote Remote-side text, or null when deleted.
- * @param local Local-side text, or null when deleted.
+ * @param base - Base leading text.
+ * @param remote - Remote leading text.
+ * @param local - Local leading text.
+ * @returns The merged leading text.
+ */
+function mergeLeading(base: string, remote: string, local: string): string {
+  if (remote === local) return remote;
+  if (local === base) return remote;
+  if (remote === base) return local;
+  return remote;
+}
+
+/** Outcome of merging one top-level key. */
+type KeyOutcome =
+  | { kind: 'clean'; text: string | null }
+  | { kind: 'conflict'; sides: { base: string | null; local: string | null; remote: string | null } };
+
+/**
+ * Decide the merge outcome for one top-level key by comparing raw slices.
+ *
+ * @param baseEntry - Base slice entry, or undefined when the key is absent.
+ * @param remoteEntry - Remote slice entry, or undefined when absent.
+ * @param localEntry - Local slice entry, or undefined when absent.
+ * @returns Clean raw text, or the conflicting raw sides.
+ */
+function decideKey(
+  baseEntry: SliceEntry | undefined,
+  remoteEntry: SliceEntry | undefined,
+  localEntry: SliceEntry | undefined,
+): KeyOutcome {
+  const base = baseEntry?.text ?? null;
+  const remote = remoteEntry?.text ?? null;
+  const local = localEntry?.text ?? null;
+  if (remote === local || local === base) return { kind: 'clean', text: remote };
+  if (remote === base) return { kind: 'clean', text: local };
+  if (remoteEntry && localEntry && deepEqual(remoteEntry.value, localEntry.value)) {
+    return { kind: 'clean', text: remote };
+  }
+  return { kind: 'conflict', sides: { base, local, remote } };
+}
+
+/**
+ * Build the conflict hunk for one disagreeing YAML key.
+ *
+ * @param path - Repository-relative file path.
+ * @param sides - Raw base, local and remote key slices.
+ * @returns The conflict hunk with raw side text.
+ */
+async function conflictHunk(
+  path: string,
+  sides: { base: string | null; local: string | null; remote: string | null },
+): Promise<ConflictHunk> {
+  return {
+    id: await hunkId(path, sides.base, sides.local, sides.remote),
+    path,
+    base: sides.base,
+    local: sides.local,
+    remote: sides.remote,
+  };
+}
+
+/**
+ * Merge YAML files per top-level key, preserving original key text and remote
+ * key order.
+ *
+ * When any side is missing, unparsable, not a top-level mapping, flow style or
+ * has a non-string key, the merge falls back to the generic text merge.
+ *
+ * @param path - Repository-relative file path.
+ * @param base - Common ancestor text, or null when absent.
+ * @param remote - Remote-side text, or null when deleted.
+ * @param local - Local-side text, or null when deleted.
  * @returns The merged text as clean and conflict segments.
  */
 export async function mergeYaml(
@@ -93,41 +128,28 @@ export async function mergeYaml(
   remote: string | null,
   local: string | null,
 ): Promise<MergedText> {
-  const baseMap = parseMapping(base);
-  const remoteMap = parseMapping(remote);
-  const localMap = parseMapping(local);
+  const baseMap = sliceMapping(base);
+  const remoteMap = sliceMapping(remote);
+  const localMap = sliceMapping(local);
   if (baseMap === null || remoteMap === null || localMap === null) {
     return mergeText(path, base, remote, local);
   }
 
   const segments: MergedSegment[] = [];
-  const order = collectKeys(baseMap, remoteMap, localMap);
-  for (const key of order) {
-    const baseText = keyText(baseMap, key);
-    const remoteText = keyText(remoteMap, key);
-    const localText = keyText(localMap, key);
+  const leading = mergeLeading(baseMap.leading, remoteMap.leading, localMap.leading);
+  if (leading !== '') segments.push({ kind: 'clean', text: leading });
 
-    let clean: string | null;
-    if (remoteText === localText) {
-      clean = remoteText;
-    } else if (localText === baseText) {
-      clean = remoteText;
-    } else if (remoteText === baseText) {
-      clean = localText;
-    } else {
-      segments.push({
-        kind: 'conflict',
-        hunk: {
-          id: await hunkId(path, baseText, localText, remoteText),
-          path,
-          base: baseText,
-          local: localText,
-          remote: remoteText,
-        },
-      });
+  for (const key of collectKeys(remoteMap, localMap, baseMap)) {
+    const outcome = decideKey(
+      entryOf(baseMap, key),
+      entryOf(remoteMap, key),
+      entryOf(localMap, key),
+    );
+    if (outcome.kind === 'conflict') {
+      segments.push({ kind: 'conflict', hunk: await conflictHunk(path, outcome.sides) });
       continue;
     }
-    if (clean !== null) segments.push({ kind: 'clean', text: clean });
+    if (outcome.text !== null) segments.push({ kind: 'clean', text: outcome.text });
   }
 
   if (segments.length === 0) segments.push({ kind: 'clean', text: '' });
