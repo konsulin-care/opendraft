@@ -63,6 +63,20 @@ function makeRepo() {
   };
 }
 
+/** Build a pending restart session for completeRestart tests. */
+function restartSession() {
+  return {
+    kind: 'restart' as const,
+    baseSha: 'pushed-sha',
+    localSha: 'wip-sha',
+    remoteSha: 'remote-sha',
+    branch: 'od-octocat/paper',
+    merge: { files: [], deleted: [] },
+    authors: {},
+    createdAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
 /** Build an observable registry over the given records. */
 function makeRegistry(
   records: Map<string, ProjectRecord>,
@@ -199,19 +213,60 @@ describe('restartWithMerge binary guard', () => {
   });
 });
 
+describe('restartWithMerge heading spacing', () => {
+  it('keeps one blank line after a block heading when the stale local copy lacks it', async () => {
+    const { deps } = await makeDeps();
+    const repo = makeRepo();
+    const block = 'manuscripts/paper/blocks/_intro.qmd';
+    const spaced = '# Intro {#sec-intro .deo-intro}\n\nBody text.\n';
+    const stale = '# Intro {#sec-intro .deo-intro}\nBody text.\n';
+    const tree = new Map([[block, spaced]]);
+    deps.readCommitFiles = vi.fn(async () => new Map(tree));
+    deps.readWorkingFiles = vi.fn(async () => new Map([[block, stale]]));
+    deps.commitTree = vi.fn(async (_fs, _dir, opts) => {
+      for (const [path, content] of opts.files) {
+        if (content === null) repo.files.delete(path);
+        else repo.files.set(path, content);
+      }
+      return 'merged-sha';
+    });
+
+    await restartWithMerge('project-1', source(), repo, deps as unknown as RestartMergeDeps);
+
+    expect(repo.files.get(block)).toBe(spaced);
+  });
+});
+
+describe('completeRestart heading spacing', () => {
+  it('normalizes block files in the resolved files of completeRestart', async () => {
+    const { deps, store } = await makeDeps(); await store.saveSession(restartSession());
+
+    await completeRestart(
+      'project-1',
+      new Map([
+        ['manuscripts/paper/blocks/_intro.qmd', '# Intro {#sec-intro .deo-intro}\nBody text.\n'],
+        ['opendraft.yml', 'project: edited'],
+      ]),
+      deps as unknown as RestartMergeDeps,
+    );
+
+    expect(deps.commitTree).toHaveBeenCalledWith(
+      { name: 'project-fs' },
+      '/repo',
+      expect.objectContaining({
+        files: new Map([
+          ['manuscripts/paper/blocks/_intro.qmd', '# Intro {#sec-intro .deo-intro}\n\nBody text.\n'],
+          ['opendraft.yml', 'project: edited'],
+        ]),
+      }),
+    );
+  });
+});
+
 describe('completeRestart', () => {
   it('moves to the placeholder branch with pushed false and no pull request', async () => {
     const { deps, records, store } = await makeDeps();
-    await store.saveSession({
-      kind: 'restart',
-      baseSha: 'pushed-sha',
-      localSha: 'wip-sha',
-      remoteSha: 'remote-sha',
-      branch: 'od-octocat/paper',
-      merge: { files: [], deleted: [] },
-      authors: {},
-      createdAt: '2026-01-01T00:00:00.000Z',
-    });
+    await store.saveSession(restartSession());
 
     const result = await completeRestart(
       'project-1',
