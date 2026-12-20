@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseSession } from '@opendraft/review';
+import { captureAnchor, parseSession, serializeSession } from '@opendraft/review';
 import type { ReviewSession } from '@opendraft/review';
 import { MemoryWorkspace } from '@opendraft/workspace';
 
@@ -132,6 +132,69 @@ async function readSessionFile(
   if (!parsed.ok) throw new Error('session file did not parse');
   return parsed.session;
 }
+
+/** Block file with an open suggestion replacing `Hello` with `Hi`. */
+const BLOCK = 'blocks/_intro.qmd';
+const SPACED_BLOCK = '# Intro {#sec-intro .deo-intro}\n\nHello world\n';
+const SUGGESTION_SESSION = `${DIR}/_review/20261127-100000-sari.yml`;
+const FLUSHED_PATH = `${DIR}/_review/20261127-101500-budi.yml`;
+
+/** Session file holding the open suggestion on the spaced block. */
+function suggestionSession(): string {
+  const start = SPACED_BLOCK.indexOf('Hello');
+  return serializeSession({
+    schema: 'opendraft/review@1',
+    base: BASE,
+    items: [{
+      id: 'sari-7k2f', file: BLOCK,
+      ...captureAnchor(SPACED_BLOCK, start, start + 'Hello'.length),
+      replace: 'Hi', at: '2026-11-27T10:00:00Z',
+    }],
+  });
+}
+
+/** Draft storage holding budi's acceptance of `sari-7k2f`. */
+async function acceptedStorage(): Promise<DraftStorage> {
+  const storage = createMemoryDraftStorage();
+  const store = createReviewDraftStore(storage, KEY, { login: 'budi', base: BASE, now: () => NOW });
+  store.stageDecision('sari-7k2f', 'accepted');
+  await store.flush();
+  return storage;
+}
+
+describe('flushReviewDraft accepted suggestions', () => {
+  it('splices the accepted replacement and keeps the heading blank line', async () => {
+    const workspace = new MemoryWorkspace();
+    await workspace.writeFile(`${DIR}/${BLOCK}`, SPACED_BLOCK);
+    await workspace.writeFile(SUGGESTION_SESSION, suggestionSession());
+
+    const path = await flushReviewDraft(flushOptions(workspace, await acceptedStorage()));
+
+    expect(await workspace.readFile(`${DIR}/${BLOCK}`)).toBe(
+      '# Intro {#sec-intro .deo-intro}\n\nHi world\n',
+    );
+    const session = await readSessionFile(workspace, path as string);
+    expect(session.items).toContainEqual(
+      expect.objectContaining({ re: 'sari-7k2f', decision: 'accepted' }),
+    );
+  });
+});
+
+describe('flushReviewDraft outdated suggestions', () => {
+  it('throws without writing the session or clearing the draft', async () => {
+    const workspace = new MemoryWorkspace();
+    const changed = '# Intro {#sec-intro .deo-intro}\n\nChanged world\n';
+    await workspace.writeFile(`${DIR}/${BLOCK}`, changed);
+    await workspace.writeFile(SUGGESTION_SESSION, suggestionSession());
+    const storage = await acceptedStorage();
+
+    await expect(flushReviewDraft(flushOptions(workspace, storage))).rejects.toThrow();
+    expect(await workspace.readFile(FLUSHED_PATH)).toBeNull();
+    expect(await workspace.readFile(`${DIR}/${BLOCK}`)).toBe(changed);
+    const store = await createReviewDraftStore(storage, KEY, { login: 'budi', base: BASE }).load();
+    expect(store.unsavedCount()).toBe(1);
+  });
+});
 
 describe('flushReviewDraft', () => {
   it('writes the draft as a session file and clears the draft', async () => {
