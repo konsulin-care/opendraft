@@ -15,7 +15,8 @@ import type { ReviewerSession } from '../review/author-avatar';
 import { ReviewPanel } from '../review/ReviewPanel';
 import type { ReviewSaveDeps } from '../review/save-review';
 import { ReviewProvider, useReviewContext } from '../review/review-context';
-import { openReviewSidebar, setReviewSidebarPresence } from '../review/review-sidebar-store';
+import { openReviewSidebar, REVIEW_SIDEBAR_WIDTH, setReviewSidebarPresence, useReviewSidebar } from '../review/review-sidebar-store';
+import { useSidebarLayout } from '../review/sidebar-layout';
 import { ReviewSaveBar } from '../review/ReviewSaveBar';
 import { SuggestingTag } from '../review/SuggestingTag';
 import { TranscribeHost } from '../review/TranscribeHost';
@@ -28,12 +29,8 @@ import { EditorToolbars } from './EditorToolbars';
 import { ReadingColumn } from './ReadingColumn';
 import { ReviewSidebar } from './ReviewSidebar';
 // React.lazy requires a default export; both components are named exports.
-const BlockEditor = lazy(() =>
-  import('../block-editor/BlockEditor').then((m) => ({ default: m.BlockEditor })),
-);
-const MetadataPanel = lazy(() =>
-  import('./metadata-panel/MetadataPanel').then((m) => ({ default: m.MetadataPanel })),
-);
+const BlockEditor = lazy(() => import('../block-editor/BlockEditor').then((m) => ({ default: m.BlockEditor })));
+const MetadataPanel = lazy(() => import('./metadata-panel/MetadataPanel').then((m) => ({ default: m.MetadataPanel })));
 /** Props for {@link ManuscriptView}. */
 export interface ManuscriptViewProps {
   workspace: WorkspaceAdapter;
@@ -56,9 +53,7 @@ export interface ManuscriptViewProps {
 const browserStorage = (): Storage | undefined =>
   typeof window === 'undefined' ? undefined : window.localStorage;
 const BROWSER_DRAFT_STORAGE: DraftStorage = {
-  get: async (key) => browserStorage()?.getItem(key) ?? null,
-  set: async (key, value) => void browserStorage()?.setItem(key, value),
-  delete: async (key) => void browserStorage()?.removeItem(key),
+  get: async (key) => browserStorage()?.getItem(key) ?? null, set: async (key, value) => void browserStorage()?.setItem(key, value), delete: async (key) => void browserStorage()?.removeItem(key),
 };
 interface ManuscriptContentProps extends ManuscriptViewProps {
   editorFocusRef: RefObject<HTMLDivElement | null>;
@@ -70,12 +65,7 @@ function ManuscriptBody({ workspace, dir, projectKey, readOnly = false, editorFo
         <ReaderMetadata workspace={workspace} manuscriptRoot={dir} />
       ) : (
         <Suspense fallback={null}>
-          <MetadataPanel
-            workspace={workspace}
-            manuscriptRoot={dir}
-            projectKey={projectKey}
-            editorFocusRef={editorFocusRef}
-          />
+          <MetadataPanel workspace={workspace} manuscriptRoot={dir} projectKey={projectKey} editorFocusRef={editorFocusRef} />
         </Suspense>
       )}
       <ReadOnlyContext.Provider value={readOnly}>
@@ -126,11 +116,17 @@ function reviewSaveBarOf(
   );
 }
 /** Shared scrollport guarding focus-scroll jumps. */
-function ScrollContainer({ innerRef, children }: {
-  innerRef: RefObject<HTMLDivElement | null>; children: ReactNode;
+function ScrollContainer({ innerRef, paddingRight, children }: {
+  innerRef: RefObject<HTMLDivElement | null>;
+  paddingRight?: string;
+  children: ReactNode;
 }): ReactNode {
   return (
-    <div ref={innerRef} tabIndex={-1} style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+    <div
+      ref={innerRef}
+      tabIndex={-1}
+      style={{ flex: 1, minHeight: 0, overflow: 'auto', paddingRight }}
+    >
       {children}
     </div>
   );
@@ -218,15 +214,37 @@ function useReaderSidebar(readOnly: boolean, manuscriptKey: string): void {
 }
 
 /** Wrap the reading column in the scrollport and its positioning context. */
-function ManuscriptScroll({ innerRef, children }: {
+function ManuscriptScroll({ innerRef, paddingRight, children }: {
   innerRef: RefObject<HTMLDivElement | null>;
+  paddingRight?: string;
   children: ReactNode;
 }): ReactNode {
   return (
     <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex' }}>
-      <ScrollContainer innerRef={innerRef}>{children}</ScrollContainer>
+      <ScrollContainer innerRef={innerRef} paddingRight={paddingRight}>{children}</ScrollContainer>
     </div>
   );
+}
+
+/**
+ * Wire the scrollport, editor mode, sidebar padding and toolbar tooling.
+ *
+ * @param readOnly - Whether the surface is read-only.
+ * @param manuscriptKey - Project and directory key opening the reader sidebar.
+ * @returns Refs, mode and tooling consumed by {@link ManuscriptView}.
+ */
+function useManuscriptViewState(readOnly: boolean, manuscriptKey: string) {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const { mode, showComments } = useEditorMode();
+  const sidebarOpen = useReviewSidebar().open;
+  const layout = useSidebarLayout();
+  const scrollPaddingRight = sidebarOpen && layout === 'push' ? REVIEW_SIDEBAR_WIDTH : undefined;
+  useFocusScrollGuard(scrollContainerRef);
+  useReaderSurface(readOnly, mode, showComments);
+  useReaderSidebar(readOnly, manuscriptKey);
+  const commands = useEditorCommands('wysiwyg', () => null);
+  const { open: keyboardOpen, bottomOffset } = useVirtualKeyboard();
+  return { scrollContainerRef, mode, scrollPaddingRight, commands, keyboardOpen, bottomOffset };
 }
 
 /**
@@ -238,20 +256,11 @@ function ManuscriptScroll({ innerRef, children }: {
  */
 export function ManuscriptView(props: ManuscriptViewProps) {
   const {
-    workspace,
-    dir,
-    readOnly = false,
-    reviewLogin = '', reviewReviewer = null,
-    reviewCanPush = false, reviewStorage = BROWSER_DRAFT_STORAGE,
-    reviewScope = props.projectKey, reviewBase = '', reviewSaveDeps,
+    workspace, dir, readOnly = false, reviewLogin = '', reviewReviewer = null,
+    reviewCanPush = false, reviewStorage = BROWSER_DRAFT_STORAGE, reviewScope = props.projectKey, reviewBase = '', reviewSaveDeps,
   } = props;
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const { mode, showComments } = useEditorMode();
-  useFocusScrollGuard(scrollContainerRef);
-  useReaderSurface(readOnly, mode, showComments);
-  useReaderSidebar(readOnly, `${props.projectKey}:${dir}`);
-  const commands = useEditorCommands('wysiwyg', () => null);
-  const { open: keyboardOpen, bottomOffset } = useVirtualKeyboard();
+  const state = useManuscriptViewState(readOnly, `${props.projectKey}:${dir}`);
+  const { scrollContainerRef, mode, scrollPaddingRight, commands, keyboardOpen, bottomOffset } = state;
   return (
     <ReviewProvider
       workspace={workspace}
@@ -269,7 +278,7 @@ export function ManuscriptView(props: ManuscriptViewProps) {
         data-testid="manuscript-view"
       >
         <ManuscriptToolbars {...{ readOnly, keyboardOpen, bottomOffset, commands }} />
-        <ManuscriptScroll innerRef={scrollContainerRef}>
+        <ManuscriptScroll innerRef={scrollContainerRef} paddingRight={scrollPaddingRight}>
           <ManuscriptContent {...props} editorFocusRef={scrollContainerRef} />
         </ManuscriptScroll>
         <ReviewSidebarHost

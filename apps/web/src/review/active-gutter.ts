@@ -22,6 +22,7 @@ import { setReviewRanges } from './review-decorations';
 import type { ReviewRange } from './review-decorations';
 import { buildSourceMap } from './source-map';
 import type { SourceMap } from './source-map';
+import { committedDoc, toBasePos } from './suggest-track';
 
 /** Plugin key of the active gutter plugin. */
 export const activeGutterPluginKey = new PluginKey<ActiveGutterState>('od-active-gutter');
@@ -217,9 +218,11 @@ export function captureRange(
 ): CapturedAnchor | null {
   if (to <= from) return null;
   const { body, rawText } = source;
-  const map = buildSourceMap(view.state.doc, body);
-  const startMd = map.toMarkdown(from);
-  const lastMd = map.toMarkdown(to - 1);
+  const map = buildSourceMap(committedDoc(view.state), body);
+  const baseFrom = toBasePos(view.state, from);
+  const baseTo = toBasePos(view.state, to);
+  const startMd = map.toMarkdown(baseFrom);
+  const lastMd = map.toMarkdown(baseTo - 1);
   if (startMd === null || lastMd === null) return null;
   const endMd = lastMd + ((body.codePointAt(lastMd) ?? 0) > 0xffff ? 2 : 1);
   return anchorFromCanonical({

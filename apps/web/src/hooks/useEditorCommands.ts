@@ -14,10 +14,12 @@ import type { EditorCommands } from '../editor-commands/types';
  * `canFormat` false) in source mode.
  *
  * Both command modules load through dynamic imports, so the editor shell
- * carries neither editor stack until it renders. Until the Milkdown set
- * resolves — in practice the same window in which the lazy block editor
- * mounts — the toolbar gets {@link UNAVAILABLE_COMMANDS}. The source set
- * is requested only once source mode is selected.
+ * carries neither editor stack until it renders. Each set is requested only
+ * once its mode is selected: the Milkdown set in `wysiwyg` mode (resolving
+ * while the lazy block editor mounts) and the source set in `source` mode.
+ * Until the active mode's set resolves the toolbar gets
+ * {@link UNAVAILABLE_COMMANDS}. A failed command-chunk load also degrades to
+ * {@link UNAVAILABLE_COMMANDS} instead of an unhandled rejection.
  *
  * @param mode - Current editing mode.
  * @param getView - Returns the source CodeMirror view, or null when unmounted.
@@ -33,21 +35,26 @@ export function useEditorCommands(
   getViewRef.current = getView;
 
   useEffect(() => {
+    if (mode !== 'wysiwyg') return undefined;
     let live = true;
-    void loadMilkdownCommands().then((commands) => {
-      if (live) setMilkdown(commands);
-    });
+    void loadMilkdownCommands()
+      .catch(() => UNAVAILABLE_COMMANDS)
+      .then((commands) => {
+        if (live) setMilkdown(commands);
+      });
     return () => {
       live = false;
     };
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     if (mode !== 'source') return undefined;
     let live = true;
-    void loadSourceCommands(() => getViewRef.current()).then((commands) => {
-      if (live) setSource(commands);
-    });
+    void loadSourceCommands(() => getViewRef.current())
+      .catch(() => UNAVAILABLE_COMMANDS)
+      .then((commands) => {
+        if (live) setSource(commands);
+      });
     return () => {
       live = false;
     };

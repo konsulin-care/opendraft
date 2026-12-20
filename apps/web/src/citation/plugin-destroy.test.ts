@@ -52,12 +52,17 @@ function workspace(): WorkspaceAdapter {
 }
 
 /** Mount a real editor view with the citation plugin. */
-function mount(): EditorView {
+function mount(ws: WorkspaceAdapter = workspace()): EditorView {
   const doc = schema.nodes.doc.create(null, [schema.nodes.paragraph.create(null, [schema.text('See @')])]);
   const parent = document.createElement('div');
   document.body.appendChild(parent);
-  const state = EditorState.create({ doc, plugins: [createCitationPlugin(workspace())] });
+  const state = EditorState.create({ doc, plugins: [createCitationPlugin(ws)] });
   return new EditorView(parent, { state });
+}
+
+/** Let pending promise reactions settle without reaching the timer queue. */
+async function flushMicrotasks(): Promise<void> {
+  for (let index = 0; index < 8; index += 1) await Promise.resolve();
 }
 
 /** Let the deferred teardown timer run. */
@@ -113,6 +118,42 @@ describe('citation plugin teardown', () => {
     dispatch.mockClear();
     stub.status = EditorStatus.OnDestroy;
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(view.isDestroyed).toBe(false);
+    expect(dispatch).not.toHaveBeenCalled();
+    view.destroy();
+    await nextMacrotask();
+  });
+});
+
+describe('citation plugin async dispatch guard', () => {
+  it('dispatches no reference load that resolves after the editor starts tearing down', async () => {
+    let resolveRead: (value: string | null) => void = () => undefined;
+    const readFile = vi.fn(() => new Promise<string | null>((resolve) => { resolveRead = resolve; }));
+    const view = mount({ ...workspace(), readFile });
+    const stub = { status: EditorStatus.Created };
+    trackEditorView(view, stub);
+    const dispatch = vi.spyOn(view, 'dispatch');
+
+    stub.status = EditorStatus.OnDestroy;
+    resolveRead(null);
+    await nextMacrotask();
+
+    expect(view.isDestroyed).toBe(false);
+    expect(dispatch).not.toHaveBeenCalled();
+    view.destroy();
+    await nextMacrotask();
+  });
+
+  it('dispatches no decoration rebuild whose timer fires after teardown begins', async () => {
+    const view = mount();
+    const stub = { status: EditorStatus.Created };
+    trackEditorView(view, stub);
+    await flushMicrotasks();
+    const dispatch = vi.spyOn(view, 'dispatch');
+
+    stub.status = EditorStatus.OnDestroy;
+    await nextMacrotask();
 
     expect(view.isDestroyed).toBe(false);
     expect(dispatch).not.toHaveBeenCalled();

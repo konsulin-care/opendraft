@@ -92,3 +92,41 @@ describe('useBodySaver handle', () => {
     }
   });
 });
+
+describe('useBodySaver heading spacing', () => {
+  it('keeps one blank line after the heading when body has no leading newline', async () => {
+    vi.useFakeTimers();
+    try {
+      const { ws, hook } = mountSaver(false);
+      const write = vi.spyOn(ws, 'writeFile');
+
+      hook.result.current.schedule('Body text edited.');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SAVE_WINDOW_MS);
+      });
+
+      expect(write).toHaveBeenCalledWith(PATH, '# Methods {#sec-methods .doco-section}\n\nBody text edited.\n');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('useBodySaver leading newline', () => {
+  it('does not add a second blank line when body already starts with a newline', async () => {
+    vi.useFakeTimers();
+    try {
+      const { ws, hook } = mountSaver(false);
+      const write = vi.spyOn(ws, 'writeFile');
+
+      hook.result.current.schedule('\nBody text edited.');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SAVE_WINDOW_MS);
+      });
+
+      expect(write).toHaveBeenCalledWith(PATH, '# Methods {#sec-methods .doco-section}\n\nBody text edited.\n');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -81,6 +81,17 @@ export function useLatestRef<T>(value: T): RefObject<T> {
   return ref;
 }
 
+/**
+ * Keep one blank line between the heading line and a non-blank body.
+ *
+ * @param markdown - Markdown body produced by the editor.
+ * @returns The body prefixed with a newline when it is non-blank and lacks one.
+ */
+function normalizeBody(markdown: string): string {
+  if (markdown.trim() === '' || markdown.startsWith('\n')) return markdown;
+  return `\n${markdown}`;
+}
+
 /** Extra wiring for {@link useJoinedSaver}. */
 interface JoinedSaverOptions {
   /** Receives the edited body's word count. */
@@ -112,7 +123,8 @@ export function useJoinedSaver(
       setPath: (path: string) => saver.setPath(path),
       schedule: (markdown: string) => {
         onWordCountRef.current?.(countWords(markdown));
-        const joined = joinHeading(headingRef.current, markdown);
+        const body = normalizeBody(markdown);
+        const joined = joinHeading(headingRef.current, body);
         crossrefsRef.current?.updateFile(file, joined);
         saver.schedule(joined);
       },

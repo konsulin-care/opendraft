@@ -72,15 +72,7 @@
  * Suggestions: the replaced text is struck through, an expanded suggestion
  * appends its replacement, and a paragraph break shows a pilcrow marker.
  */
-.od-suggest-del {
-  text-decoration: line-through;
-  text-decoration-color: var(--od-suggest-del);
-  text-decoration-thickness: 1.5px;
-  border-radius: 2px;
-  background-color: var(--od-suggest-del-tint);
-}
-
-/* Live suggesting: deleted base text renders as a non-editable ghost. */
+.od-suggest-del,
 .od-suggest-ghost {
   text-decoration: line-through;
   text-decoration-color: var(--od-suggest-del);
@@ -88,9 +80,11 @@
   border-radius: 2px;
   background-color: var(--od-suggest-del-tint);
   color: var(--od-suggest-del);
+}
+
+/* Live suggesting: deleted base text renders as a non-editable ghost. */
+.od-suggest-ghost {
   user-select: none;
-  cursor: help;
-  opacity: 0.85;
 }
 
 .od-suggest-strike {

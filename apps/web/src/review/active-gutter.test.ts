@@ -9,7 +9,8 @@ import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
 import { Schema } from '@milkdown/kit/prose/model';
 import { EditorView } from '@milkdown/kit/prose/view';
 
-import { createActiveGutterPlugin, getActiveGutter } from './active-gutter';
+import { captureRange, createActiveGutterPlugin, getActiveGutter } from './active-gutter';
+import { createSuggestTrackPlugin } from './suggest-track';
 import { trackEditorView } from '../block-editor/editor-liveness';
 import { EditorStatus } from '@milkdown/kit/core';
 import type { ActiveGutterTarget, ActiveGutterTargetHandler } from './active-gutter';
@@ -112,6 +113,49 @@ describe('active gutter reporting', () => {
     expect(getActiveGutter(editor.state).focused).toBe(false);
     expect(onTarget).toHaveBeenCalled();
     expect(lastTarget(onTarget)).toBeNull();
+  });
+});
+
+describe('active gutter capture anchors', () => {
+  const source = { body: 'Hello world', rawText: 'Hello world\n' };
+
+  /** Mount a one-paragraph editor, optionally tracking suggestions. */
+  function mountCapture(track: boolean): EditorView {
+    const doc = schema.nodes.doc.create(null, [
+      schema.nodes.paragraph.create(null, [schema.text('Hello world')]),
+    ]);
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    const activeGutter = createActiveGutterPlugin({ onTarget: vi.fn() });
+    const state = track
+      ? EditorState.create({
+          doc,
+          plugins: [activeGutter, createSuggestTrackPlugin(doc)],
+        })
+      : EditorState.create({ doc, plugins: [activeGutter] });
+    view = new EditorView(parent, { state });
+    return view;
+  }
+
+  it('maps a later word through earlier suggestions to its base anchor', () => {
+    const editor = mountCapture(true);
+    editor.dispatch(editor.state.tr.insertText('Goodbye', 1, 6));
+
+    const anchor = captureRange(editor, 9, 14, source);
+
+    expect(anchor?.exact).toBe('world');
+    expect(anchor?.start).toBe(6);
+    expect(anchor?.end).toBe(11);
+  });
+
+  it('keeps the editing-mode anchor for the same selection', () => {
+    const editor = mountCapture(false);
+
+    const anchor = captureRange(editor, 7, 12, source);
+
+    expect(anchor?.exact).toBe('world');
+    expect(anchor?.start).toBe(6);
+    expect(anchor?.end).toBe(11);
   });
 });
 

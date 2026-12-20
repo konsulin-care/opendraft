@@ -157,15 +157,15 @@ function useReviewPlugin(options: ReviewPluginOptions): void {
         : suggestionPositions(view.state.doc, sync.body, sync.suggestions);
       view.updateState(view.state.reconfigure({
         plugins: [
+          createSuggestPlugin({
+            isSuggesting: () => suggestRef.current.enabled && isSuggestionMode(suggestRef.current.mode),
+            onBlocked: () => suggestRef.current.onBlocked(),
+          }),
           ...view.state.plugins,
           createReviewPlugin(initial, [], null, initialSuggestions),
           createPendingHighlightPlugin(),
           plugin,
           targetPlugin(syncRef),
-          createSuggestPlugin({
-            isSuggesting: () => suggestRef.current.enabled && isSuggestionMode(suggestRef.current.mode),
-            onBlocked: () => suggestRef.current.onBlocked(),
-          }),
           suggestKeysPlugin(suggestRef),
         ],
       }));
