@@ -9,7 +9,8 @@
  * without such a leading heading comes back body-only with null heading
  * parts. `joinHeading` reassembles heading and body into canonical file
  * text, exactly inverting `splitHeading`; `retitleHeading` rewrites only
- * the title and keeps the attribute block byte-identical.
+ * the title and keeps the attribute block byte-identical; `normalizeBlockFile`
+ * repairs a missing blank line between the heading and a non-empty body.
  */
 
 /** Parts of a canonical heading, used when rejoining a block file. */
@@ -176,4 +177,26 @@ export function retitleHeading(text: string, title: string): string {
   if (match === null) return text;
   const body = lineEnd === -1 ? '' : text.slice(lineEnd + 1);
   return `${match[1]}${title} ${match[2]}\n${body}`;
+}
+
+/**
+ * Ensure one blank line between a canonical leading heading and a non-empty
+ * body.
+ *
+ * The heading line and body bytes are kept verbatim: a body that already
+ * starts with a newline, a body that is empty or whitespace-only, and a file
+ * whose first line is not a canonical heading all come back unchanged.
+ *
+ * @param text - Full block file text.
+ * @returns The file text with a blank line after the heading when the body
+ *          was adjacent to it.
+ */
+export function normalizeBlockFile(text: string): string {
+  const lineEnd = text.indexOf('\n');
+  if (lineEnd === -1) return text;
+  const firstLine = text.slice(0, lineEnd).replace(/\r$/, '');
+  if (HEADING_PATTERN.exec(firstLine) === null) return text;
+  const body = text.slice(lineEnd + 1);
+  if (body.trim() === '' || body.startsWith('\n')) return text;
+  return `${text.slice(0, lineEnd + 1)}\n${body}`;
 }

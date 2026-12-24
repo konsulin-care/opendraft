@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { joinHeading, retitleHeading, splitHeading } from '../src/heading';
+import { joinHeading, normalizeBlockFile, retitleHeading, splitHeading } from '../src/heading';
 import {
   joinHeading as webJoinHeading,
   retitleHeading as webRetitleHeading,
@@ -194,6 +194,30 @@ describe('multi-class headings', () => {
     expect(retitleHeading(text, 'Approach')).toBe(
       '# Approach {#sec-methods .deo-methods .unnumbered}\n\nBody.',
     );
+  });
+});
+
+describe('normalizeBlockFile', () => {
+  it('inserts one blank line after a canonical heading when the body starts on the next line', () => {
+    const text =
+      '# Methods {#sec-methods .unnumbered .deo-methods}\nBody text.\n';
+    expect(normalizeBlockFile(text)).toBe(
+      '# Methods {#sec-methods .unnumbered .deo-methods}\n\nBody text.\n',
+    );
+  });
+
+  it('leaves the input unchanged when the body already starts with a newline or is blank', () => {
+    const spaced = '# Methods {#sec-methods .deo-methods}\n\nBody text.';
+    expect(normalizeBlockFile(spaced)).toBe(spaced);
+    const empty = '# Methods {#sec-methods .deo-methods}\n';
+    expect(normalizeBlockFile(empty)).toBe(empty);
+    const headingOnly = '# Methods {#sec-methods .deo-methods}';
+    expect(normalizeBlockFile(headingOnly)).toBe(headingOnly);
+  });
+
+  it('returns the input unchanged when the file has no canonical leading heading', () => {
+    const text = 'Just prose.\nMore prose.';
+    expect(normalizeBlockFile(text)).toBe(text);
   });
 });
 

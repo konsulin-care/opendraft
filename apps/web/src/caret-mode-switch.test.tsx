@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeAll } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { Editor, rootCtx, defaultValueCtx, editorViewCtx } from '@milkdown/kit/core';
 import { commonmark } from '@milkdown/kit/preset/commonmark';
@@ -11,6 +11,7 @@ import {
   requestFocusForShort,
 } from './caret-mode-switch';
 import { fulfillPendingFocus } from './block-editor/editor-inspection';
+import { loadMilkdownCommands } from './editor-commands/loader';
 import { INACTIVE_STATE } from './editor-commands/types';
 import { useEditorCommands } from './hooks/useEditorCommands';
 
@@ -53,6 +54,10 @@ function viewOf(editor: Editor) {
 function markdownOf(editor: Editor): string {
   return editor.action(getMarkdown());
 }
+
+beforeAll(async () => {
+  await loadMilkdownCommands();
+});
 
 afterEach(() => {
   cleanup();

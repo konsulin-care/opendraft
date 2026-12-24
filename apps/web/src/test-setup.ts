@@ -10,6 +10,7 @@
  * the no-observer fallback, so a test opts in with
  * `vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)`.
  */
+import { configure } from '@testing-library/react';
 
 /**
  * Stand-in IntersectionObserver that reports every observed element as
@@ -52,3 +53,10 @@ export class FakeIntersectionObserver implements IntersectionObserver {
 if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 }
+
+// Testing Library's 1 s default is the tightest deadline in the chain while
+// vitest's testTimeout is 20 s, and pre-push runs the suite in parallel with
+// the vite builds, so heavy editor mounts and repo clones overrun 1 s on a
+// loaded machine. Five seconds matches the async budget App.test.tsx set
+// per-file before this default was shared.
+configure({ asyncUtilTimeout: 5000 });

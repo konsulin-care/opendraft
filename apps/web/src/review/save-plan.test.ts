@@ -148,6 +148,49 @@ describe('planReviewSave accepted suggestions', () => {
   });
 });
 
+describe('planReviewSave draft-folded acceptances', () => {
+  it('splices a suggestion already folded to accepted by the current draft', () => {
+    const folded: Thread = {
+      ...suggestion({ id: 'budi-aaaa', start: 6, end: 11, exact: 'brave', replace: 'bold' }),
+      state: 'accepted',
+    };
+    const anchors = anchorMap([['budi-aaaa', { file: FILE, start: 6, end: 11 }]]);
+
+    const result = planReviewSave(makeInput([folded], anchors));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.textChanges?.get(FILE)).toBe('Hello bold world\n');
+    const parsed = parseSession(result.sessionFor(TEXT_SHA).content);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.session.items).toContainEqual(
+      expect.objectContaining({ re: 'budi-aaaa', decision: 'accepted', commit: TEXT_SHA }),
+    );
+  });
+
+  it('skips a suggestion already accepted in a committed session with a recorded commit', () => {
+    const committed: Thread = {
+      ...suggestion({
+        id: 'budi-aaaa',
+        start: 6,
+        end: 11,
+        exact: 'brave',
+        replace: 'bold',
+      }),
+      state: 'accepted',
+      commit: TEXT_SHA,
+    };
+    const anchors = anchorMap([['budi-aaaa', { file: FILE, start: 6, end: 11 }]]);
+
+    const result = planReviewSave(makeInput([committed], anchors));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.textChanges).toBeNull();
+  });
+});
+
 describe('planReviewSave draft items', () => {
   it('uses current anchors and generated ids for new draft thread items', () => {
     const moved = suggestion({

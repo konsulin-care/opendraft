@@ -84,7 +84,7 @@ describe('outsider-fork demo flow', () => {
       const { deps, navigate } = makeDeps();
       render(<ReaderPage route={ROUTE} deps={deps} />);
 
-      fireEvent.click(await screen.findByTestId('reader-action-icon'));
+      fireEvent.click(await screen.findByTestId('reader-action-icon', undefined, { timeout: 25000 }));
 
       await waitFor(
         () => {

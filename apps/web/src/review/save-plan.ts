@@ -201,7 +201,9 @@ function collectAccepted(
   for (const id of acceptedIds) {
     const thread = threads.get(id);
     if (thread === undefined || thread.kind !== 'suggestion') continue;
-    if (thread.state === 'accepted' || thread.state === 'rejected') continue;
+    // A draft-folded acceptance has no commit yet and still needs splicing.
+    if (thread.state === 'rejected' || thread.state === 'withdrawn' || thread.state === 'addressed') continue;
+    if (thread.state === 'accepted' && thread.commit !== undefined) continue;
     const resolved = resolveSuggestion(thread, input.anchors);
     if (resolved === null) {
       outdated.push(id);

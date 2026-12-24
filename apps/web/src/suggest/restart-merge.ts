@@ -25,6 +25,7 @@ import type {
 import type { BffSession } from '../github/bff-client';
 import { PLACEHOLDER, draftBranch } from './branches';
 import { fileDigest, isSuggestionPath, scopedText } from './file-diff';
+import { normalizeRestartFiles } from './normalize-files';
 
 /** Commit message used for the merged restart commit. */
 export const RESTART_MERGE_COMMIT_MESSAGE =
@@ -248,7 +249,7 @@ export async function restartWithMerge(
     branch: repo.branch,
     parents: [remoteSha],
     baseTree: remoteSha,
-    files: resolved,
+    files: normalizeRestartFiles(resolved),
     message: RESTART_MERGE_COMMIT_MESSAGE,
     author: deps.author ?? DEFAULT_AUTHOR,
   });
@@ -280,7 +281,7 @@ export async function completeRestart(
     branch: session.branch,
     parents: [session.remoteSha],
     baseTree: session.remoteSha,
-    files,
+    files: normalizeRestartFiles(files),
     message: RESTART_MERGE_COMMIT_MESSAGE,
     author: deps.author ?? DEFAULT_AUTHOR,
   });
