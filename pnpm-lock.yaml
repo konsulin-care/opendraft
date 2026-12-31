@@ -261,8 +261,8 @@ importers:
         specifier: ^7.23.0
         version: 7.28.0
       '@milkdown/react':
-        specifier: 7.23.0
-        version: 7.23.0(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.44.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.43.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
+        specifier: 7.28.1
+        version: 7.28.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@opendraft/git':
         specifier: workspace:*
         version: link:../../packages/git
@@ -1919,6 +1919,9 @@ packages:
   '@milkdown/core@7.28.0':
     resolution: {integrity: sha512-AFdCTfiKhyFXS0qkkSEOcoT4Qfksg4LyjgUbLeAJabgG4YMUoyBpARBiBf9zF9ifCPxLAL6ECNF1ZAQxZgwH3Q==}
 
+  '@milkdown/core@7.28.1':
+    resolution: {integrity: sha512-Myj7bdRZ/lnqeFUWaOeLcxhO3CzP+UHFMSBzLZDLIQ8or4abfxqwpybk186Rhdzt5tWwNAVTL60wNYLKGuzUaQ==}
+
   '@milkdown/crepe@7.23.0':
     resolution: {integrity: sha512-1xyjG0Vth2gmELF+venALwT98hEKYC2kdI27MctMc6508LrvgBeR8nBRJOY2biGsTXCMzR3kRdcz9lhb/GI4sA==}
 
@@ -1928,11 +1931,17 @@ packages:
   '@milkdown/ctx@7.28.0':
     resolution: {integrity: sha512-c7K2T7EHENyiuqhZb9ySEIOIZrrEb96y0hY7qkpBxlRLZfiAGdiQ63qLZqdBYJhEeCBAeGsnQ7j7gEuwKofcnw==}
 
+  '@milkdown/ctx@7.28.1':
+    resolution: {integrity: sha512-n8rG2EI3t1qXz0c59GM+HiEmGci6N6w951CsHqCIyaYUx8BKk2bwYIySvsmH9iukRmZxxDFPWIFjc+p0a449yA==}
+
   '@milkdown/exception@7.23.0':
     resolution: {integrity: sha512-g+7qgfmD6UK8O2GGYsr8RIZDkF/7VR8rrSnDpMkanKxT9PIBizuc5Je0c+mhqZKvjsikxm+7kcqQStV+MpRpSw==}
 
   '@milkdown/exception@7.28.0':
     resolution: {integrity: sha512-vJBSskAnMwqHPveRYiTLccOPgXVYMxOTmlYQGIzyaWRjdfCLO+wHE7iof9IxJ7QC6y6lkoFuUl/lc0RfVSv1MQ==}
+
+  '@milkdown/exception@7.28.1':
+    resolution: {integrity: sha512-75QZPPIAG/jdTcg3P6YX/pdwgiDRi7pEpXAMGPjh9BVKyPbDJeDFpzcT/RaBzXhsPTnDglis3cFg9JL0MKKK2Q==}
 
   '@milkdown/kit@7.23.0':
     resolution: {integrity: sha512-WNu4cZXY33l224gLuyRWaQdPDotsPJ3yBn0+FGobaqH6aEt8G/QxIC1MIUV8Uxj07lMP6aIfaW4ilNLTjAMCmw==}
@@ -1988,17 +1997,23 @@ packages:
   '@milkdown/prose@7.28.0':
     resolution: {integrity: sha512-PuTnUFGU9bnfBI/DvoGgOG8yB5+idcwM/QmMh5fz6T58/CZcGO1ut8oCg15IPBobkfZ0TDyCgC8KT17x3/sleA==}
 
-  '@milkdown/react@7.23.0':
-    resolution: {integrity: sha512-xlWxMdJ1GKpBXpc9orT9OxJveXLBcF9JNnaXyjZSaIJ5jRqZ0K1YmkjgqfO69nftuyshbsnLZLVXzrb06OH0qg==}
+  '@milkdown/prose@7.28.1':
+    resolution: {integrity: sha512-TfFhFI+8dS96ih7AOVS6H1ykidQbb3DPR+VrrbrFrEf2d0EJw1vSkI6uO6NoxvmmJ8JLgZElsVQge/Km2L9CYA==}
+
+  '@milkdown/react@7.28.1':
+    resolution: {integrity: sha512-yAl9aoRTQRyAZw7eLXOibKXu4GxI8XYuKiV03W5p0+Ct8TUfLhYiGiEH9DHSN7duj0hyz4hh0OtvJQx6uEPEEQ==}
     peerDependencies:
-      react: '*'
-      react-dom: '*'
+      react: '>=18'
+      react-dom: '>=18'
 
   '@milkdown/transformer@7.23.0':
     resolution: {integrity: sha512-vPljNdPrvjtnpd/CtIUwB36zgQF/oOgVdceWB3RL760mtrfQS0+IhmkcAPrz+w11ug8KIPJ/pJLxxJfD2Y4iqg==}
 
   '@milkdown/transformer@7.28.0':
     resolution: {integrity: sha512-+VDaR3+6cI5V64hhoRvsO11Qa18CkiKfxKoYEezLC12ZwvJAYr3kVPGRQas4Ff8H5+aEAbzi8Fv1zJc79zCZHA==}
+
+  '@milkdown/transformer@7.28.1':
+    resolution: {integrity: sha512-8g0NJNHQEVzTcKa6cCSym4UEm3CfmYEef+V9Tzepde5K8uQmfwwpJkZA/UAjcaxY3oVId6VcP6d8XSBsmayKMA==}
 
   '@milkdown/utils@7.23.0':
     resolution: {integrity: sha512-4zPs0jo8vZajynmiFPTU3Er6tAOJru7GV6stCVxgGm7P2EFRyUpA4378JtrEyNhfwftMSNu4DGYI4ihCGejohg==}
@@ -6735,6 +6750,18 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@milkdown/core@7.28.1':
+    dependencies:
+      '@milkdown/ctx': 7.28.1
+      '@milkdown/exception': 7.28.1
+      '@milkdown/prose': 7.28.1
+      '@milkdown/transformer': 7.28.1
+      remark-parse: 11.0.0
+      remark-stringify: 11.0.0
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
+
   '@milkdown/crepe@7.23.0(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.43.0)(typescript@6.0.3)':
     dependencies:
       '@codemirror/commands': 6.11.2
@@ -6769,9 +6796,15 @@ snapshots:
     dependencies:
       '@milkdown/exception': 7.28.0
 
+  '@milkdown/ctx@7.28.1':
+    dependencies:
+      '@milkdown/exception': 7.28.1
+
   '@milkdown/exception@7.23.0': {}
 
   '@milkdown/exception@7.28.0': {}
+
+  '@milkdown/exception@7.28.1': {}
 
   '@milkdown/kit@7.23.0(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.44.5)(typescript@6.0.3)':
     dependencies:
@@ -6993,21 +7026,30 @@ snapshots:
       prosemirror-transform: 1.12.7
       prosemirror-view: 1.43.0
 
-  '@milkdown/react@7.23.0(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.44.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.43.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)':
+  '@milkdown/prose@7.28.1':
     dependencies:
-      '@milkdown/crepe': 7.23.0(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.43.0)(typescript@6.0.3)
-      '@milkdown/kit': 7.23.0(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.44.5)(typescript@6.0.3)
+      '@milkdown/exception': 7.28.1
+      prosemirror-changeset: 2.4.6
+      prosemirror-commands: 1.7.2
+      prosemirror-dropcursor: 1.8.4
+      prosemirror-gapcursor: 1.4.1
+      prosemirror-history: 1.5.2
+      prosemirror-inputrules: 1.7.0
+      prosemirror-keymap: 1.2.3
+      prosemirror-model: 1.25.13
+      prosemirror-schema-list: 1.6.1
+      prosemirror-state: 1.4.4
+      prosemirror-tables: 1.8.5
+      prosemirror-transform: 1.12.7
+      prosemirror-view: 1.43.0
+
+  '@milkdown/react@7.28.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@milkdown/core': 7.28.1
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     transitivePeerDependencies:
-      - '@codemirror/language'
-      - '@codemirror/state'
-      - '@codemirror/view'
-      - prosemirror-model
-      - prosemirror-state
-      - prosemirror-view
       - supports-color
-      - typescript
 
   '@milkdown/transformer@7.23.0':
     dependencies:
@@ -7022,6 +7064,17 @@ snapshots:
     dependencies:
       '@milkdown/exception': 7.28.0
       '@milkdown/prose': 7.28.0
+      mdast-util-phrasing: 4.1.0
+      mdast-util-to-markdown: 2.2.4
+      remark: 15.0.1
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
+
+  '@milkdown/transformer@7.28.1':
+    dependencies:
+      '@milkdown/exception': 7.28.1
+      '@milkdown/prose': 7.28.1
       mdast-util-phrasing: 4.1.0
       mdast-util-to-markdown: 2.2.4
       remark: 15.0.1
